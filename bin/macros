@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd /app
+command="${1:-}"
+[ $# -gt 0 ] && shift
+case "$command" in
+  server) exec node server/src/main.ts "$@" ;;
+  worker) exec node worker/src/main.ts "$@" ;;
+  migrate) exec node server/src/db/migrate.ts "$@" ;;
+  recovery-link) exec node server/src/cli/recovery-link.ts "$@" ;;
+  *)
+    echo "usage: macros server | worker | migrate | recovery-link <user>" >&2
+    exit 64
+    ;;
+esac

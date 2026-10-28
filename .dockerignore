@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/*.test.ts
+.git
+.worktrees
+.env
+.env.*
+deploy
+docs
+web
