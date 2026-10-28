@@ -248,6 +248,8 @@ describe.skipIf(!testDatabaseKind)(`web shell API (${testDatabaseKind})`, () => 
       const all = await database.db.select().from(auditEvents);
       expect(new Set(seen).size).toBe(seen.length);
       expect(seen.length).toBe(all.length);
+      const [first] = (await admin.browser.json("/api/admin/audit?limit=1")).body.events;
+      expect(Object.keys(first).sort()).toEqual(["actor_id", "at", "id", "kind", "meta", "user_id"]);
       expect((await admin.browser.json("/api/admin/audit?before=not-a-cursor")).status).toBe(400);
       expect(
         (await admin.browser.json("/api/admin/audit?limit=1000")).body.events.length,

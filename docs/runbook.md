@@ -1,0 +1,87 @@
+# Runbook
+
+## Backups and the restore test
+
+Plan steps 1.13 and 1.15 (SDD 15). The macros repository holds the backup items and the restore
+test. The nightly run itself lives in `host-stacks/scripts/backup/backup.sh`, so you enable it
+there. Do the steps below after the first deploy of the `macros` stack (step 1.14).
+
+### 1. Add the macros items to backup.sh
+
+In `~/projects/host-stacks` on your workstation:
+
+1. Open `scripts/backup/backup.sh`.
+2. Copy the functions from `deploy/backup/macros-backup-items.sh` in this repository: the
+   `MACROS_PG_CONTAINER` line, `backup_macros_db`, `prune_macros_dumps`, and
+   `backup_macros_tailscale`. Paste them after `backup_other_app`.
+3. Add these lines at the end of `backup_host()`:
+
+   ```
+   try "macros postgres"  backup_macros_db
+   try "macros tailscale" backup_macros_tailscale
+   ```
+
+4. Add two rows to the host table in `scripts/backup/README.md`:
+
+   | Host | Item | How |
+   |---|---|---|
+   | host | macros Postgres | `pg_dump -Fc` streamed to `backups/host/macros-db/{daily,weekly}/`, checked with `pg_restore --list` |
+   | host | macros sidecar state (`~/data/macros/tailscale`) | copy, a secret |
+
+5. Add a restore row as well: "macros: see `docs/restore-test.md` in the macros repository".
+6. Commit and push, then pull on host. Cron runs `/home/user/repos/host-stacks`:
+
+   ```
+   ssh host 'cd ~/repos/host-stacks && git pull --ff-only'
+   ```
+
+### 2. Check the container name and do a dry run on host
+
+```
+ssh host
+docker ps --filter name=postgres --format '{{.Names}}'     # expect macros-postgres-1
+~/repos/host-stacks/scripts/backup/backup.sh host
+ls -l /mnt/nas/backups/host/macros-db/daily/
+```
+
+The run logs `ok  macros postgres` and `ok  macros tailscale`. If the container has another name,
+set `MACROS_PG_CONTAINER` in the pasted block.
+
+To check a dump by hand:
+
+```
+docker exec -i macros-postgres-1 pg_restore --list < /mnt/nas/backups/host/macros-db/daily/$(date +%F).dump | head
+```
+
+### 3. Failure signal
+
+`backup.sh` has no alert of its own. A failed item makes the run exit non-zero, and the run logs
+`ERROR: N item(s) failed: ...` to `~/backup.log`. A macros dump that `pg_restore --list` cannot
+read is deleted, not kept, so a bad night never replaces a good dump in the retention window. To
+get an alert, wire the cron line to `ALERT_WEBHOOK_URL` or to the heartbeat script. That is a
+`host-stacks` change and is not part of this step.
+
+### 4. Retention and size
+
+The script keeps 7 dailies and 4 weeklies, as for the other items. The dumps sit beside the
+nightly tarballs, not inside them, and are never staged in `/dev/shm`. The dump is small until
+M3 imports Open Food Facts. After the M3 seed, check its size against free space on the NAS.
+
+### 5. Run the restore test
+
+On host, from the macros checkout that Komodo deploys:
+
+```
+deploy/restore-test.sh
+```
+
+It must print `RESTORE TEST: PASS`. Run it after the first night with a dump, then after each
+milestone that adds tables. `docs/restore-test.md` describes each check.
+
+### 6. The sidecar state is a secret
+
+`~/data/macros/tailscale` is the node identity of `macros` on the tailnet. Anyone with it can act
+as the node and serve the Funnel hostname. The NAS share needs credentials, but the archives are
+not encrypted, which is the same trade-off as for the host's own `tailscaled.state`. Before any
+rebuild, restore this directory first, or delete the old node in the Tailscale admin console. A
+new node named `macros-1` would change the passkey RP ID and break every passkey (SDD 7).
