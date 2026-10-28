@@ -2,6 +2,8 @@ export const PACKAGE = "@macros/shared";
 
 export * from "./dates.ts";
 export * from "./goals.ts";
+export * as mcpSchemas from "./mcp/common.ts";
+export * from "./mcp/tools.ts";
 export * from "./nutrients.ts";
 export * from "./quantity.ts";
 export * from "./ranking.ts";
