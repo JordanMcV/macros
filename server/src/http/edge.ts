@@ -39,10 +39,13 @@ export function clientIp(trustedProxyIp: string): MiddlewareHandler<EdgeEnv> {
 }
 
 // The listener's route allowlist (SDD 8.3). Entries are exact paths, or prefixes ending in "/".
+// "/" itself is exact: as a prefix it would allow everything.
 export function routeAllowlist(entries: readonly string[]): MiddlewareHandler {
   return async (c, next) => {
     const path = normalizePath(c.req.path);
-    const allowed = entries.some((entry) => (entry.endsWith("/") ? path.startsWith(entry) : path === entry));
+    const allowed = entries.some((entry) =>
+      entry.length > 1 && entry.endsWith("/") ? path.startsWith(entry) : path === entry,
+    );
     if (!allowed) return c.json({ error: "not_found" }, 404);
     await next();
   };

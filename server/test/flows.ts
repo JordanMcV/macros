@@ -126,8 +126,10 @@ export async function authorize(
     next = signedIn.body.url;
   }
   let consentPage: Response | undefined;
+  let consent: { status: number; body: any } | undefined;
   if (relative(next).startsWith("/consent?")) {
     consentPage = await browser.fetch(relative(next));
+    consent = await browser.json(`/api/consent?${relative(next).split("?")[1]}`);
     const decision = await browser.json("/oauth2/consent", {
       accept: true,
       oauth_query: relative(next).split("?")[1],
@@ -142,6 +144,7 @@ export async function authorize(
     callback,
     verifier,
     consentPage,
+    consent,
     clientId,
     redirectUri,
   };

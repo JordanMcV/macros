@@ -18,9 +18,9 @@ import {
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
+import { mountSpa } from "./http/spa.ts";
 import type { GateDeps } from "./mcp/gate.ts";
 import { mcpRoute } from "./mcp/route.ts";
-import { consentStub, signInStub } from "./pages/stubs.ts";
 
 export interface AppDeps extends GateDeps {
   edge: Edge;
@@ -41,9 +41,14 @@ export const PUBLIC_ROUTES = [
   "/passkey/verify-authentication",
   "/get-session",
   "/sign-out",
-  // Page stubs the OAuth flow needs until the web shell (plan step 1.11).
+  // The web shell (plan step 1.11): its pages and static files.
+  "/",
   "/sign-in",
   "/consent",
+  "/link",
+  "/account",
+  "/assets/",
+  "/favicon.svg",
   // The consent page's data (plan step 1.11).
   "/api/consent",
   // Invite, device link, and recovery redemption.
@@ -97,8 +102,7 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", consentRoutes(deps));
   app.route("/", accountRoutes(deps));
   app.route("/", stepUpRoutes(deps));
-  app.get("/sign-in", (c) => c.html(signInStub()));
-  app.get("/consent", (c) => consentStub(c, deps));
+  mountSpa(app, listener, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp"))));

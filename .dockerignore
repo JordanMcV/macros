@@ -7,7 +7,4 @@
 .env.*
 deploy
 docs
-# Only the manifest is needed for the workspace install. When the web shell (step 1.11) lands, the
-# image needs a build stage for the SPA and the runtime stage must copy its output.
-web/*
-!web/package.json
+# web/ sources go to the web build stage only; the runtime stage copies web/dist from it.

@@ -72,13 +72,18 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
   });
 
   describe("connect", () => {
-    it("connects Claude: sign-in, consent stub, code with iss, tokens with a refresh token", async () => {
+    it("connects Claude: sign-in, the consent page and its data, code with iss, tokens with a refresh token", async () => {
       const grant = await authorize(browser, authenticator);
-      const page = (await grant.consentPage?.text()) ?? "";
-      expect(page).toContain("<strong>claude.ai</strong> asks for access");
-      expect(page).toContain("It calls itself “Claude”");
-      expect(page).toContain("<code>macros:write</code>");
-      expect(page).toContain("is sent to its provider (claude.ai)");
+      expect(grant.consentPage?.status).toBe(200);
+      expect(grant.consentPage?.headers.get("content-security-policy")).toContain("default-src 'self'");
+      expect(grant.consent).toMatchObject({
+        status: 200,
+        body: {
+          client: { id: CLAUDE.clientId, name: "Claude" },
+          provider: "Anthropic",
+          redirect_uri: CLAUDE.redirectUri,
+        },
+      });
       expect(grant.callback.searchParams.get("iss")).toBe(testEnv.PUBLIC_ORIGIN);
 
       const tokens = await exchangeCode(browser, grant);
@@ -89,32 +94,15 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
       expect(jwtClaims(tokens.body.access_token).gid).toMatch(/^[0-9a-f-]{36}$/);
     });
 
-    it("warns on the consent stub for Claude Code's loopback redirect", async () => {
+    it("gives the consent page Claude Code's loopback redirect, for the page's warning", async () => {
       const grant = await authorize(browser, authenticator, {
         clientId: CLAUDE_CODE,
         redirectUri: "http://localhost:53682/callback",
       });
-      expect(await grant.consentPage?.text()).toContain("a program on your own computer");
-    });
-
-    it("refuses to render a consent stub whose signed query was changed", async () => {
-      const fresh = stack.browser();
-      for (const [name, value] of browser.cookies) fresh.cookies.set(name, value);
-      const query = authorizeQuery({
-        client_id: CLAUDE_CODE,
-        redirect_uri: "http://127.0.0.1:4000/callback",
+      expect(grant.consent?.body).toMatchObject({
+        redirect_uri: "http://localhost:53682/callback",
+        provider: "Anthropic",
       });
-      const start = await fresh.fetch(`/oauth2/authorize?${query}`);
-      const consent = new URL(start.headers.get("location") ?? "", testEnv.PUBLIC_ORIGIN);
-      if (consent.pathname === "/consent") {
-        expect((await fresh.fetch(`${consent.pathname}${consent.search}`)).status).toBe(200);
-        consent.searchParams.set("scope", "macros:read");
-        const tampered = await fresh.fetch(`${consent.pathname}${consent.search}`);
-        expect(tampered.status).toBe(400);
-        expect(await tampered.text()).toContain("invalid or has expired");
-      }
-      const unsigned = await fresh.fetch(`/consent?${authorizeQuery()}`);
-      expect(unsigned.status).toBe(400);
     });
   });
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { normalizeIp } from "./net/ip.ts";
 
@@ -81,6 +82,11 @@ const configSchema = z
       )
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
+    // The built SPA. The image puts it at /app/web/dist, next to the server sources.
+    WEB_DIST_DIR: z
+      .string()
+      .min(1)
+      .default(fileURLToPath(new URL("../../web/dist", import.meta.url))),
   })
   .superRefine((config, ctx) => {
     // SDD 8.5: both listeners share one host, and the RP ID is exactly that host. A suffix match
