@@ -41,3 +41,68 @@ describe("onError", () => {
     }
   });
 });
+
+describe("Better Auth errors and messages", () => {
+  it("routes a non-API error inside Better Auth to our onError without its SQL parameters", async () => {
+    const { makeSignature } = await import("better-auth/crypto");
+    const { unitDeps } = await import("../../test/deps.ts");
+    const { testEnv } = await import("../../test/env.ts");
+    const { createPublicApp } = await import("../app.ts");
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+    const spies = [
+      vi.spyOn(console, "log").mockImplementation(capture),
+      vi.spyOn(console, "error").mockImplementation(capture),
+    ];
+    try {
+      const app = createPublicApp(unitDeps());
+      // /jwks queries the database and does not catch: the error reaches our onError.
+      const jwks = await app.request("/jwks");
+      expect(jwks.status).toBe(500);
+      expect(await jwks.json()).toMatchObject({ error: "internal_error" });
+      const entry = lines.map((line) => JSON.parse(line)).find((e) => e.message === "[Http] Unhandled error");
+      expect(entry).toMatchObject({
+        path: "/jwks",
+        error_class: "DrizzleQueryError",
+        error_code: "ECONNREFUSED",
+      });
+
+      // A session lookup with a sentinel token: the failed query carries it as a parameter.
+      const sentinel = `sentinel-${crypto.randomUUID()}`;
+      const signed = `${sentinel}.${await makeSignature(sentinel, testEnv.BETTER_AUTH_SECRET)}`;
+      const session = await app.request("/get-session", {
+        headers: { cookie: `__Secure-better-auth.session_token=${encodeURIComponent(signed)}` },
+      });
+      expect(session.status).toBe(500);
+      const output = lines.join("\n");
+      expect(output).not.toContain(sentinel);
+      // better-call prints "# SERVER_ERROR:" with the raw error when an error escapes unconverted.
+      expect(output).not.toContain("# SERVER_ERROR");
+      expect(output).not.toMatch(/Failed query/);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("logs library messages with URLs and query strings removed", async () => {
+    const { betterAuthLog } = await import("../auth/auth.ts");
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((line) => void lines.push(String(line)));
+    try {
+      betterAuthLog(
+        "warn",
+        "Invalid callbackURL: https://evil.example/cb?code=SENTINEL-1&state=x and /sign-out?token=SENTINEL-2",
+        new Error("Failed query: select ... params: SENTINEL-3"),
+      );
+      const [entry] = lines.map((line) => JSON.parse(line));
+      expect(entry).toMatchObject({
+        message: "[BetterAuth] Log",
+        ba_level: "warn",
+        errors: [{ error_class: "Error" }],
+      });
+      expect(lines.join("\n")).not.toMatch(/SENTINEL/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

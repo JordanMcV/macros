@@ -121,3 +121,39 @@ describe("disabled Better Auth paths on the admin listener", () => {
     expect((await adminApp.request(`${path}/`, request(method))).status).toBe(404);
   });
 });
+
+describe("edge order and JSON routes", () => {
+  const big = "x".repeat(256 * 1024 + 1);
+
+  it("refuses before buffering: a non-allowlisted or cross-site POST is 404 or 403, not 413", async () => {
+    const json = { "content-type": "application/json" };
+    expect(
+      (
+        await publicApp.request("/api/admin/users", {
+          method: "POST",
+          headers: { ...json, ...sameOrigin },
+          body: big,
+        })
+      ).status,
+    ).toBe(404);
+    const crossSite = { ...json, "sec-fetch-site": "cross-site", origin: "https://evil.example" };
+    expect(
+      (await publicApp.request("/api/links/start", { method: "POST", headers: crossSite, body: big })).status,
+    ).toBe(403);
+  });
+
+  it.each([
+    ["public", "/api/links/start", "application/jsonp"],
+    ["public", "/api/links/verify", "text/plain"],
+    ["admin", "/api/admin/users/x/disable", "text/plain"],
+    ["admin", "/api/account/step-up", "application/x-www-form-urlencoded"],
+  ])("%s %s refuses %s with 415", async (listener, path, type) => {
+    const app = listener === "public" ? publicApp : adminApp;
+    const res = await app.request(path, {
+      method: "POST",
+      headers: { ...sameOrigin, "content-type": type },
+      body: "{}",
+    });
+    expect(res.status).toBe(415);
+  });
+});

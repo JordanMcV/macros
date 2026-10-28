@@ -13,6 +13,7 @@ import {
   type Listener,
   PER_IP_RULES,
   rateLimit,
+  requireJson,
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
@@ -53,8 +54,8 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 64;
 
 // Middleware instances shared by both listeners, so the caps count the whole process.
-export function createEdge() {
-  return { concurrency: concurrencyLimit(MAX_IN_FLIGHT), perIp: rateLimit(PER_IP_RULES) };
+export function createEdge(maxInFlight = MAX_IN_FLIGHT) {
+  return { concurrency: concurrencyLimit(maxInFlight), perIp: rateLimit(PER_IP_RULES) };
 }
 export type Edge = ReturnType<typeof createEdge>;
 
@@ -74,12 +75,15 @@ function baseApp(listener: Listener, deps: AppDeps) {
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
   app.use(logClientIp);
-  app.use(
-    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
-  );
   if (listener === "public") app.use(routeAllowlist(PUBLIC_ROUTES));
   app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN, deps.config.ADMIN_ORIGIN]));
   app.use(deps.edge.perIp);
+  // After the cheap refusals, so an unwanted request never gets its body buffered.
+  app.use(
+    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
+  );
+  // The app's own write routes take JSON only. OAuth token and revoke are form-encoded and are not under /api.
+  app.on(["POST", "PUT", "PATCH", "DELETE"], "/api/*", requireJson);
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   return app;
 }

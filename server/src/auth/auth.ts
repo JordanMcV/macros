@@ -52,6 +52,20 @@ export interface AuthOverrides {
 
 export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
 
+// Library messages can embed URLs with codes or tokens in their query, and extra arguments can be
+// errors carrying SQL. Keep the message with URLs removed, and only the class and code of errors.
+export function betterAuthLog(level: string, message: string, ...args: unknown[]) {
+  const scrubbed = String(message)
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, "[url]")
+    .replace(/[?&][^\s=&]+=[^\s&]*/g, "")
+    .slice(0, 200);
+  log[level === "error" ? "error" : level === "warn" ? "warn" : "info"]("[BetterAuth] Log", {
+    ba_level: level,
+    ba_message: scrubbed,
+    errors: args.filter((arg) => arg instanceof Error).map(describeError),
+  });
+}
+
 export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {}) {
   const allowedClientIds = new Set(config.CIMD_CLIENT_IDS);
   return {
@@ -95,14 +109,10 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     },
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
-    // Better Auth passes errors with SQL and parameters as extra arguments. Keep their class only.
-    logger: {
-      log: (level, message, ...args) =>
-        log[level === "error" ? "error" : level === "warn" ? "warn" : "info"]("[BetterAuth] Log", {
-          ba_message: message,
-          errors: args.filter((arg) => arg instanceof Error).map(describeError),
-        }),
-    },
+    logger: { log: betterAuthLog },
+    // Errors that are not API errors go to our onError, which logs class and code only. Otherwise
+    // better-call prints them raw, SQL parameters included, and answers an empty 500.
+    onAPIError: { throw: true },
     plugins: [
       jwt({ jwt: { issuer: config.PUBLIC_ORIGIN }, disableSettingJwtHeader: true }),
       passkey({

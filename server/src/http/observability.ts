@@ -39,16 +39,12 @@ export function onError(error: Error, c: Context) {
   return c.json({ error: "internal_error", request_id: currentRequestId() }, 500);
 }
 
-const READY_TIMEOUT_MS = 2_000;
-
-// SDD 15: readiness checks the database only. An upstream source outage never fails it.
+// SDD 15: readiness checks the database only, bounded by the pool's own connection and query
+// deadlines. An upstream source outage never fails it.
 export function readyz(db: Db): (c: Context) => Promise<Response> {
   return async (c) => {
     try {
-      await Promise.race([
-        db.execute(sql`select 1`),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), READY_TIMEOUT_MS)),
-      ]);
+      await db.execute(sql`select 1`);
       return c.json({ status: "ready" });
     } catch (error) {
       log.warn("[Http] Not ready", describeError(error));
