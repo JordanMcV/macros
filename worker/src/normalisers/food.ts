@@ -32,6 +32,12 @@ export interface NormalisedServing {
   ml: number | null;
 }
 
+// A problem the normaliser fixed by leaving data out, for the worker to log.
+export interface NormaliseWarning {
+  code: "serving_dropped";
+  detail: string;
+}
+
 // The canonical row for `foods` (SDD 10.1). Nutrients are per 100 g or per 100 ml, by `basis`.
 export interface NormalisedFood {
   kind: "food";
@@ -49,6 +55,7 @@ export interface NormalisedFood {
   in_scope: boolean;
   search_text: string;
   servings: NormalisedServing[];
+  warnings: NormaliseWarning[];
 }
 
 export type RejectionReason =
@@ -59,7 +66,6 @@ export type RejectionReason =
   | "no_revision"
   | "invalid_revision"
   | "unknown_basis"
-  | "invalid_serving"
   | "unparseable_value"
   | "impossible_values";
 

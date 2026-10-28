@@ -76,7 +76,8 @@ const servingInput = z
   })
   .refine((serving) => serving.grams !== undefined || serving.ml !== undefined, {
     message: "A serving needs grams or ml",
-  });
+  })
+  .meta({ anyOf: [{ required: ["grams"] }, { required: ["ml"] }] });
 
 const foodResult = z.object({
   food_id: id,
@@ -132,7 +133,8 @@ export const searchFoods = {
     })
     .refine((input) => (input.query === undefined) !== (input.barcode === undefined), {
       message: "Give exactly one of query or barcode",
-    }),
+    })
+    .meta({ oneOf: [{ required: ["query"] }, { required: ["barcode"] }] }),
   outputSchema: z.object({ foods: z.array(foodResult).max(20) }),
 } satisfies ToolDefinition;
 
@@ -214,12 +216,16 @@ export const createFood = {
         })
         .refine((values) => values.energy_kcal !== undefined || values.energy_kj !== undefined, {
           message: "Give energy in kcal or kJ",
-        }),
+        })
+        .meta({ anyOf: [{ required: ["energy_kcal"] }, { required: ["energy_kj"] }] }),
       servings: z.array(servingInput).max(10).optional(),
     })
     .refine((input) => input.values_per !== "serving" || input.serving !== undefined, {
       message: "Values per serving need the serving size",
       path: ["serving"],
+    })
+    .meta({
+      anyOf: [{ properties: { values_per: { enum: ["100g", "100ml"] } } }, { required: ["serving"] }],
     }),
   outputSchema: z.object({
     operation_id: id,
@@ -253,7 +259,8 @@ export const updateEntry = {
     })
     .refine((input) => input.quantity !== undefined || input.meal !== undefined || input.date !== undefined, {
       message: "Change at least one of quantity, meal, or date",
-    }),
+    })
+    .meta({ anyOf: [{ required: ["quantity"] }, { required: ["meal"] }, { required: ["date"] }] }),
   outputSchema: diaryWriteResult,
 } satisfies ToolDefinition;
 
@@ -269,7 +276,8 @@ export const deleteEntries = {
       .array(id)
       .min(1)
       .max(MAX_DELETE_ENTRIES)
-      .refine((ids) => new Set(ids).size === ids.length, { message: "Entry ids must be unique" }),
+      .refine((ids) => new Set(ids).size === ids.length, { message: "Entry ids must be unique" })
+      .meta({ uniqueItems: true }),
   }),
   outputSchema: diaryWriteResult.extend({ days: z.array(daySummary).min(1).max(MAX_DELETE_ENTRIES) }),
 } satisfies ToolDefinition;
@@ -314,7 +322,15 @@ export const setDay = {
         input.notes !== undefined ||
         input.completed !== undefined,
       { message: "Set at least one of water_ml, exercise_kcal, notes, or completed" },
-    ),
+    )
+    .meta({
+      anyOf: [
+        { required: ["water_ml"] },
+        { required: ["exercise_kcal"] },
+        { required: ["notes"] },
+        { required: ["completed"] },
+      ],
+    }),
   outputSchema: z.object({
     operation_id: id,
     date: isoDate,
@@ -334,7 +350,10 @@ export const undo = {
   scope: "macros:write",
   annotations: write(true),
   inputSchema: z.strictObject({ idempotency_key: idempotencyKey, operation_id: id }),
-  outputSchema: diaryWriteResult.extend({ undone_operation_id: id }),
+  outputSchema: diaryWriteResult.extend({
+    undone_operation_id: id,
+    days: z.array(daySummary).min(1).max(MAX_DELETE_ENTRIES),
+  }),
 } satisfies ToolDefinition;
 
 const mealSection = z.object({ entries: z.array(entry), totals });

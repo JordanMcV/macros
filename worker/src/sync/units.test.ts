@@ -58,6 +58,14 @@ describe("selectHead", () => {
     });
   });
 
+  it("resets a running head even when its backoff is in the future", () => {
+    expect(selectHead([unit(1, "running", later)], now)).toEqual({
+      action: "run",
+      seq: 1,
+      reset_from_running: true,
+    });
+  });
+
   it("runs a head whose backoff has passed", () => {
     expect(selectHead([unit(1, "pending", earlier)], now)).toMatchObject({ action: "run", seq: 1 });
     expect(selectHead([unit(1, "pending", now)], now)).toMatchObject({ action: "run", seq: 1 });
@@ -66,26 +74,53 @@ describe("selectHead", () => {
 
 describe("advanceCursor", () => {
   const at = (seq: number, status: UnitStatus) => ({ seq, status, cursor: `c${seq}` });
+  const start = { seq: 0, cursor: "c0" };
 
   it("moves across contiguous terminal units", () => {
-    expect(advanceCursor([at(1, "applied"), at(2, "skipped"), at(3, "applied")], "c0")).toBe("c3");
+    expect(advanceCursor([at(1, "applied"), at(2, "skipped"), at(3, "applied")], start)).toEqual({
+      seq: 3,
+      cursor: "c3",
+    });
   });
 
   it("stops at the first unit that is not terminal", () => {
-    expect(advanceCursor([at(1, "applied"), at(2, "quarantined"), at(3, "applied")], "c0")).toBe("c1");
-    expect(advanceCursor([at(1, "running"), at(2, "applied")], "c0")).toBe("c0");
+    expect(advanceCursor([at(1, "applied"), at(2, "quarantined"), at(3, "applied")], start)).toEqual({
+      seq: 1,
+      cursor: "c1",
+    });
+    expect(advanceCursor([at(1, "running"), at(2, "applied")], start)).toEqual(start);
   });
 
   it("stops at a missing seq", () => {
-    expect(advanceCursor([at(1, "applied"), at(3, "applied")], "c0")).toBe("c1");
+    expect(advanceCursor([at(1, "applied"), at(3, "applied")], start)).toEqual({ seq: 1, cursor: "c1" });
+  });
+
+  it("requires the first unit to be the one after the current position", () => {
+    expect(advanceCursor([at(3, "applied")], { seq: 1, cursor: "c1" })).toEqual({ seq: 1, cursor: "c1" });
+    expect(advanceCursor([at(2, "applied"), at(3, "applied")], { seq: 1, cursor: "c1" })).toEqual({
+      seq: 3,
+      cursor: "c3",
+    });
+  });
+
+  it("ignores units the cursor already covers", () => {
+    expect(
+      advanceCursor([at(1, "applied"), at(2, "applied"), at(3, "applied")], { seq: 2, cursor: "c2" }),
+    ).toEqual({
+      seq: 3,
+      cursor: "c3",
+    });
   });
 
   it("ignores input order", () => {
-    expect(advanceCursor([at(3, "applied"), at(1, "applied"), at(2, "applied")], "c0")).toBe("c3");
+    expect(advanceCursor([at(3, "applied"), at(1, "applied"), at(2, "applied")], start)).toEqual({
+      seq: 3,
+      cursor: "c3",
+    });
   });
 
-  it("keeps the current cursor with no units", () => {
-    expect(advanceCursor([], "c9")).toBe("c9");
+  it("keeps the current position with no units", () => {
+    expect(advanceCursor([], { seq: 9, cursor: "c9" })).toEqual({ seq: 9, cursor: "c9" });
   });
 });
 

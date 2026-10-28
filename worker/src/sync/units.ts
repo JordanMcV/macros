@@ -27,28 +27,36 @@ export function selectHead(units: readonly UnitState[], now: Date): HeadDecision
   if (head.status === "quarantined") {
     return { action: "wait", seq: head.seq, reason: "quarantined" };
   }
+  if (head.status === "running") {
+    return { action: "run", seq: head.seq, reset_from_running: true };
+  }
   if (head.next_allowed_at !== null && head.next_allowed_at.getTime() > now.getTime()) {
     return { action: "wait", seq: head.seq, reason: "backoff", until: head.next_allowed_at };
   }
-  return { action: "run", seq: head.seq, reset_from_running: head.status === "running" };
+  return { action: "run", seq: head.seq, reset_from_running: false };
 }
 
-// The cursor moves only across contiguous terminal units, in seq order with no missing seq, starting
-// from the lowest seq given. It returns the cursor of the last such unit, or the current cursor.
+export interface CursorPosition<C> {
+  // The seq of the last unit the cursor covers; 0 before any unit.
+  seq: number;
+  cursor: C;
+}
+
+// The cursor moves only across contiguous terminal units after the current position: the next unit
+// must have seq current.seq + 1, and each later one the seq after it. Units at or before the current
+// seq are ignored.
 export function advanceCursor<C>(
   units: ReadonlyArray<{ seq: number; status: UnitStatus; cursor: C }>,
-  current: C,
-): C {
-  let cursor = current;
-  let previous: number | null = null;
-  for (const unit of [...units].sort((a, b) => a.seq - b.seq)) {
-    if (!isTerminal(unit.status) || (previous !== null && unit.seq !== previous + 1)) {
+  current: CursorPosition<C>,
+): CursorPosition<C> {
+  let position = current;
+  for (const unit of [...units].filter((unit) => unit.seq > current.seq).sort((a, b) => a.seq - b.seq)) {
+    if (unit.seq !== position.seq + 1 || !isTerminal(unit.status)) {
       break;
     }
-    cursor = unit.cursor;
-    previous = unit.seq;
+    position = { seq: unit.seq, cursor: unit.cursor };
   }
-  return cursor;
+  return position;
 }
 
 export interface Gap {

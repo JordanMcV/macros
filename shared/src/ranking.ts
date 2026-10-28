@@ -2,6 +2,7 @@ export interface Relevance {
   exact_barcode: boolean;
   // pg_trgm similarity of the query to search_text, 0 to 1.
   similarity: number;
+  // True only when the query explicitly asks for this attribute and the candidate has it.
   brand_match: boolean;
   variant_match: boolean;
   pack_size_match: boolean;
@@ -25,15 +26,16 @@ export interface RankCandidate {
 
 export interface Ranked<T extends RankCandidate> {
   candidate: T;
+  tier: number;
   relevance: number;
   boost: number;
   score: number;
 }
 
-export const EXACT_BARCODE_SCORE = 10;
-export const BRAND_MATCH_WEIGHT = 0.2;
-export const VARIANT_MATCH_WEIGHT = 0.3;
-export const PACK_SIZE_MATCH_WEIGHT = 0.2;
+// Tiers: an exact barcode is above everything; otherwise one tier per explicitly requested brand,
+// variant, or pack size the candidate matches. A higher tier always ranks first, so history and the
+// other boosts can never overturn an explicit requirement in the query (SDD 11.6).
+export const EXACT_BARCODE_TIER = 4;
 
 export const HISTORY_BOOST_MAX = 0.08;
 export const HISTORY_FREQUENCY_CAP = 10;
@@ -42,30 +44,25 @@ export const CUSTOM_BOOST = 0.04;
 export const UK_IE_BOOST = 0.02;
 export const COMPLETENESS_BOOST_MAX = 0.02;
 export const COFID_GENERIC_BOOST = 0.04;
-// The sum of all boosts never exceeds this. A candidate whose relevance is lower by more than this
-// can never overtake, so history never lifts a weak match above a strong one. Every match weight is
-// larger, so a brand, variant, or pack-size match always outweighs the boosts.
+// The sum of all boosts never exceeds this. Within a tier, a candidate whose similarity is lower by
+// more than this can never overtake, so history never lifts a weak match above a strong one.
 export const MAX_TOTAL_BOOST = 0.15;
 
-export function relevanceScore(relevance: Relevance): number {
+export function tierOf(relevance: Relevance): number {
   if (relevance.exact_barcode) {
-    return EXACT_BARCODE_SCORE;
+    return EXACT_BARCODE_TIER;
   }
-  return (
-    clamp(relevance.similarity, 0, 1) +
-    (relevance.brand_match ? BRAND_MATCH_WEIGHT : 0) +
-    (relevance.variant_match ? VARIANT_MATCH_WEIGHT : 0) +
-    (relevance.pack_size_match ? PACK_SIZE_MATCH_WEIGHT : 0)
-  );
+  return [relevance.brand_match, relevance.variant_match, relevance.pack_size_match].filter(Boolean).length;
 }
 
 // `generic` is true for a query without brand terms, where CoFID's generic foods help.
 export function boostScore(signals: RankSignals, generic: boolean): number {
   const frequency = clamp(signals.times_logged, 0, HISTORY_FREQUENCY_CAP) / HISTORY_FREQUENCY_CAP;
+  const days = signals.days_since_logged;
   const recency =
-    signals.days_since_logged === null
+    days === null || !Number.isFinite(days) || days < 0
       ? 0
-      : 1 - clamp(signals.days_since_logged, 0, HISTORY_RECENCY_DAYS) / HISTORY_RECENCY_DAYS;
+      : 1 - Math.min(days, HISTORY_RECENCY_DAYS) / HISTORY_RECENCY_DAYS;
   const total =
     (HISTORY_BOOST_MAX * (frequency + recency)) / 2 +
     (signals.own_custom ? CUSTOM_BOOST : 0) +
@@ -75,19 +72,23 @@ export function boostScore(signals: RankSignals, generic: boolean): number {
   return Math.min(total, MAX_TOTAL_BOOST);
 }
 
-// Re-ranks candidates already filtered for visibility, scope, and retirement (SDD 11.6). Ties keep
-// the input order.
+// Re-ranks candidates already filtered for visibility, scope, and retirement (SDD 11.6): by tier,
+// then by similarity plus bounded boosts, then by input order.
 export function rankCandidates<T extends RankCandidate>(
   candidates: readonly T[],
   query: { generic: boolean },
 ): Ranked<T>[] {
   return candidates
-    .map((candidate) => {
-      const relevance = relevanceScore(candidate.relevance);
+    .map((candidate, index) => {
+      const relevance = clamp(candidate.relevance.similarity, 0, 1);
       const boost = boostScore(candidate.signals, query.generic);
-      return { candidate, relevance, boost, score: relevance + boost };
+      return {
+        index,
+        ranked: { candidate, tier: tierOf(candidate.relevance), relevance, boost, score: relevance + boost },
+      };
     })
-    .sort((a, b) => b.score - a.score || b.relevance - a.relevance);
+    .sort((a, b) => b.ranked.tier - a.ranked.tier || b.ranked.score - a.ranked.score || a.index - b.index)
+    .map(({ ranked }) => ranked);
 }
 
 // NaN and other invalid inputs count as the lower bound.

@@ -3,22 +3,39 @@ export const MAX_DELAY_MS = 6 * 60 * 60 * 1000;
 // A source cannot push the next attempt further than this. The freshness alert covers longer stalls.
 export const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HTTP_DATE =
-  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
 
-// Delay in ms from Retry-After as delay-seconds or IMF-fixdate (RFC 9110 10.2.3). Anything else is
-// ignored. A date in the past gives 0.
+// Delay in ms from Retry-After as delay-seconds or IMF-fixdate (RFC 9110 10.2.3), saturated at 24
+// hours. Anything else, including an impossible date such as 31 Feb, is ignored. A past date gives 0.
 export function parseRetryAfter(value: string | null | undefined, now: Date): number | null {
   const text = value?.trim() ?? "";
   if (/^\d+$/.test(text)) {
-    const ms = Number(text) * 1000;
-    return Number.isSafeInteger(ms) ? ms : null;
+    const seconds = text.replace(/^0+(?=\d)/, "");
+    return seconds.length > 6 ? MAX_RETRY_AFTER_MS : Math.min(Number(seconds) * 1000, MAX_RETRY_AFTER_MS);
   }
-  if (HTTP_DATE.test(text)) {
-    const at = Date.parse(text);
-    return Number.isNaN(at) ? null : Math.max(0, at - now.getTime());
+  const match = HTTP_DATE.exec(text);
+  if (!match) {
+    return null;
   }
-  return null;
+  const [day, month, year, hour, minute, second] = [
+    Number(match[1]),
+    MONTHS.indexOf(match[2] ?? ""),
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+  ];
+  const at = new Date(Date.UTC(year, month, day, hour, minute, second));
+  const valid =
+    at.getUTCFullYear() === year &&
+    at.getUTCMonth() === month &&
+    at.getUTCDate() === day &&
+    at.getUTCHours() === hour &&
+    at.getUTCMinutes() === minute &&
+    at.getUTCSeconds() === second;
+  return valid ? Math.min(Math.max(0, at.getTime() - now.getTime()), MAX_RETRY_AFTER_MS) : null;
 }
 
 // next_allowed_at = now + min(60 s x 2^attempts, 6 h) with full jitter. `attempts` is the count before
@@ -39,8 +56,7 @@ export function nextAllowedAt(input: {
   }
   const ceiling = Math.min(BASE_DELAY_MS * 2 ** Math.min(attempts, 30), MAX_DELAY_MS);
   const jittered = Math.floor(random * ceiling);
-  const parsed = parseRetryAfter(input.retry_after, now);
-  const retryAfter = parsed === null ? null : Math.min(parsed, MAX_RETRY_AFTER_MS);
+  const retryAfter = parseRetryAfter(input.retry_after, now);
   const delay = retryAfter !== null && retryAfter > jittered ? retryAfter : jittered;
   return new Date(now.getTime() + delay);
 }

@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  BRAND_MATCH_WEIGHT,
   boostScore,
+  EXACT_BARCODE_TIER,
   MAX_TOTAL_BOOST,
-  PACK_SIZE_MATCH_WEIGHT,
   type RankCandidate,
   type RankSignals,
   type Relevance,
   rankCandidates,
-  relevanceScore,
-  VARIANT_MATCH_WEIGHT,
+  tierOf,
 } from "./ranking.ts";
 
 interface Food extends RankCandidate {
@@ -49,24 +47,26 @@ function names(foods: Food[], generic = false): string[] {
 }
 
 describe("rankCandidates", () => {
-  it("puts the unsweetened yogurt first for an unsweetened query, even when the user often logs the sweetened one", () => {
-    const sweetened = food(
-      "Greek Style Yogurt, Sweetened",
-      { similarity: 0.58, brand_match: true },
-      { times_logged: 40, days_since_logged: 0, uk_ie: true, completeness: 1 },
-    );
-    const unsweetened = food(
-      "Greek Style Yogurt, Unsweetened",
-      { similarity: 0.61, brand_match: true, variant_match: true },
-      { uk_ie: true, completeness: 0.8 },
-    );
+  it("puts the unsweetened yogurt first for an unsweetened query, even against a closer, often-logged sweetened one", () => {
+    const sweetened = food("Greek Style Yogurt, Sweetened", { similarity: 0.85 }, maxSignals);
+    const unsweetened = food("Greek Style Yogurt, Unsweetened", { similarity: 0.6, variant_match: true });
     expect(names([sweetened, unsweetened])).toEqual([
       "Greek Style Yogurt, Unsweetened",
       "Greek Style Yogurt, Sweetened",
     ]);
   });
 
-  it("lets history decide between near-equal matches", () => {
+  it("ranks more explicit matches above fewer, whatever the boosts", () => {
+    const both = food("Brennans Wholemeal 800 g", {
+      similarity: 0.3,
+      brand_match: true,
+      pack_size_match: true,
+    });
+    const brand = food("Brennans Wholemeal 400 g", { similarity: 0.9, brand_match: true }, maxSignals);
+    expect(names([brand, both])).toEqual(["Brennans Wholemeal 800 g", "Brennans Wholemeal 400 g"]);
+  });
+
+  it("lets history decide between near-equal matches in the same tier", () => {
     const usual = food(
       "Semi-skimmed milk, Avonmore",
       { similarity: 0.5 },
@@ -93,9 +93,9 @@ describe("rankCandidates", () => {
     expect(names([branded, cofid], false)).toEqual(["Apple slices, Tesco", "Apples, eating, raw"]);
   });
 
-  it("keeps the input order for a tie", () => {
-    const a = food("A", { similarity: 0.5 });
-    const b = food("B", { similarity: 0.5 });
+  it("keeps the input order for equal scores, even when relevance and boosts differ", () => {
+    const a = food("A", { similarity: 0.5 }, { uk_ie: true });
+    const b = food("B", { similarity: 0.52 });
     expect(names([a, b])).toEqual(["A", "B"]);
     expect(names([b, a])).toEqual(["B", "A"]);
   });
@@ -104,12 +104,11 @@ describe("rankCandidates", () => {
     const [ranked] = rankCandidates([food("A", { similarity: 0.5, brand_match: true }, { uk_ie: true })], {
       generic: false,
     });
-    expect(ranked?.relevance).toBeCloseTo(0.7, 10);
-    expect(ranked?.boost).toBeCloseTo(0.02, 10);
-    expect(ranked?.score).toBeCloseTo(0.72, 10);
+    expect(ranked).toMatchObject({ tier: 1, relevance: 0.5, boost: 0.02 });
+    expect(ranked?.score).toBeCloseTo(0.52, 10);
   });
 
-  it("never lets boosts lift a candidate over one more relevant by more than the boost bound", () => {
+  it("orders by tier, and within a tier never lets boosts beat more than the boost bound", () => {
     let seed = 42;
     const random = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
@@ -119,6 +118,7 @@ describe("rankCandidates", () => {
       food(
         String(index),
         {
+          exact_barcode: random() < 0.05,
           similarity: random(),
           brand_match: random() < 0.3,
           variant_match: random() < 0.3,
@@ -142,7 +142,10 @@ describe("rankCandidates", () => {
         for (let j = i + 1; j < ranked.length; j += 1) {
           const [higher, lower] = [ranked[i], ranked[j]];
           if (higher && lower) {
-            expect(lower.relevance - higher.relevance).toBeLessThanOrEqual(MAX_TOTAL_BOOST);
+            expect(higher.tier).toBeGreaterThanOrEqual(lower.tier);
+            if (higher.tier === lower.tier) {
+              expect(lower.relevance - higher.relevance).toBeLessThanOrEqual(MAX_TOTAL_BOOST);
+            }
           }
         }
       }
@@ -150,15 +153,11 @@ describe("rankCandidates", () => {
   });
 });
 
-describe("relevanceScore", () => {
-  it("adds match weights to the similarity", () => {
-    expect(relevanceScore({ ...noRelevance, similarity: 0.4, variant_match: true })).toBeCloseTo(0.7, 10);
-  });
-
-  it("clamps an invalid similarity", () => {
-    expect(relevanceScore({ ...noRelevance, similarity: 3 })).toBe(1);
-    expect(relevanceScore({ ...noRelevance, similarity: Number.NaN })).toBe(0);
-    expect(relevanceScore({ ...noRelevance, similarity: -1 })).toBe(0);
+describe("tierOf", () => {
+  it("counts explicit matches and puts an exact barcode above all", () => {
+    expect(tierOf(noRelevance)).toBe(0);
+    expect(tierOf({ ...noRelevance, brand_match: true, variant_match: true, pack_size_match: true })).toBe(3);
+    expect(tierOf({ ...noRelevance, exact_barcode: true })).toBe(EXACT_BARCODE_TIER);
   });
 });
 
@@ -179,13 +178,14 @@ describe("boostScore", () => {
     expect(boostScore({ ...noSignals, days_since_logged: 15 }, false)).toBeCloseTo(0.02, 10);
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -3])(
+    "treats days_since_logged of %d as absent",
+    (days_since_logged) => {
+      expect(boostScore({ ...noSignals, days_since_logged }, false)).toBe(0);
+    },
+  );
+
   it("treats invalid signals as absent", () => {
     expect(boostScore({ ...noSignals, times_logged: Number.NaN, completeness: -2 }, false)).toBe(0);
-  });
-
-  it("keeps every match weight above the total boost bound", () => {
-    for (const weight of [BRAND_MATCH_WEIGHT, VARIANT_MATCH_WEIGHT, PACK_SIZE_MATCH_WEIGHT]) {
-      expect(weight).toBeGreaterThan(MAX_TOTAL_BOOST);
-    }
   });
 });

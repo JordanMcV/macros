@@ -20,6 +20,7 @@ const draft: FoodDraft = {
   preparation: "as_sold",
   in_scope: true,
   servings: [],
+  warnings: [],
   declared: { energy_kcal: 288, carbohydrate_g: 76.4, sugars_g: 76.4 },
   declared_meta: { energy_kcal: meta("Energy_KCAL", "kcal"), carbohydrate_g: meta("Carbohydrate", "g") },
 };

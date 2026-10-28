@@ -57,6 +57,7 @@ describe("normaliseOff on delta records", () => {
       in_scope: true,
       search_text: "brennans wholemeal bread brennans",
       servings: [{ key: "serving", label: "1 slice (40 g)", amount: 1, unit: "item", grams: 40, ml: null }],
+      warnings: [],
     });
   });
 
@@ -226,6 +227,13 @@ describe("parseAmounts", () => {
     ["1,000 g", { grams: null, ml: null, invalid: ["grams"] }],
     [`${"9".repeat(310)} g`, { grams: null, ml: null, invalid: ["grams"] }],
     ["-40 g (40 g)", { grams: null, ml: null, invalid: ["grams"] }],
+    ["1 1/2 g", { grams: 1.5, ml: null, invalid: [] }],
+    ["2 x 1/2 l", { grams: null, ml: 500, invalid: [] }],
+    ["30 - 40 g", { grams: null, ml: null, invalid: [] }],
+    ["30\u201340 g", { grams: null, ml: null, invalid: [] }],
+    ["30\u2014 40 g", { grams: null, ml: null, invalid: [] }],
+    ["\u22125 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["1 bar (\u221235 g)", { grams: null, ml: null, invalid: ["grams"] }],
   ])("reads %j", (text, expected) => {
     expect(parseAmounts(text)).toEqual(expected);
   });
@@ -249,20 +257,22 @@ describe("serving amounts", () => {
     expect(food(serving(`${"9".repeat(310)} g`, undefined, undefined)).servings).toEqual([]);
   });
 
-  it("rejects text that contradicts the structured quantity", () => {
-    expect(serving("0 g", "40", "g")).toMatchObject({ kind: "rejection", reason: "invalid_serving" });
-    expect(serving("1 slice (45 g)", "40", "g")).toMatchObject({
-      kind: "rejection",
-      reason: "invalid_serving",
-    });
-    expect(serving("1 slice (40 g)", "-40", "g")).toMatchObject({
-      kind: "rejection",
-      reason: "invalid_serving",
-    });
-    expect(serving("1 slice (40 g)", "lots", "g")).toMatchObject({
-      kind: "rejection",
-      reason: "invalid_serving",
-    });
+  it("drops a serving whose text contradicts the structured quantity and keeps the product", () => {
+    for (const [size, quantity] of [
+      ["0 g", "40"],
+      ["1 slice (45 g)", "40"],
+      ["1 slice (40 g)", "-40"],
+      ["1 slice (40 g)", "lots"],
+    ] as const) {
+      const result = food(serving(size, quantity, "g"));
+      expect(result.servings).toEqual([]);
+      expect(result.nutrients.energy_kcal).toBe(238);
+      expect(result.warnings).toEqual([{ code: "serving_dropped", detail: expect.stringContaining(size) }]);
+    }
+  });
+
+  it("has no warnings when the serving is consistent", () => {
+    expect(food(normaliseOff(deltaBread)).warnings).toEqual([]);
   });
 
   it("accepts agreeing text and structured quantity", () => {

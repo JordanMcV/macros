@@ -52,6 +52,7 @@ describe("normaliseCofid", () => {
       in_scope: true,
       search_text: "cheese cheddar average",
       servings: [],
+      warnings: [],
     });
   });
 
@@ -122,7 +123,7 @@ describe("createCofidNormaliser", () => {
     const header = ["FoodCode", "FoodName", "Energy_kcal", "SaturatedFat"];
     const result = createCofidNormaliser(header, "2021");
     expect(result).toMatchObject({ ok: false, error: { code: "missing_columns" } });
-    expect(result.ok ? [] : result.error.missing).toEqual([
+    expect(!result.ok && result.error.code === "missing_columns" ? result.error.missing : []).toEqual([
       "Energy_KCAL",
       "Energy_KJ",
       "Fat",
@@ -135,10 +136,25 @@ describe("createCofidNormaliser", () => {
     ]);
   });
 
-  it("accepts extra columns and surrounding spaces", () => {
-    expect(createCofidNormaliser([...COFID_HEADER.map((column) => ` ${column} `), "Starch"], "2021").ok).toBe(
-      true,
+  it("reads rows through padded header cells instead of loading null nutrients", () => {
+    const header = [...COFID_HEADER.map((column) => ` ${column} `), "Starch"];
+    const created = createCofidNormaliser(header, "2021");
+    if (!created.ok) {
+      throw new Error(created.error.message);
+    }
+    const padded = Object.fromEntries(
+      Object.entries(cheddar).map(([column, value]) => [` ${column} `, value]),
     );
+    const result = food(created.value(padded));
+    expect(result.source_id).toBe("12-321");
+    expect(result.nutrients).toMatchObject({ energy_kcal: 416, fat_g: 34.9, salt_g: 1.8 });
+  });
+
+  it("rejects a header that names a column twice", () => {
+    expect(createCofidNormaliser([...COFID_HEADER, " Fat"], "2021")).toMatchObject({
+      ok: false,
+      error: { code: "duplicate_columns", duplicates: ["Fat"] },
+    });
   });
 
   it("treats a key missing from a row as a blank cell once the header is valid", () => {

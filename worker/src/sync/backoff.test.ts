@@ -36,9 +36,24 @@ describe("parseRetryAfter", () => {
     "soon",
     "2026-10-28T12:30:00Z",
     "Wed, 28 Oct 2026 12:30:00 UTC",
-    "9".repeat(30),
+    "Wed, 31 Feb 2027 12:00:00 GMT",
+    "Wed, 28 Oct 2026 24:00:00 GMT",
+    "Wed, 28 Oct 2026 12:60:00 GMT",
   ])("ignores %j", (value) => {
     expect(parseRetryAfter(value, now)).toBeNull();
+  });
+});
+
+describe("parseRetryAfter saturation", () => {
+  it("saturates huge delay-seconds at 24 hours instead of discarding them", () => {
+    expect(parseRetryAfter("9".repeat(30), now)).toBe(MAX_RETRY_AFTER_MS);
+    expect(parseRetryAfter("9".repeat(400), now)).toBe(MAX_RETRY_AFTER_MS);
+    expect(parseRetryAfter("86401", now)).toBe(MAX_RETRY_AFTER_MS);
+    expect(parseRetryAfter("0000120", now)).toBe(120_000);
+  });
+
+  it("accepts a valid leap day", () => {
+    expect(parseRetryAfter("Tue, 29 Feb 2028 12:00:00 GMT", now)).toBe(MAX_RETRY_AFTER_MS);
   });
 });
 
@@ -65,7 +80,8 @@ describe("nextAllowedAt", () => {
     expect(delay(0, 0.5, "Wed, 28 Oct 2026 13:00:00 GMT")).toBe(3_600_000);
   });
 
-  it("caps Retry-After at 24 hours", () => {
+  it("caps Retry-After at 24 hours, even when the digits overflow", () => {
+    expect(delay(0, 0.5, "9".repeat(400))).toBe(MAX_RETRY_AFTER_MS);
     expect(delay(0, 0.5, String(7 * 24 * 3600))).toBe(MAX_RETRY_AFTER_MS);
     expect(delay(0, 0.5, "Sat, 28 Nov 2026 12:00:00 GMT")).toBe(MAX_RETRY_AFTER_MS);
     expect(delay(0, 0.5, String(24 * 3600))).toBe(MAX_RETRY_AFTER_MS);

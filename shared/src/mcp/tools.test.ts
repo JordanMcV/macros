@@ -278,3 +278,39 @@ describe("get_day", () => {
     expect(shape.notes.safeParse(null).success).toBe(true);
   });
 });
+
+describe("undo output", () => {
+  it("allows as many affected days as delete_entries", () => {
+    const totals = {
+      entries: 0,
+      nutrients: Object.fromEntries(
+        [
+          "energy_kcal",
+          "energy_kj",
+          "fat_g",
+          "saturates_g",
+          "carbohydrate_g",
+          "sugars_g",
+          "fibre_g",
+          "protein_g",
+          "salt_g",
+        ].map((nutrient) => [nutrient, { kind: "complete", value: 0 }]),
+      ),
+    };
+    const days = Array.from({ length: 50 }, (_, index) => ({
+      date: `2026-08-${String((index % 28) + 1).padStart(2, "0")}`,
+      totals,
+      remaining: null,
+    }));
+    const result = {
+      operation_id: "op_2",
+      date: "2026-10-26",
+      time_zone: "Europe/Dublin",
+      items: [],
+      days,
+      undone_operation_id: "op_1",
+    };
+    expect(undo.outputSchema.safeParse(result).success).toBe(true);
+    expect(undo.outputSchema.safeParse({ ...result, days: [...days, days[0]] }).success).toBe(false);
+  });
+});

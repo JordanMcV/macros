@@ -5,6 +5,7 @@ import {
   finishFood,
   type NormalisedServing,
   type NormaliseResult,
+  type NormaliseWarning,
   type NutrientMeta,
   type Preparation,
   reject,
@@ -135,14 +136,6 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
   }
 
   const serving = servings(product);
-  if (serving === INVALID) {
-    return reject(
-      "off",
-      code,
-      "invalid_serving",
-      `serving_size ${JSON.stringify(product.serving_size)} contradicts serving_quantity ${JSON.stringify(product.serving_quantity)}`,
-    );
-  }
   const foodBasis = preparation === "as_sold" ? packBasis(product) : preparedBasis(product);
   if (foodBasis === null) {
     return reject(
@@ -166,7 +159,8 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     in_scope: Array.isArray(product.countries_tags)
       ? product.countries_tags.some((tag) => IN_SCOPE_COUNTRIES.includes(tag))
       : false,
-    servings: serving,
+    servings: serving.servings,
+    warnings: serving.warnings,
     declared: {},
     declared_meta: {},
   };
@@ -277,9 +271,10 @@ function preparedBasis(product: OffProduct): Basis | null {
   return null;
 }
 
-// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. It must agree
-// with an amount of the same dimension in the serving_size text.
-function servings(product: OffProduct): NormalisedServing[] | typeof INVALID {
+// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. When it is
+// invalid or disagrees with an amount of the same dimension in the serving_size text, the serving is
+// dropped with a warning; the per-100 values stay valid.
+function servings(product: OffProduct): { servings: NormalisedServing[]; warnings: NormaliseWarning[] } {
   const label = cleanText(product.serving_size);
   const text = parseAmounts(label);
   const amounts = { grams: text.grams, ml: text.ml };
@@ -288,37 +283,47 @@ function servings(product: OffProduct): NormalisedServing[] | typeof INVALID {
   if ((unit === "g" || unit === "ml") && quantity !== null) {
     const dimension = unit === "g" ? "grams" : "ml";
     const stated = text[dimension];
-    if (quantity === INVALID || !(quantity > 0) || text.invalid.includes(dimension)) {
-      return INVALID;
-    }
-    if (stated !== null && Math.abs(stated - quantity) > SERVING_TOLERANCE * quantity) {
-      return INVALID;
+    const contradicted =
+      quantity === INVALID ||
+      !(quantity > 0) ||
+      text.invalid.includes(dimension) ||
+      (stated !== null && Math.abs(stated - quantity) > SERVING_TOLERANCE * quantity);
+    if (contradicted) {
+      const detail = `serving_size ${JSON.stringify(product.serving_size)} disagrees with serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit}`;
+      return { servings: [], warnings: [{ code: "serving_dropped", detail }] };
     }
     amounts[dimension] = quantity;
   }
   if (amounts.grams === null && amounts.ml === null) {
-    return [];
+    return { servings: [], warnings: [] };
   }
 
   const plain = label?.match(/^\S+\s*(g|ml)$/i)?.[1]?.toLowerCase() as "g" | "ml" | undefined;
   const plainAmount = plain === "g" ? amounts.grams : plain === "ml" ? amounts.ml : null;
-  return [
-    {
-      key: "serving",
-      label: label ?? (amounts.grams !== null ? `${amounts.grams} g` : `${amounts.ml} ml`),
-      amount: plainAmount ?? 1,
-      unit: plainAmount !== null && plain ? plain : "item",
-      grams: amounts.grams,
-      ml: amounts.ml,
-    },
-  ];
+  const serving: NormalisedServing = {
+    key: "serving",
+    label: label ?? (amounts.grams !== null ? `${amounts.grams} g` : `${amounts.ml} ml`),
+    amount: plainAmount ?? 1,
+    unit: plainAmount !== null && plain ? plain : "item",
+    grams: amounts.grams,
+    ml: amounts.ml,
+  };
+  return { servings: [serving], warnings: [] };
 }
 
-// A whole numeric token before a unit: an integer, a decimal with "." or ",", a decimal with a
-// leading separator (".5"), or a simple fraction ("1/2"). A token joined to a letter, digit, or
-// separator on its left is not a separate amount, so a range such as "30-40 g" gives none.
-const AMOUNT =
-  /(?<![\p{L}\p{N}.,/-])(-?)(\d+\/\d+|\d+(?:[.,]\d+)?|[.,]\d+)\s*(kg|g|ml|cl|dl|l)(?![\p{L}\p{N}])/giu;
+// A whole numeric expression before a unit: an integer, a decimal with "." or ",", a decimal with a
+// leading separator (".5"), a fraction ("1/2"), or a mixed fraction ("1 1/2"). A number joined to a
+// letter, digit, separator, or dash on its left is not a separate amount. A range such as "30-40 g",
+// "30 - 40 g", or "30–40 g" gives no amount. A leading "-" or Unicode minus makes it negative.
+const DASHES = "\\-\u2010\u2011\u2012\u2013\u2014";
+const AMOUNT = new RegExp(
+  `(?<![\\p{L}\\p{N}.,/${DASHES}\u2212])` +
+    `(\\d+(?:[.,]\\d+)?\\s*[${DASHES}]\\s*)?` +
+    `([-\u2212]?)` +
+    "(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?|[.,]\\d+)" +
+    "\\s*(kg|g|ml|cl|dl|l)(?![\\p{L}\\p{N}])",
+  "giu",
+);
 const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
   kg: ["grams", 1000],
   g: ["grams", 1],
@@ -341,12 +346,12 @@ export function parseAmounts(text: unknown): ParsedAmounts {
   if (typeof text !== "string") {
     return found;
   }
-  for (const [, sign, token = "", unit = ""] of text.matchAll(AMOUNT)) {
+  for (const [, range, sign, token = "", unit = ""] of text.matchAll(AMOUNT)) {
     const [dimension, factor] = FACTORS[unit.toLowerCase()] ?? [];
-    if (!dimension || !factor || found[dimension] !== null || found.invalid.includes(dimension)) {
+    if (range || !dimension || !factor || found[dimension] !== null || found.invalid.includes(dimension)) {
       continue;
     }
-    const value = sign === "-" ? Number.NaN : tokenValue(token) * factor;
+    const value = sign ? Number.NaN : tokenValue(token) * factor;
     if (Number.isFinite(value) && value > 0) {
       found[dimension] = value;
     } else {
@@ -357,9 +362,9 @@ export function parseAmounts(text: unknown): ParsedAmounts {
 }
 
 function tokenValue(token: string): number {
-  const fraction = token.match(/^(\d+)\/(\d+)$/);
+  const fraction = token.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
   if (fraction) {
-    return Number(fraction[1]) / Number(fraction[2]);
+    return Number(fraction[1] ?? 0) + Number(fraction[2]) / Number(fraction[3]);
   }
   if (/^\d+,\d{3}$/.test(token)) {
     return Number.NaN;
