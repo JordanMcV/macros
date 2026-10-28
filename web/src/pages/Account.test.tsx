@@ -110,6 +110,7 @@ describe("account page", () => {
       publicKey: { parsed: "request", options: { challenge: "s1" } },
     });
     expect(fetch.find("POST", "/api/account/passkeys/p2/remove")[0]?.body).toEqual({ step_up: ASSERTION });
+    expect(screen.getByRole("heading", { name: "Passkeys" })).toHaveFocus();
     await waitFor(() => expect(screen.queryByText("1Password")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /Remove Synced passkey/ })).toBeDisabled();
   });
@@ -170,6 +171,7 @@ describe("account page", () => {
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent("Disconnected Claude.");
+    expect(screen.getByRole("heading", { name: "Connected apps" })).toHaveFocus();
     expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({
       action: "grant.revoke",
       target: "g1",

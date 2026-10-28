@@ -8,6 +8,7 @@ import { LogoMark, MoreIcon, PlusIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading } from "../components/ui.tsx";
 import { describeEvent } from "../lib/audit.ts";
 import { describeError } from "../lib/errors.ts";
+import { useOnChange } from "../lib/focus.ts";
 import { formatDate, formatShortDateTime } from "../lib/format.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
@@ -104,20 +105,24 @@ function ActivityList({ events }: { events: AuditEvent[] }) {
 interface RowActionsProps {
   user: AdminUser;
   isSelf: boolean;
+  buttonRef: (element: HTMLButtonElement | null) => void;
   onReset: (user: AdminUser) => void;
   onToggleDisabled: (user: AdminUser) => void;
 }
 
-function RowActions({ user, isSelf, onReset, onToggleDisabled }: RowActionsProps) {
+function RowActions({ user, isSelf, buttonRef, onReset, onToggleDisabled }: RowActionsProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const ref = useRef<HTMLTableCellElement>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
     const close = (event: Event) => {
-      if (
-        event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)
-      ) {
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        setOpen(false);
+        button.current?.focus();
+      } else if (!ref.current?.contains(event.target as Node)) {
         setOpen(false);
       }
     };
@@ -128,8 +133,11 @@ function RowActions({ user, isSelf, onReset, onToggleDisabled }: RowActionsProps
       document.removeEventListener("keydown", close);
     };
   }, [open]);
+  // The menu item goes away with the menu, so focus returns to the menu button first. Reset access
+  // then moves it on to its panel.
   const choose = (action: (user: AdminUser) => void) => () => {
     setOpen(false);
+    button.current?.focus();
     action(user);
   };
   return (
@@ -140,6 +148,10 @@ function RowActions({ user, isSelf, onReset, onToggleDisabled }: RowActionsProps
         aria-label={`Actions for ${user.display_name}`}
         aria-expanded={open}
         aria-controls={menuId}
+        ref={(element) => {
+          button.current = element;
+          buttonRef(element);
+        }}
         onClick={() => setOpen((value) => !value)}
       >
         <MoreIcon />
@@ -164,12 +176,26 @@ function CreateInvite() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const toggle = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const create = useMutation({
     mutationFn: (inviteeName: string) => api.createInvite(inviteeName),
     onSuccess: () => {
       setName("");
       return queryClient.invalidateQueries({ queryKey: ["admin"] });
     },
+  });
+  // Each opening starts clean: an invite link is shown once, right after it is created.
+  const show = (value: boolean) => {
+    create.reset();
+    setName("");
+    setOpen(value);
+  };
+  useOnChange(`${open}:${create.isSuccess}`, () => {
+    if (!open) toggle.current?.focus();
+    else if (create.isSuccess) heading.current?.focus();
+    else input.current?.focus();
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -178,7 +204,7 @@ function CreateInvite() {
 
   if (!open) {
     return (
-      <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn--primary" ref={toggle} onClick={() => show(true)}>
         <PlusIcon size={18} />
         Create invite
       </button>
@@ -186,7 +212,9 @@ function CreateInvite() {
   }
   return (
     <section aria-labelledby="invite-title" className="panel">
-      <h2 id="invite-title">Create an invite</h2>
+      <h2 id="invite-title" ref={heading} tabIndex={-1}>
+        Create an invite
+      </h2>
       {create.data ? (
         <IssuedLinkBox label="Invite link" url={create.data.url} expiresAt={create.data.expires_at} />
       ) : (
@@ -195,6 +223,7 @@ function CreateInvite() {
             <label htmlFor="invitee-name">Name *</label>
             <input
               id="invitee-name"
+              ref={input}
               className="input"
               value={name}
               required
@@ -215,7 +244,7 @@ function CreateInvite() {
             >
               Create invite
             </button>
-            <button type="button" className="btn" onClick={() => setOpen(false)}>
+            <button type="button" className="btn" onClick={() => show(false)}>
               Cancel
             </button>
           </div>
@@ -227,7 +256,7 @@ function CreateInvite() {
           <button type="button" className="btn" onClick={() => create.reset()}>
             Create another
           </button>
-          <button type="button" className="btn" onClick={() => setOpen(false)}>
+          <button type="button" className="btn" onClick={() => show(false)}>
             Done
           </button>
         </div>
@@ -249,6 +278,8 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin"] }),
   });
   useEffect(() => heading.current?.focus(), []);
+  // The form, and the button that had focus, give way to the link.
+  useOnChange(String(reset.isSuccess), () => heading.current?.focus());
   const valid = reason.trim().length >= MIN_REASON;
   const missing = touched && !valid;
   const submit = (event: FormEvent) => {
@@ -325,7 +356,7 @@ function RecentActivity() {
     <section aria-labelledby="audit-title" className="panel">
       <div className="panel__head">
         <h2 id="audit-title">Recent activity</h2>
-        <Link to="/admin/audit" className="text-14">
+        <Link to="/admin/audit" className="text-14 link-target">
           Open audit log
         </Link>
       </div>
@@ -346,8 +377,15 @@ export function AdminUsersPage() {
   usePageTitle("Users");
   const queryClient = useQueryClient();
   const users = useQuery(queries.adminUsers);
-  const account = useQuery(queries.account);
+  // The route guard loaded the session, so the admin's own id is known before the table renders.
+  const selfId = useQuery(queries.session).data?.user.id;
   const [resetUser, setResetUser] = useState<AdminUser>();
+  const actionButtons = useRef(new Map<string, HTMLButtonElement>());
+  const closeReset = () => {
+    const id = resetUser?.user_id;
+    setResetUser(undefined);
+    if (id) actionButtons.current.get(id)?.focus();
+  };
   const toggle = useMutation({
     mutationFn: async (user: AdminUser) => {
       if (user.disabled_at) await api.enableUser(user.user_id);
@@ -412,7 +450,11 @@ export function AdminUsersPage() {
                   </td>
                   <RowActions
                     user={user}
-                    isSelf={user.user_id === account.data?.user_id}
+                    isSelf={!selfId || user.user_id === selfId}
+                    buttonRef={(element) => {
+                      if (element) actionButtons.current.set(user.user_id, element);
+                      else actionButtons.current.delete(user.user_id);
+                    }}
                     onReset={setResetUser}
                     onToggleDisabled={(target) => toggle.mutate(target)}
                   />
@@ -424,9 +466,7 @@ export function AdminUsersPage() {
       )}
 
       <div className="panels">
-        {resetUser && (
-          <ResetAccess key={resetUser.user_id} user={resetUser} onClose={() => setResetUser(undefined)} />
-        )}
+        {resetUser && <ResetAccess key={resetUser.user_id} user={resetUser} onClose={closeReset} />}
         <RecentActivity />
       </div>
     </AdminLayout>

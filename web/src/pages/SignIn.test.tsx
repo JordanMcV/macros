@@ -5,11 +5,29 @@ import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp, SESSION } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
 
+// Not the encoding URLSearchParams would produce: lower-case escapes, %20 for spaces, and an
+// escaped "+" in the signature. The page must forward it byte for byte.
 const OAUTH_QUERY =
-  "response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fmcp-oauth-client-metadata&scope=macros%3Aread&exp=1761700000&sig=abc";
+  "response_type=code&client_id=https%3a%2f%2fclaude.ai%2foauth%2fmcp-oauth-client-metadata&scope=macros%3aread%20offline_access&exp=1761700000&sig=Ab%2bc";
+
+const accountRoutes = {
+  "GET /api/account": json({ user_id: "u1", display_name: "Jordan", role: "member" }),
+  "GET /api/account/passkeys": json({
+    passkeys: [
+      {
+        id: "p1",
+        name: "1Password",
+        created_at: "2026-10-27T10:00:00Z",
+        device_type: "multiDevice",
+        aaguid: null,
+      },
+    ],
+  }),
+  "GET /api/account/grants": json({ grants: [] }),
+};
 
 describe("sign-in page", () => {
-  it("signs in with a passkey and continues the OAuth request", async () => {
+  it("signs in with a passkey and forwards the signed query exactly as it arrived", async () => {
     const webauthn = mockWebAuthn();
     const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
     const fetch = mockFetch({
@@ -28,11 +46,11 @@ describe("sign-in page", () => {
     const [verify] = fetch.find("POST", "/passkey/verify-authentication");
     expect(verify?.body).toEqual({
       response: { id: "assertion", type: "public-key" },
-      oauth_query: new URLSearchParams(OAUTH_QUERY).toString(),
+      oauth_query: OAUTH_QUERY,
     });
   });
 
-  it("shows no banner without an OAuth request and goes to the next page after sign-in", async () => {
+  it("goes to the next page after sign-in, shows its content, and focuses its heading", async () => {
     mockWebAuthn();
     let signedIn = false;
     mockFetch({
@@ -42,9 +60,7 @@ describe("sign-in page", () => {
         signedIn = true;
         return json(SESSION);
       },
-      "GET /api/account/me": json({ id: "u1", name: "Jordan", role: "member", timeZone: "Europe/Dublin" }),
-      "GET /api/account/passkeys": json({ passkeys: [] }),
-      "GET /api/account/connected-apps": json({ apps: [] }),
+      ...accountRoutes,
     });
     const { user, router } = renderApp("/account");
 
@@ -53,7 +69,9 @@ describe("sign-in page", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
 
-    expect(await screen.findByRole("heading", { name: "Account" })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "Account" });
+    expect(await screen.findByText("1Password")).toBeInTheDocument();
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it("explains a closed passkey prompt", async () => {
@@ -67,6 +85,16 @@ describe("sign-in page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The passkey prompt closed before sign-in finished. Try again.",
     );
+  });
+
+  it("tells a browser without every WebAuthn method that it cannot use passkeys", async () => {
+    mockWebAuthn({ withoutToJSON: true });
+    mockFetch({ "GET /passkey/generate-authenticate-options": json({ challenge: "c1" }) });
+    const { user } = renderApp("/sign-in");
+
+    await user.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This browser cannot use passkeys.");
   });
 
   it("explains a passkey that the server does not accept", async () => {
@@ -91,15 +119,13 @@ describe("sign-in page", () => {
       "GET /get-session": json(SESSION),
       "GET /passkey/generate-authenticate-options": json({ challenge: "c1" }),
       "POST /passkey/verify-authentication": json(SESSION),
-      "GET /api/account/me": json({ id: "u1", name: "Jordan", role: "member", timeZone: "Europe/Dublin" }),
-      "GET /api/account/passkeys": json({ passkeys: [] }),
-      "GET /api/account/connected-apps": json({ apps: [] }),
+      ...accountRoutes,
     });
     const { user, router } = renderApp("/sign-in?next=%2F%2Fevil.example");
 
     await user.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
 
-    await screen.findByRole("heading", { name: "Account" });
+    expect(await screen.findByText("1Password")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/account");
   });
 });

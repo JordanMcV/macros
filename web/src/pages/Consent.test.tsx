@@ -5,7 +5,9 @@ import { browser } from "../lib/browser.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
 
-const QUERY = "client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fmcp-oauth-client-metadata&exp=1761700000&sig=abc";
+// Lower-case escapes and %20: not what URLSearchParams would write, so a reserialised query differs.
+const QUERY =
+  "client_id=https%3a%2f%2fclaude.ai%2foauth%2fmcp-oauth-client-metadata&scope=macros%3aread%20macros%3awrite&exp=1761700000&sig=abc";
 
 const CLAUDE: ConsentRequest = {
   user: { name: "Jordan" },
@@ -20,7 +22,7 @@ describe("consent page", () => {
     renderApp(`/consent?${QUERY}`);
 
     expect(await screen.findByRole("heading", { name: "Connect Claude to your diary" })).toBeInTheDocument();
-    expect(fetch.calls[0]?.url).toBe(`/api/consent?${new URLSearchParams(QUERY)}`);
+    expect(fetch.calls[0]?.url).toBe(`/api/consent?${QUERY}`);
     expect(
       screen.getByText("Signed in as Jordan. Check the details before you approve."),
     ).toBeInTheDocument();
@@ -79,10 +81,7 @@ describe("consent page", () => {
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?code=c"),
     );
-    expect(fetch.find("POST", "/oauth2/consent")[0]?.body).toEqual({
-      accept: true,
-      oauth_query: new URLSearchParams(QUERY).toString(),
-    });
+    expect(fetch.find("POST", "/oauth2/consent")[0]?.body).toEqual({ accept: true, oauth_query: QUERY });
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
   });
@@ -102,16 +101,40 @@ describe("consent page", () => {
     );
   });
 
-  it("sends an expired session back to sign-in with the same request", async () => {
-    mockFetch({
-      "GET /api/consent": json({ error: "unauthorized" }, 401),
-    });
-    const { router } = renderApp(`/consent?${QUERY}`);
+  it("sends an expired session back to sign-in with the raw signed query", async () => {
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+    mockFetch({ "GET /api/consent": json({ error: "unauthenticated" }, 401) });
+    renderApp(`/consent?${QUERY}`);
 
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/sign-in");
-    expect(new URLSearchParams(router.state.location.searchStr).get("sig")).toBe("abc");
-    expect(screen.getByRole("note")).toHaveTextContent("Claude wants to connect");
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`/sign-in?${QUERY}`));
+    expect(screen.queryByRole("heading", { name: "This request has ended" })).not.toBeInTheDocument();
+  });
+
+  it("offers a retry after a network failure instead of calling the request expired", async () => {
+    let fail = true;
+    mockFetch({
+      "GET /api/consent": () => {
+        // fetch rejects like this when the network is down.
+        if (fail) throw new TypeError("Failed to fetch");
+        return json(CLAUDE);
+      },
+    });
+    const { user } = renderApp(`/consent?${QUERY}`);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("macros did not answer.");
+    expect(screen.queryByText(/has expired/)).not.toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByRole("heading", { name: "Connect Claude to your diary" })).toBeInTheDocument();
+  });
+
+  it("offers a retry after a server error", async () => {
+    mockFetch({ "GET /api/consent": json({ error: "internal" }, 500) });
+    renderApp(`/consent?${QUERY}`);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("explains an invalid or expired request", async () => {

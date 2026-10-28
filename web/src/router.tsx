@@ -10,7 +10,9 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Brand, ErrorMessage } from "./components/ui.tsx";
+import { bootSearchFor } from "./lib/boot.ts";
 import { describeError } from "./lib/errors.ts";
+import { focusPageHeading, useOnChange } from "./lib/focus.ts";
 import { queries } from "./lib/queries.ts";
 import { parseSearch, stringifySearch } from "./lib/search.ts";
 import { AccountPage } from "./pages/Account.tsx";
@@ -52,10 +54,20 @@ function RouteError({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const useSearchString = () => useRouterState({ select: (state) => state.location.searchStr });
+const useLocation = () => useRouterState({ select: (state) => state.location });
+
+// After each navigation inside the SPA, focus moves to the new page's heading, so keyboard and
+// screen reader users start on the new content. The first page load keeps the browser's default.
+function RootLayout() {
+  const href = useRouterState({ select: (state) => state.resolvedLocation?.href ?? "" });
+  useOnChange(href, (previous) => {
+    if (previous) focusPageHeading();
+  });
+  return <Outlet />;
+}
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: Outlet,
+  component: RootLayout,
   notFoundComponent: NotFound,
   errorComponent: RouteError,
 });
@@ -79,9 +91,9 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-in",
   component: function SignInRoute() {
-    const search = useSearchString();
-    const next = new URLSearchParams(search).get("next") ?? undefined;
-    return <SignInPage search={search} next={next} />;
+    const location = useLocation();
+    const next = new URLSearchParams(location.searchStr).get("next") ?? undefined;
+    return <SignInPage search={bootSearchFor(location.pathname)} next={next} />;
   },
 });
 
@@ -89,7 +101,7 @@ const consentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/consent",
   component: function ConsentRoute() {
-    return <ConsentPage search={useSearchString()} />;
+    return <ConsentPage search={bootSearchFor(useLocation().pathname)} />;
   },
 });
 

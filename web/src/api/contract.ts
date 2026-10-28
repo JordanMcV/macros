@@ -193,7 +193,7 @@ export interface AuditEvent {
   at: IsoDateTime;
 }
 
-// Server. GET /api/admin/audit?limit=<1..500>. Newest first.
+// Server. GET /api/admin/audit?limit=<1..200>. Newest first.
 // Missing: a before=<cursor> parameter and next_before in the response, for "Show older events".
 export interface AuditPage {
   events: AuditEvent[];

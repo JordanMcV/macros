@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { api } from "../api/client.ts";
 import { isApiError } from "../api/http.ts";
 import { EyeIcon, PencilIcon, RefreshIcon } from "../components/icons.tsx";
@@ -7,7 +8,6 @@ import { Brand, Details, ErrorMessage, Loading, WarningNotice } from "../compone
 import { browser } from "../lib/browser.ts";
 import { describeError } from "../lib/errors.ts";
 import { canWrite, clientLabel, hostOf, isLoopback, oauthQueryFrom } from "../lib/oauth.ts";
-import { parseSearch } from "../lib/search.ts";
 import { usePageTitle } from "../lib/title.ts";
 
 const SCOPE_ICON = { "macros:read": EyeIcon, "macros:write": PencilIcon, offline_access: RefreshIcon };
@@ -55,16 +55,38 @@ export function ConsentPage({ search }: { search: string }) {
     onSuccess: (result) => browser.assign(result.url),
   });
 
+  // The session ended between sign-in and consent. Sign-in continues the same request, so it gets
+  // the signed query exactly as it arrived.
+  const sessionEnded = isApiError(request.error, 401);
+  useEffect(() => {
+    if (sessionEnded && oauthQuery) browser.assign(`/sign-in?${oauthQuery}`);
+  }, [sessionEnded, oauthQuery]);
+
   if (!oauthQuery)
     return <Expired>The link is incomplete. Start again from the app you want to connect.</Expired>;
-  // The session ended between sign-in and consent. Sign-in continues the same request.
-  if (isApiError(request.error, 401))
-    return <Navigate to="/sign-in" search={parseSearch(oauthQuery)} replace />;
-  if (request.isError) {
+  if (isApiError(request.error, 400)) {
     return (
       <Expired>
         This request has expired or is no longer valid. Start again from the app you want to connect.
       </Expired>
+    );
+  }
+  if (request.isError && !sessionEnded) {
+    return (
+      <main className="auth-page auth-page--consent">
+        <div className="stack stack--12">
+          <h1>Connect an app</h1>
+          <ErrorMessage>{describeError(request.error)}</ErrorMessage>
+          <button
+            type="button"
+            className="btn btn--medium"
+            disabled={request.isFetching}
+            onClick={() => request.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      </main>
     );
   }
   if (!request.data) {

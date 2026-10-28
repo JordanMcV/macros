@@ -48,7 +48,6 @@ const EVENTS: AuditEvent[] = [
 function adminRoutes(overrides = {}) {
   return mockFetch({
     "GET /get-session": json(SESSION),
-    "GET /api/account": json({ user_id: "u1", display_name: "Jordan", role: "admin" }),
     "GET /api/admin/users": json({ users: USERS }),
     "GET /api/admin/audit": json({ events: EVENTS }),
     ...overrides,
@@ -101,6 +100,35 @@ describe("admin users page", () => {
     });
   });
 
+  it("knows the admin's own row from the session, without waiting for the account", async () => {
+    adminRoutes();
+    const { user } = renderApp("/admin");
+
+    await user.click(await screen.findByRole("button", { name: "Actions for Jordan" }));
+
+    expect(screen.getByRole("button", { name: "Reset access" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
+  });
+
+  it("returns focus to the row's actions button after Escape and after the reset panel closes", async () => {
+    adminRoutes();
+    const { user } = renderApp("/admin");
+
+    const actions = await screen.findByRole("button", { name: "Actions for Alex" });
+    await user.click(actions);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Reset access" })).not.toBeInTheDocument();
+    expect(actions).toHaveFocus();
+
+    await user.click(actions);
+    await user.click(screen.getByRole("button", { name: "Reset access" }));
+    expect(screen.getByRole("heading", { name: "Reset access for Alex" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("region", { name: "Reset access for Alex" })).not.toBeInTheDocument();
+    expect(actions).toHaveFocus();
+  });
+
   it("disables another user, and offers no disable for the admin's own row", async () => {
     const fetch = adminRoutes({ "POST /api/admin/users/u3/disable": json({ disabled: true }) });
     const { user } = renderApp("/admin");
@@ -130,7 +158,44 @@ describe("admin users page", () => {
     await user.click(screen.getByRole("button", { name: "Create invite" }));
 
     expect(await screen.findByText("https://macros.test/link#code=i")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Create an invite" })).toHaveFocus();
     expect(fetch.find("POST", "/api/admin/invites")[0]?.body).toEqual({ name: "Sam" });
+  });
+
+  it("starts each opening of Create invite clean, and returns focus to its button on close", async () => {
+    adminRoutes({
+      "POST /api/admin/invites": json(
+        { url: "https://macros.test/link#code=i", expires_at: "2026-11-04T12:00:00.000Z" },
+        201,
+      ),
+    });
+    const { user } = renderApp("/admin");
+
+    await user.click(await screen.findByRole("button", { name: "Create invite" }));
+    expect(screen.getByLabelText("Name *")).toHaveFocus();
+    await user.type(screen.getByLabelText("Name *"), "Sam");
+    await user.click(screen.getByRole("button", { name: "Create invite" }));
+    await screen.findByText("https://macros.test/link#code=i");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    const toggle = screen.getByRole("button", { name: "Create invite" });
+    expect(toggle).toHaveFocus();
+    await user.click(toggle);
+
+    expect(screen.queryByText("https://macros.test/link#code=i")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Name *")).toHaveValue("");
+
+    await user.type(screen.getByLabelText("Name *"), "Half typed");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Create invite" }));
+    expect(screen.getByLabelText("Name *")).toHaveValue("");
+  });
+
+  it("gives the audit log link a 44 px target", async () => {
+    adminRoutes();
+    renderApp("/admin");
+
+    expect(await screen.findByRole("link", { name: "Open audit log" })).toHaveClass("link-target");
   });
 
   it("explains that admin pages need the tailnet listener", async () => {

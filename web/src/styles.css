@@ -83,6 +83,11 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* Headings and regions that receive focus from script, not from Tab. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
 button {
   font: inherit;
   cursor: pointer;
@@ -804,6 +809,12 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.link-target {
+  min-height: var(--target-min);
+  display: inline-flex;
+  align-items: center;
 }
 
 .button-row--center {

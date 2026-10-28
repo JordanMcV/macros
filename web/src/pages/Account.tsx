@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { ExportFormat, Grant, Passkey } from "../api/contract.ts";
 import { LockIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading, SuccessMessage } from "../components/ui.tsx";
 import { browser } from "../lib/browser.ts";
 import { describeError } from "../lib/errors.ts";
+import { focusElement } from "../lib/focus.ts";
 import { formatDate, timeAgo } from "../lib/format.ts";
 import { canWrite, clientLabel } from "../lib/oauth.ts";
 import { queries } from "../lib/queries.ts";
@@ -41,6 +42,7 @@ function passkeyLine(passkey: Passkey) {
 function PasskeysSection() {
   const queryClient = useQueryClient();
   const passkeys = useQuery(queries.passkeys);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [feedback, setFeedback] = useState<Feedback>();
   const clear = () => setFeedback(undefined);
 
@@ -51,6 +53,8 @@ function PasskeysSection() {
     onError: (error) => setFeedback(failed(error)),
     onSuccess: async (_, passkey) => {
       setFeedback({ ok: `Removed ${passkeyName(passkey)}.` });
+      // The focused Remove button goes with the passkey.
+      focusElement(heading.current);
       await queryClient.invalidateQueries({ queryKey: queries.passkeys.queryKey });
     },
   });
@@ -72,7 +76,7 @@ function PasskeysSection() {
 
   return (
     <section aria-labelledby="passkeys-title" className="card">
-      <h2 id="passkeys-title" className="card__title">
+      <h2 id="passkeys-title" className="card__title" ref={heading} tabIndex={-1}>
         Passkeys
       </h2>
       {passkeys.isPending && (
@@ -151,6 +155,7 @@ function grantLine(grant: Grant) {
 function ConnectedAppsSection() {
   const queryClient = useQueryClient();
   const grants = useQuery(queries.grants);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [feedback, setFeedback] = useState<Feedback>();
   const revoke = useMutation({
     mutationFn: (grant: Grant) =>
@@ -159,6 +164,8 @@ function ConnectedAppsSection() {
     onError: (error) => setFeedback(failed(error)),
     onSuccess: async (_, grant) => {
       setFeedback({ ok: `Disconnected ${clientLabel(grant.client_id, grant.client_name)}.` });
+      // The focused Disconnect button goes with the app.
+      focusElement(heading.current);
       await queryClient.invalidateQueries({ queryKey: queries.grants.queryKey });
     },
   });
@@ -166,7 +173,7 @@ function ConnectedAppsSection() {
 
   return (
     <section aria-labelledby="apps-title" className="card">
-      <h2 id="apps-title" className="card__title">
+      <h2 id="apps-title" className="card__title" ref={heading} tabIndex={-1}>
         Connected apps
       </h2>
       {grants.isPending && (

@@ -1,11 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { api } from "../api/client.ts";
 import type { LinkKind, LinkStartResponse } from "../api/contract.ts";
 import { isApiError } from "../api/http.ts";
 import { Brand, Details, ErrorMessage, Loading, SuccessMessage, WarningNotice } from "../components/ui.tsx";
+import { bootLinkCode } from "../lib/boot.ts";
 import { describeError } from "../lib/errors.ts";
+import { focusPageHeading, useOnChange } from "../lib/focus.ts";
 import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { createCredential } from "../lib/webauthn.ts";
@@ -65,22 +67,6 @@ const COPY: Record<LinkKind, Copy> = {
 const UNKNOWN_INVALID =
   "This link has expired or was already used. Ask the person who sent it for a new one.";
 
-// The code travels in the fragment, so it never reaches a server log or a Referer header. Read it
-// once, then remove it from the address bar and the history entry.
-function useFragmentCode() {
-  const [code] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("code"));
-  useEffect(() => {
-    if (window.location.hash) {
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    }
-  }, []);
-  return code;
-}
-
 function Layout({ children }: { children: ReactNode }) {
   return (
     <main className="auth-page">
@@ -102,7 +88,8 @@ function Problem({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function RedeemPage() {
-  const code = useFragmentCode();
+  // main.tsx took the code from the fragment and cleaned the URL before the first render.
+  const code = bootLinkCode();
   const start = useQuery({
     queryKey: ["link", code],
     queryFn: () => api.startLink(code ?? ""),
@@ -120,6 +107,9 @@ export function RedeemPage() {
       return api.verifyLink(challengeToken, await createCredential(options));
     },
   });
+
+  // The button that had focus gives way to the result.
+  useOnChange(String(redeem.isSuccess), focusPageHeading);
 
   if (!code) return <Problem title="Open a link">This link is incomplete. Open the full link again.</Problem>;
   if (start.isError) {

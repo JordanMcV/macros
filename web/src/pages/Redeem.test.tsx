@@ -61,6 +61,7 @@ describe("link redemption", () => {
       response: { id: "attestation", type: "public-key" },
     });
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+    expect(screen.getByRole("heading", { name: "Passkey created" })).toHaveFocus();
   });
 
   it("sends a device link back to Account", async () => {

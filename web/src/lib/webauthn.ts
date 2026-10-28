@@ -10,10 +10,15 @@ export class PasskeyError extends Error {
   }
 }
 
+// Every WebAuthn method the ceremonies below call. A browser that lacks one gets the unsupported
+// message, not a failure halfway through.
 export const passkeysSupported = () =>
   typeof window !== "undefined" &&
   typeof window.PublicKeyCredential?.parseRequestOptionsFromJSON === "function" &&
-  typeof window.PublicKeyCredential?.parseCreationOptionsFromJSON === "function";
+  typeof window.PublicKeyCredential?.parseCreationOptionsFromJSON === "function" &&
+  typeof window.PublicKeyCredential?.prototype?.toJSON === "function" &&
+  typeof navigator.credentials?.get === "function" &&
+  typeof navigator.credentials?.create === "function";
 
 function toPasskeyError(error: unknown) {
   if (error instanceof PasskeyError) return error;

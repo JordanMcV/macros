@@ -13,7 +13,15 @@ type Handler = (call: Call) => Reply | Promise<Reply>;
 
 export const json = (body: unknown, status = 200): Reply => ({ status, body });
 
-// Routes are "METHOD /path" without the query string. An unmatched request fails the test loudly.
+// The API client turns a thrown fetch into a network error that a page may show quietly, so the
+// mock also records each unmatched request, and test/setup.ts fails the test after it runs.
+const unmatched: string[] = [];
+
+export function takeUnmatchedRequests() {
+  return unmatched.splice(0);
+}
+
+// Routes are "METHOD /path" without the query string. An unmatched request fails the test.
 export function mockFetch(routes: Record<string, Handler | Reply>) {
   const calls: Call[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -29,7 +37,10 @@ export function mockFetch(routes: Record<string, Handler | Reply>) {
     };
     calls.push(call);
     const route = routes[`${method} ${path}`];
-    if (!route) throw new Error(`Unexpected request: ${method} ${url}`);
+    if (!route) {
+      unmatched.push(`${method} ${url}`);
+      throw new Error(`Unexpected request: ${method} ${url}`);
+    }
     const reply = typeof route === "function" ? await route(call) : route;
     if (reply instanceof Response) return reply;
     const status = reply.status ?? 200;
