@@ -675,6 +675,7 @@ button:disabled {
 }
 
 .table-wrap {
+  position: relative;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -742,10 +743,12 @@ button:disabled {
   background: var(--color-text-muted);
 }
 
+/* Beside the button and within the row, so the table's scroll container never clips it. */
 .row-menu {
   position: absolute;
-  right: 16px;
-  top: calc(100% - 4px);
+  right: 64px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 1;
   min-width: 180px;
   background: var(--color-surface);
@@ -801,6 +804,10 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.button-row--center {
+  align-items: center;
 }
 
 .activity {

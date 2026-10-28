@@ -71,15 +71,15 @@ export function IssuedLinkBox({ label, url, expiresAt }: { label: string; url: s
         </span>
         <code>{url}</code>
       </div>
-      <div className="button-row">
+      <div className="button-row button-row--center">
         <button type="button" className="btn btn--small" onClick={onCopy}>
           Copy link
         </button>
+        <span role="status" className="small muted">
+          {copy === "copied" && "Link copied."}
+          {copy === "failed" && "Copy did not work. Select the link and copy it by hand."}
+        </span>
       </div>
-      <p role="status" className="small muted">
-        {copy === "copied" && "Link copied."}
-        {copy === "failed" && "Copy did not work. Select the link and copy it by hand."}
-      </p>
     </div>
   );
 }

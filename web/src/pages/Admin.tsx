@@ -310,7 +310,8 @@ export function AdminUsersPage() {
       {users.isPending && <Loading />}
       <ErrorMessage>{users.isError && adminError(users.error)}</ErrorMessage>
       {users.data && (
-        <div className="table-wrap">
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the table at phone width.
+        <section className="table-wrap" aria-label="Users table" tabIndex={0}>
           <table className="table">
             <caption className="visually-hidden">Users</caption>
             <thead>
@@ -348,7 +349,7 @@ export function AdminUsersPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       )}
 
       <div className="panels">
@@ -380,7 +381,8 @@ export function AdminInvitesPage() {
       <ErrorMessage>{invites.isError && adminError(invites.error)}</ErrorMessage>
       {invites.data && list.length === 0 && <p className="muted">No invites in the last 30 days.</p>}
       {list.length > 0 && (
-        <div className="table-wrap">
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the table at phone width.
+        <section className="table-wrap" aria-label="Invites table" tabIndex={0}>
           <table className="table">
             <caption className="visually-hidden">Invites</caption>
             <thead>
@@ -404,7 +406,7 @@ export function AdminInvitesPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       )}
     </AdminLayout>
   );
