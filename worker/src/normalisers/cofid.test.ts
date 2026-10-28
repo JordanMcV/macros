@@ -75,7 +75,7 @@ describe("normaliseCofid", () => {
 
   it("derives a missing kJ value from kcal", () => {
     const result = food(normaliseCofid(apple, "2021"));
-    expect(result.nutrients.energy_kj).toBe(213);
+    expect(result.nutrients.energy_kj).toBe(51 * 4.184);
     expect(result.nutrient_meta.energy_kj).toEqual({
       source_field: "Energy_KCAL",
       original_unit: "kcal",
@@ -95,6 +95,13 @@ describe("normaliseCofid", () => {
     ["no food code", noCode, "no_source_id", "The row has no FoodCode"],
   ] as const)("rejects a row with %s", (_label, row, reason, detail) => {
     expect(normaliseCofid(row, "2021")).toMatchObject({ kind: "rejection", source: "cofid", reason, detail });
+  });
+
+  it("rejects an invalid number instead of storing a valid-looking value", () => {
+    expect(normaliseCofid({ ...cheddar, Salt: "-0.1" }, "2021")).toMatchObject({
+      reason: "impossible_values",
+      detail: "invalid_value",
+    });
   });
 
   it("rejects a non-finite number", () => {

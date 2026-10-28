@@ -1,7 +1,7 @@
 import { NUTRIENT_KEYS, type NutrientKey, type Nutrients } from "./nutrients.ts";
 import { roundNutrient } from "./rounding.ts";
 
-// `value` sums the known amounts. `unknown` counts entries where the nutrient is null.
+// `value` sums the known amounts at full precision. `unknown` counts entries where the nutrient is null.
 export interface NutrientTotal {
   value: number;
   unknown: number;
@@ -30,18 +30,16 @@ export function mergeTotals(parts: readonly Totals[]): Totals {
   return {
     entries: parts.reduce((sum, part) => sum + part.entries, 0),
     nutrients: perNutrient((key) => ({
-      value: roundNutrient(
-        key,
-        parts.reduce((sum, part) => sum + part.nutrients[key].value, 0),
-      ),
+      value: parts.reduce((sum, part) => sum + part.nutrients[key].value, 0),
       unknown: parts.reduce((sum, part) => sum + part.nutrients[key].unknown, 0),
     })),
   };
 }
 
-// Data for "at least 73 g protein, 1 entry unknown". The caller writes the words.
+// Display data for "at least 73 g protein, 1 entry unknown", rounded. The caller writes the words.
 export function summariseTotal(totals: Totals, key: NutrientKey): TotalSummary {
-  const { value, unknown } = totals.nutrients[key];
+  const { unknown } = totals.nutrients[key];
+  const value = roundNutrient(key, totals.nutrients[key].value);
   if (unknown === 0) {
     return { kind: "complete", value };
   }

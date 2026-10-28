@@ -1,5 +1,5 @@
 import { dayCount, isIsoDate } from "./dates.ts";
-import { type Goal, goalForDate, remaining } from "./goals.ts";
+import { balance, type Goal, goalForDate } from "./goals.ts";
 import { NUTRIENT_KEYS, type NutrientKey } from "./nutrients.ts";
 import { roundNutrient, roundPercent } from "./rounding.ts";
 import { mergeTotals, type Totals } from "./totals.ts";
@@ -27,14 +27,31 @@ export interface PeriodStats {
   logged_days: number;
   completed_days: number;
   averages: Record<NutrientKey, PeriodAverage> | null;
-  adherence: { days_with_goal: number; days_within_goal: number; percent: number | null };
-  macro_split: Record<MacroKey, { kcal: number; percent: number }> | null;
+  adherence: Adherence;
+  macro_split: MacroSplit | null;
+}
+
+// `percent` is days_within_goal over the determinate days (within plus over). A day with unknown
+// energy entries is indeterminate, unless its known food already exceeds the allowance.
+export interface Adherence {
+  days_with_goal: number;
+  days_within_goal: number;
+  days_over_goal: number;
+  days_indeterminate: number;
+  percent: number | null;
+}
+
+// Shares of the known macro energy. `complete` is false when any logged entry lacks a macro, and the
+// split must then be shown as partial. `shares` is null when the known macro energy is zero.
+export interface MacroSplit {
+  complete: boolean;
+  unknown_entries: Record<MacroKey, number>;
+  shares: Record<MacroKey, { kcal: number; percent: number }> | null;
 }
 
 // A day counts as logged when it has an entry or is marked complete; a completed empty day is a real
-// zero. Averages, adherence, and the macro split use logged days only. A logged day is within its
-// goal when remaining energy (goal - food + exercise) is zero or more. Days omitted from `days` are
-// not logged.
+// zero. Averages, adherence, and the macro split use logged days only and unrounded values; the
+// result is rounded once. Days omitted from `days` are not logged.
 export function periodStats(
   from: string,
   to: string,
@@ -51,30 +68,38 @@ export function periodStats(
   }
 
   const logged = days.filter((day) => day.totals.entries > 0 || day.completed);
-  const completedDays = days.filter((day) => day.completed).length;
-
-  let daysWithGoal = 0;
-  let daysWithinGoal = 0;
-  for (const day of logged) {
-    const energy = remaining(goalForDate(goals, day.date), day.totals, day.exercise_kcal)?.energy_kcal;
-    if (energy) {
-      daysWithGoal += 1;
-      daysWithinGoal += energy.remaining >= 0 ? 1 : 0;
-    }
-  }
-
   const sum = mergeTotals(logged.map((day) => day.totals));
   return {
     days: span,
     logged_days: logged.length,
-    completed_days: completedDays,
+    completed_days: days.filter((day) => day.completed).length,
     averages: averages(logged, sum),
-    adherence: {
-      days_with_goal: daysWithGoal,
-      days_within_goal: daysWithinGoal,
-      percent: daysWithGoal === 0 ? null : roundPercent((daysWithinGoal / daysWithGoal) * 100),
-    },
-    macro_split: macroSplit(sum),
+    adherence: adherence(logged, goals),
+    macro_split: logged.length === 0 ? null : macroSplit(sum),
+  };
+}
+
+function adherence(logged: readonly PeriodDay[], goals: readonly Goal[]): Adherence {
+  const result = { days_with_goal: 0, days_within_goal: 0, days_over_goal: 0, days_indeterminate: 0 };
+  for (const day of logged) {
+    const target = goalForDate(goals, day.date)?.energy_kcal ?? null;
+    if (target === null) {
+      continue;
+    }
+    result.days_with_goal += 1;
+    const energy = day.totals.nutrients.energy_kcal;
+    if (balance(target, energy.value, day.exercise_kcal) < 0) {
+      result.days_over_goal += 1;
+    } else if (energy.unknown > 0) {
+      result.days_indeterminate += 1;
+    } else {
+      result.days_within_goal += 1;
+    }
+  }
+  const determinate = result.days_within_goal + result.days_over_goal;
+  return {
+    ...result,
+    percent: determinate === 0 ? null : roundPercent((result.days_within_goal / determinate) * 100),
   };
 }
 
@@ -92,19 +117,27 @@ function averages(logged: readonly PeriodDay[], sum: Totals): Record<NutrientKey
   return result;
 }
 
-function macroSplit(totals: Totals): PeriodStats["macro_split"] {
+function macroSplit(totals: Totals): MacroSplit {
   const keys = Object.keys(KCAL_PER_GRAM) as MacroKey[];
-  const kcal = Object.fromEntries(
-    keys.map((key) => [key, totals.nutrients[key].value * KCAL_PER_GRAM[key]]),
+  const kcal = (key: MacroKey) => totals.nutrients[key].value * KCAL_PER_GRAM[key];
+  const total = keys.reduce((sum, key) => sum + kcal(key), 0);
+  const unknown_entries = Object.fromEntries(
+    keys.map((key) => [key, totals.nutrients[key].unknown]),
   ) as Record<MacroKey, number>;
-  const total = keys.reduce((sum, key) => sum + kcal[key], 0);
-  if (total === 0) {
-    return null;
-  }
-  return Object.fromEntries(
-    keys.map((key) => [
-      key,
-      { kcal: roundNutrient("energy_kcal", kcal[key]), percent: roundPercent((kcal[key] / total) * 100) },
-    ]),
-  ) as Record<MacroKey, { kcal: number; percent: number }>;
+  return {
+    complete: keys.every((key) => unknown_entries[key] === 0),
+    unknown_entries,
+    shares:
+      total === 0
+        ? null
+        : (Object.fromEntries(
+            keys.map((key) => [
+              key,
+              {
+                kcal: roundNutrient("energy_kcal", kcal(key)),
+                percent: roundPercent((kcal(key) / total) * 100),
+              },
+            ]),
+          ) as MacroSplit["shares"]),
+  };
 }

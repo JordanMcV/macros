@@ -33,8 +33,13 @@ export function goalForDate<G extends { effective_from: string }>(
   return found;
 }
 
-// Remaining = goal - food + exercise, as in MFP. Exercise adds to energy only; macro targets do not
-// grow with exercise.
+// Remaining = goal - food + exercise, as in MFP. Adherence uses the same formula, unrounded.
+export function balance(goal: number, food: number, exercise: number): number {
+  return goal - food + exercise;
+}
+
+// Display values, rounded once from unrounded inputs. Exercise adds to energy only; macro targets do
+// not grow with exercise.
 export function remaining(goal: Goal | null, totals: Totals, exerciseKcal: number): Remaining | null {
   if (goal === null) {
     return null;
@@ -49,9 +54,9 @@ export function remaining(goal: Goal | null, totals: Totals, exerciseKcal: numbe
         ? null
         : {
             goal: target,
-            food,
-            exercise,
-            remaining: roundNutrient(key, target - food + exercise),
+            food: roundNutrient(key, food),
+            exercise: roundNutrient("energy_kcal", exercise),
+            remaining: roundNutrient(key, balance(target, food, exercise)),
             unknown_entries: unknown,
           };
   }

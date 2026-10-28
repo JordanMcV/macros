@@ -43,13 +43,13 @@ describe("deriveNutrients", () => {
 
   it("derives kJ from kcal with 4.184", () => {
     const result = deriveNutrients({ energy_kcal: 374 });
-    expect(result.values.energy_kj).toBe(1565);
+    expect(result.values.energy_kj).toBe(374 * 4.184);
     expect(result.derived).toEqual(["energy_kj"]);
   });
 
   it("derives kcal from kJ with 4.184", () => {
     const result = deriveNutrients({ energy_kj: 1565 });
-    expect(result.values.energy_kcal).toBe(374);
+    expect(result.values.energy_kcal).toBe(1565 / 4.184);
     expect(result.derived).toEqual(["energy_kcal"]);
   });
 
@@ -72,9 +72,24 @@ describe("deriveNutrients", () => {
     expect(result.derived).toEqual(["salt_g"]);
   });
 
-  it("rounds derived salt to 2 decimals", () => {
-    expect(deriveNutrients({ sodium_mg: 5 }).values.salt_g).toBe(0.01);
-    expect(deriveNutrients({ sodium_mg: 123 }).values.salt_g).toBe(0.31);
+  it("keeps derived values at full precision", () => {
+    expect(deriveNutrients({ sodium_mg: 5 }).values.salt_g).toBe(0.0125);
+    expect(deriveNutrients({ energy_kj: 2 }).values.energy_kcal).toBeCloseTo(0.478, 3);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "reports sodium of %d instead of a valid salt",
+    (sodium_mg) => {
+      const { values } = deriveNutrients({ sodium_mg });
+      expect(checkNutrients(values)).toEqual([
+        { code: "invalid_value", nutrient: "salt_g", value: values.salt_g },
+      ]);
+    },
+  );
+
+  it("reports invalid declared energy through the derived unit", () => {
+    const { values } = deriveNutrients({ energy_kcal: -10 });
+    expect(checkNutrients(values).map((warning) => warning.code)).toEqual(["invalid_value", "invalid_value"]);
   });
 
   it("keeps declared salt over sodium", () => {

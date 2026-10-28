@@ -52,7 +52,62 @@ describe("periodStats", () => {
   });
 
   it("measures adherence with goal - food + exercise on logged days that have a goal", () => {
-    expect(stats.adherence).toEqual({ days_with_goal: 3, days_within_goal: 2, percent: 66.7 });
+    expect(stats.adherence).toEqual({
+      days_with_goal: 3,
+      days_within_goal: 2,
+      days_over_goal: 1,
+      days_indeterminate: 0,
+      percent: 66.7,
+    });
+  });
+
+  it("treats a day with unknown energy as indeterminate and leaves it out of the percentage", () => {
+    const result = periodStats(
+      "2026-10-02",
+      "2026-10-03",
+      [day("2026-10-02", [{ energy_kcal: 1900 }, {}]), day("2026-10-03", [{ energy_kcal: 1500 }])],
+      goals,
+    );
+    expect(result.adherence).toEqual({
+      days_with_goal: 2,
+      days_within_goal: 1,
+      days_over_goal: 0,
+      days_indeterminate: 1,
+      percent: 100,
+    });
+  });
+
+  it("counts a day with unknown energy as over when the known food already exceeds the allowance", () => {
+    const result = periodStats(
+      "2026-10-02",
+      "2026-10-02",
+      [day("2026-10-02", [{ energy_kcal: 2300 }, {}])],
+      goals,
+    );
+    expect(result.adherence).toMatchObject({ days_over_goal: 1, days_indeterminate: 0, percent: 0 });
+  });
+
+  it("reports no percentage when every day is indeterminate", () => {
+    const result = periodStats(
+      "2026-10-02",
+      "2026-10-02",
+      [day("2026-10-02", [{ energy_kcal: 1900 }, {}])],
+      goals,
+    );
+    expect(result.adherence.percent).toBeNull();
+  });
+
+  it("compares the unrounded balance", () => {
+    const flat: Goal[] = [
+      { effective_from: "2026-10-01", energy_kcal: 2000, protein_g: null, carbohydrate_g: null, fat_g: null },
+    ];
+    const result = periodStats(
+      "2026-10-02",
+      "2026-10-02",
+      [day("2026-10-02", [{ energy_kcal: 2001 }], false, 0.6)],
+      flat,
+    );
+    expect(result.adherence).toMatchObject({ days_within_goal: 0, days_over_goal: 1 });
   });
 
   it("counts a day just at the goal as within it", () => {
@@ -62,14 +117,63 @@ describe("periodStats", () => {
       [day("2026-10-02", [{ energy_kcal: 2400 }], false, 200)],
       goals,
     );
-    expect(result.adherence).toEqual({ days_with_goal: 1, days_within_goal: 1, percent: 100 });
+    expect(result.adherence).toMatchObject({ days_with_goal: 1, days_within_goal: 1, percent: 100 });
   });
 
-  it("splits macro energy with 4, 4, and 9 kcal per gram", () => {
+  it("marks the split partial when a logged entry lacks a macro", () => {
     expect(stats.macro_split).toEqual({
-      protein_g: { kcal: 880, percent: 16.4 },
-      carbohydrate_g: { kcal: 2520, percent: 46.8 },
-      fat_g: { kcal: 1980, percent: 36.8 },
+      complete: false,
+      unknown_entries: { protein_g: 1, carbohydrate_g: 0, fat_g: 0 },
+      shares: {
+        protein_g: { kcal: 880, percent: 16.4 },
+        carbohydrate_g: { kcal: 2520, percent: 46.8 },
+        fat_g: { kcal: 1980, percent: 36.8 },
+      },
+    });
+  });
+
+  it("splits macro energy with 4, 4, and 9 kcal per gram when every macro is known", () => {
+    const result = periodStats(
+      "2026-10-01",
+      "2026-10-01",
+      [day("2026-10-01", [{ protein_g: 25, carbohydrate_g: 50, fat_g: 20 }])],
+      goals,
+    );
+    expect(result.macro_split).toEqual({
+      complete: true,
+      unknown_entries: { protein_g: 0, carbohydrate_g: 0, fat_g: 0 },
+      shares: {
+        protein_g: { kcal: 100, percent: 20.8 },
+        carbohydrate_g: { kcal: 200, percent: 41.7 },
+        fat_g: { kcal: 180, percent: 37.5 },
+      },
+    });
+  });
+
+  it("never presents a split over unknown protein as complete", () => {
+    const result = periodStats(
+      "2026-10-01",
+      "2026-10-01",
+      [day("2026-10-01", [{ carbohydrate_g: 100, fat_g: 0 }])],
+      goals,
+    );
+    expect(result.macro_split).toEqual({
+      complete: false,
+      unknown_entries: { protein_g: 1, carbohydrate_g: 0, fat_g: 0 },
+      shares: {
+        protein_g: { kcal: 0, percent: 0 },
+        carbohydrate_g: { kcal: 400, percent: 100 },
+        fat_g: { kcal: 0, percent: 0 },
+      },
+    });
+  });
+
+  it("gives no shares when the known macro energy is zero", () => {
+    const result = periodStats("2026-10-03", "2026-10-03", [day("2026-10-03", [], true)], goals);
+    expect(result.macro_split).toEqual({
+      complete: true,
+      unknown_entries: { protein_g: 0, carbohydrate_g: 0, fat_g: 0 },
+      shares: null,
     });
   });
 
@@ -80,7 +184,13 @@ describe("periodStats", () => {
       logged_days: 0,
       completed_days: 0,
       averages: null,
-      adherence: { days_with_goal: 0, days_within_goal: 0, percent: null },
+      adherence: {
+        days_with_goal: 0,
+        days_within_goal: 0,
+        days_over_goal: 0,
+        days_indeterminate: 0,
+        percent: null,
+      },
       macro_split: null,
     });
   });

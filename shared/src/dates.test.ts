@@ -74,6 +74,12 @@ describe("addDays", () => {
   it("rejects an invalid date", () => {
     expect(() => addDays("2026-02-30", 1)).toThrow(RangeError);
   });
+
+  it("rejects a result outside four-digit years", () => {
+    expect(() => addDays("9999-12-31", 1)).toThrow(RangeError);
+    expect(() => addDays("0000-01-01", -1)).toThrow(RangeError);
+    expect(addDays("0000-01-02", -1)).toBe("0000-01-01");
+  });
 });
 
 describe("dayCount", () => {
@@ -145,6 +151,7 @@ describe("resolveDate", () => {
       expect(resolved("today", "2026-10-25T01:30:00Z", "Europe/Dublin")).toBe("2026-10-25");
       expect(resolved("today", "2026-10-25T23:59:00Z", "Europe/Dublin")).toBe("2026-10-25");
       expect(resolved("yesterday", "2026-10-26T00:30:00Z", "Europe/Dublin")).toBe("2026-10-25");
+      expect(resolved("yesterday", "2026-10-25T23:30:00Z", "Europe/Dublin")).toBe("2026-10-24");
     });
   });
 

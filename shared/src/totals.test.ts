@@ -23,14 +23,9 @@ describe("sumNutrients", () => {
     expect(sumNutrients([entry({ sugars_g: 0 })]).nutrients.sugars_g).toEqual({ value: 0, unknown: 0 });
   });
 
-  it("removes floating point noise with the rounding rule", () => {
-    const totals = sumNutrients([
-      entry({ protein_g: 0.1 }),
-      entry({ protein_g: 0.2 }),
-      entry({ salt_g: 0.01 }),
-    ]);
-    expect(totals.nutrients.protein_g.value).toBe(0.3);
-    expect(totals.nutrients.salt_g.value).toBe(0.01);
+  it("keeps the sum at full precision", () => {
+    const totals = sumNutrients([entry({ protein_g: 0.1 }), entry({ protein_g: 0.2 })]);
+    expect(totals.nutrients.protein_g.value).toBeCloseTo(0.3, 12);
   });
 
   it("returns complete zeros for no entries", () => {
@@ -51,7 +46,33 @@ describe("mergeTotals", () => {
   });
 });
 
+describe("merging without intermediate rounding", () => {
+  it("gives the same display total as summing every entry directly", () => {
+    const entries = Array.from({ length: 20 }, () =>
+      entry({ energy_kcal: 100.1, protein_g: 3.81, salt_g: 0.081 }),
+    );
+    const meals = [0, 5, 10, 15].map((start) => sumNutrients(entries.slice(start, start + 5)));
+    const merged = mergeTotals(meals);
+    const direct = sumNutrients(entries);
+    for (const key of ["energy_kcal", "protein_g", "salt_g"] as const) {
+      expect(summariseTotal(merged, key)).toEqual(summariseTotal(direct, key));
+    }
+    expect(summariseTotal(merged, "energy_kcal")).toEqual({ kind: "complete", value: 2002 });
+    expect(summariseTotal(merged, "protein_g")).toEqual({ kind: "complete", value: 76.2 });
+    expect(summariseTotal(merged, "salt_g")).toEqual({ kind: "complete", value: 1.62 });
+  });
+});
+
 describe("summariseTotal", () => {
+  it("rounds the value for display", () => {
+    const totals = sumNutrients([
+      entry({ protein_g: 0.1, salt_g: 0.002 }),
+      entry({ protein_g: 0.2, salt_g: 0.003 }),
+    ]);
+    expect(summariseTotal(totals, "protein_g")).toEqual({ kind: "complete", value: 0.3 });
+    expect(summariseTotal(totals, "salt_g")).toEqual({ kind: "complete", value: 0.01 });
+  });
+
   const totals = sumNutrients([
     entry({ energy_kcal: 400, protein_g: 73, fat_g: 10 }),
     entry({ energy_kcal: 200, fat_g: 5 }),

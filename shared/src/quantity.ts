@@ -1,12 +1,17 @@
 import type { Result } from "./result.ts";
-import { roundQuantity } from "./rounding.ts";
 
 export type Basis = "mass" | "volume";
 
-export type Quantity = { grams: number } | { millilitres: number } | { serving_id: string; count: number };
+export type Quantity =
+  | { grams: number; millilitres?: never; serving_id?: never; count?: never }
+  | { millilitres: number; grams?: never; serving_id?: never; count?: never }
+  | { serving_id: string; count: number; grams?: never; millilitres?: never };
 
 export const MAX_AMOUNT = 5000;
 export const MAX_SERVINGS = 50;
+// Servings that state both grams and millilitres may disagree by this much before the density is
+// treated as unknown.
+export const DENSITY_TOLERANCE = 0.02;
 
 export interface Serving {
   id: string;
@@ -14,50 +19,70 @@ export interface Serving {
   ml: number | null;
 }
 
+// `grams_per_ml`, when set, is the density stored in an entry's snapshot. It replaces the servings'
+// density, so a later serving change cannot alter a past entry.
 export interface FoodUnits {
   basis: Basis;
   servings: readonly Serving[];
+  grams_per_ml?: number | null;
 }
 
-// `amount` is in grams on a mass basis and in millilitres on a volume basis.
+// `amount` is in grams on a mass basis and in millilitres on a volume basis, at full precision.
+// `grams_per_ml` is the density used, or null when no conversion was needed.
 export interface ResolvedAmount {
   basis: Basis;
   amount: number;
   via: "direct" | "serving" | "density";
   serving_id: string | null;
+  grams_per_ml: number | null;
 }
 
 export type QuantityField = "grams" | "millilitres" | "count";
 
 export type QuantityError =
+  | { code: "invalid_shape"; message: string }
   | { code: "not_finite" | "not_positive"; field: QuantityField; message: string }
   | { code: "above_limit"; field: QuantityField; limit: number; message: string }
-  | { code: "too_small"; message: string }
   | { code: "unknown_serving"; serving_id: string; message: string }
-  | { code: "no_conversion"; basis: Basis; message: string };
+  | { code: "no_conversion"; basis: Basis; message: string }
+  | { code: "conflicting_density"; densities: number[]; message: string }
+  | { code: "invalid_conversion"; message: string };
+
+const QUANTITY_KEYS = ["grams", "millilitres", "serving_id", "count"] as const;
 
 export function validateQuantity(quantity: Quantity): QuantityError | null {
-  if ("grams" in quantity) {
+  const present = QUANTITY_KEYS.filter((key) => quantity[key] !== undefined).join(",");
+  if (present === "grams") {
     return checkBounds("grams", quantity.grams, MAX_AMOUNT);
   }
-  if ("millilitres" in quantity) {
+  if (present === "millilitres") {
     return checkBounds("millilitres", quantity.millilitres, MAX_AMOUNT);
   }
-  return checkBounds("count", quantity.count, MAX_SERVINGS);
+  if (
+    present === "serving_id,count" &&
+    typeof quantity.serving_id === "string" &&
+    quantity.serving_id !== ""
+  ) {
+    return checkBounds("count", quantity.count, MAX_SERVINGS);
+  }
+  return {
+    code: "invalid_shape",
+    message: "Give exactly one of {grams}, {millilitres}, or {serving_id, count}.",
+  };
 }
 
 // Converts a request to the food's basis. Millilitres are never treated as grams: a cross-dimension
-// request needs a density, taken from the first serving that states both grams and millilitres.
+// request needs a density from the snapshot or from servings that state both grams and millilitres.
 export function resolveAmount(food: FoodUnits, quantity: Quantity): Result<ResolvedAmount, QuantityError> {
   const invalid = validateQuantity(quantity);
   if (invalid) {
     return { ok: false, error: invalid };
   }
 
-  if ("grams" in quantity) {
+  if (quantity.grams !== undefined) {
     return convert(food, { grams: quantity.grams, ml: null }, 1, null);
   }
-  if ("millilitres" in quantity) {
+  if (quantity.millilitres !== undefined) {
     return convert(food, { grams: null, ml: quantity.millilitres }, 1, null);
   }
 
@@ -75,8 +100,8 @@ export function resolveAmount(food: FoodUnits, quantity: Quantity): Result<Resol
   return convert(food, serving, quantity.count, serving.id);
 }
 
-function checkBounds(field: QuantityField, value: number, limit: number): QuantityError | null {
-  if (!Number.isFinite(value)) {
+function checkBounds(field: QuantityField, value: unknown, limit: number): QuantityError | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     return { code: "not_finite", field, message: `${field} must be a finite number.` };
   }
   if (value <= 0) {
@@ -94,36 +119,77 @@ function convert(
   count: number,
   servingId: string | null,
 ): Result<ResolvedAmount, QuantityError> {
-  const same = food.basis === "mass" ? unit.grams : unit.ml;
-  const other = food.basis === "mass" ? unit.ml : unit.grams;
-  let perUnit: number | null = same;
-  let via: ResolvedAmount["via"] = servingId ? "serving" : "direct";
+  const same = positive(food.basis === "mass" ? unit.grams : unit.ml);
+  const other = positive(food.basis === "mass" ? unit.ml : unit.grams);
+  let perUnit = same;
+  let density: number | null = null;
 
   if (perUnit === null && other !== null) {
-    const density = gramsPerMillilitre(food.servings);
+    const found = gramsPerMillilitre(food);
+    if (!found.ok) {
+      return found;
+    }
+    density = found.value;
     if (density !== null) {
       perUnit = food.basis === "mass" ? other * density : other / density;
-      via = "density";
     }
   }
 
   if (perUnit === null) {
     return { ok: false, error: noConversion(food.basis, servingId) };
   }
-
-  const amount = roundQuantity(perUnit * count);
-  if (amount <= 0) {
+  const amount = perUnit * count;
+  if (!(Number.isFinite(amount) && amount > 0)) {
     return {
       ok: false,
-      error: { code: "too_small", message: "The amount rounds to zero. Log at least 0.1 g or 0.1 ml." },
+      error: {
+        code: "invalid_conversion",
+        message: "The conversion did not give a finite, positive amount.",
+      },
     };
   }
-  return { ok: true, value: { basis: food.basis, amount, via, serving_id: servingId } };
+  const via = density !== null ? "density" : servingId ? "serving" : "direct";
+  return {
+    ok: true,
+    value: { basis: food.basis, amount, via, serving_id: servingId, grams_per_ml: density },
+  };
 }
 
-function gramsPerMillilitre(servings: readonly Serving[]): number | null {
-  const serving = servings.find(({ grams, ml }) => grams !== null && grams > 0 && ml !== null && ml > 0);
-  return serving?.grams && serving.ml ? serving.grams / serving.ml : null;
+// The snapshot density wins. Otherwise the mean of the servings that state both values, sorted so
+// the result does not depend on serving order.
+function gramsPerMillilitre(food: FoodUnits): Result<number | null, QuantityError> {
+  const stored = positive(food.grams_per_ml ?? null);
+  if (stored !== null) {
+    return { ok: true, value: stored };
+  }
+  const densities = food.servings
+    .flatMap(({ grams, ml }) => {
+      const g = positive(grams);
+      const v = positive(ml);
+      return g !== null && v !== null ? [g / v] : [];
+    })
+    .filter((density) => Number.isFinite(density) && density > 0)
+    .sort((a, b) => a - b);
+  const lowest = densities[0];
+  const highest = densities.at(-1);
+  if (lowest === undefined || highest === undefined) {
+    return { ok: true, value: null };
+  }
+  if ((highest - lowest) / lowest > DENSITY_TOLERANCE) {
+    return {
+      ok: false,
+      error: {
+        code: "conflicting_density",
+        densities,
+        message: "This food's servings give different densities. Log it in its own unit or by a serving.",
+      },
+    };
+  }
+  return { ok: true, value: densities.reduce((sum, density) => sum + density, 0) / densities.length };
+}
+
+function positive(value: number | null): number | null {
+  return value !== null && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function noConversion(basis: Basis, servingId: string | null): QuantityError {

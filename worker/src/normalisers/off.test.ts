@@ -63,7 +63,7 @@ describe("normaliseOff on delta records", () => {
   it("keeps declared values and derives only what is missing", () => {
     const crisps = food(normaliseOff(deltaCrisps));
     expect(crisps.nutrients.energy_kcal).toBe(527);
-    expect(crisps.nutrients.energy_kj).toBe(2205);
+    expect(crisps.nutrients.energy_kj).toBe(527 * 4.184);
     expect(crisps.nutrients.salt_g).toBe(1.5);
     expect(crisps.nutrients.fibre_g).toBeNull();
     expect(crisps.nutrient_meta.energy_kj).toEqual({
@@ -88,7 +88,7 @@ describe("normaliseOff on delta records", () => {
   it("uses energy_100g as kJ when neither unit is declared", () => {
     const result = food(normaliseOff({ ...deltaCola, nutriments: { energy_100g: 418, proteins_100g: 1 } }));
     expect(result.nutrients.energy_kj).toBe(418);
-    expect(result.nutrients.energy_kcal).toBe(100);
+    expect(result.nutrients.energy_kcal).toBe(418 / 4.184);
     expect(result.nutrient_meta.energy_kj?.source_field).toBe("energy_100g");
   });
 
@@ -182,6 +182,7 @@ describe("normaliseOff rejections", () => {
     ["no revision", { ...deltaBread, last_modified_t: null }, "no_revision"],
     ["impossible values", deltaImpossible, "impossible_values"],
     ["a negative value", { ...deltaBread, nutriments: { proteins_100g: -2 } }, "impossible_values"],
+    ["negative sodium", { ...deltaBread, nutriments: { sodium_100g: -0.001 } }, "impossible_values"],
   ] as const)("rejects a record with %s", (_label, record, reason) => {
     expect(normaliseOff(record)).toMatchObject({ kind: "rejection", source: "off", reason });
   });
@@ -213,6 +214,7 @@ describe("parseAmounts", () => {
     ["1.5kg", { grams: 1500, ml: null }],
     ["25 cl", { grams: null, ml: 250 }],
     ["2,5 l", { grams: null, ml: 2500 }],
+    ["0.33 l", { grams: null, ml: 0.33 * 1000 }],
     ["1 large egg", { grams: null, ml: null }],
     ["0 g", { grams: null, ml: null }],
   ])("reads %j", (text, expected) => {

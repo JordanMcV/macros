@@ -1,5 +1,3 @@
-import { roundNutrient } from "./rounding.ts";
-
 export const NUTRIENT_KEYS = [
   "energy_kcal",
   "energy_kj",
@@ -37,7 +35,9 @@ export function unknownNutrients(): Nutrients {
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, null])) as Nutrients;
 }
 
-// Declared values are kept as given. Only a missing energy unit or a missing salt value is derived.
+// Declared values are kept as given. Only a missing energy unit or a missing salt value is derived,
+// at full precision. An invalid input (negative or non-finite) gives an invalid derived value, which
+// checkNutrients then reports.
 export function deriveNutrients(declared: DeclaredNutrients): DerivedNutrients {
   const values = unknownNutrients();
   for (const key of NUTRIENT_KEYS) {
@@ -46,16 +46,16 @@ export function deriveNutrients(declared: DeclaredNutrients): DerivedNutrients {
   const derived: NutrientKey[] = [];
 
   if (values.energy_kcal === null && values.energy_kj !== null) {
-    values.energy_kcal = roundNutrient("energy_kcal", values.energy_kj / KJ_PER_KCAL);
+    values.energy_kcal = values.energy_kj / KJ_PER_KCAL;
     derived.push("energy_kcal");
   } else if (values.energy_kj === null && values.energy_kcal !== null) {
-    values.energy_kj = roundNutrient("energy_kj", values.energy_kcal * KJ_PER_KCAL);
+    values.energy_kj = values.energy_kcal * KJ_PER_KCAL;
     derived.push("energy_kj");
   }
 
   const sodiumMg = declared.sodium_mg ?? null;
   if (values.salt_g === null && sodiumMg !== null) {
-    values.salt_g = roundNutrient("salt_g", (sodiumMg / 1000) * SALT_PER_SODIUM);
+    values.salt_g = (sodiumMg / 1000) * SALT_PER_SODIUM;
     derived.push("salt_g");
   }
 

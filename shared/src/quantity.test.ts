@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type FoodUnits, MAX_AMOUNT, MAX_SERVINGS, resolveAmount, validateQuantity } from "./quantity.ts";
+import {
+  type FoodUnits,
+  MAX_AMOUNT,
+  MAX_SERVINGS,
+  type Quantity,
+  resolveAmount,
+  validateQuantity,
+} from "./quantity.ts";
 
 const bread: FoodUnits = { basis: "mass", servings: [{ id: "s_81", grams: 40, ml: null }] };
 const cola: FoodUnits = { basis: "volume", servings: [{ id: "s_12", grams: null, ml: 330 }] };
@@ -18,6 +25,14 @@ const oil: FoodUnits = {
   ],
 };
 const egg: FoodUnits = { basis: "mass", servings: [{ id: "s_egg", grams: null, ml: null }] };
+
+function amount(food: FoodUnits, quantity: Quantity): number {
+  const result = resolveAmount(food, quantity);
+  if (!result.ok) {
+    throw new Error(result.error.message);
+  }
+  return result.value.amount;
+}
 
 describe("validateQuantity", () => {
   it.each([{ grams: 50 }, { millilitres: 0.1 }, { serving_id: "s", count: 0.5 }])(
@@ -49,13 +64,30 @@ describe("validateQuantity", () => {
   it("states the limit it broke", () => {
     expect(validateQuantity({ serving_id: "s", count: 51 })).toMatchObject({ limit: 50 });
   });
+
+  it.each([
+    { grams: 100, millilitres: Number.POSITIVE_INFINITY, serving_id: "missing", count: 330 },
+    { grams: 100, millilitres: 100 },
+    { grams: 100, count: 2 },
+    { serving_id: "s" },
+    { count: 2 },
+    { serving_id: "", count: 1 },
+    { serving_id: 7, count: 1 },
+    {},
+  ])("rejects a quantity that is not exactly one variant: %j", (quantity) => {
+    expect(validateQuantity(quantity as unknown as Quantity)).toMatchObject({ code: "invalid_shape" });
+  });
+
+  it("rejects a number given as text", () => {
+    expect(validateQuantity({ grams: "100" } as unknown as Quantity)).toMatchObject({ code: "not_finite" });
+  });
 });
 
 describe("resolveAmount", () => {
   it("scales grams on a mass basis directly", () => {
     expect(resolveAmount(bread, { grams: 50 })).toEqual({
       ok: true,
-      value: { basis: "mass", amount: 50, via: "direct", serving_id: null },
+      value: { basis: "mass", amount: 50, via: "direct", serving_id: null, grams_per_ml: null },
     });
   });
 
@@ -69,18 +101,15 @@ describe("resolveAmount", () => {
   it("multiplies a serving by its count", () => {
     expect(resolveAmount(bread, { serving_id: "s_81", count: 2 })).toEqual({
       ok: true,
-      value: { basis: "mass", amount: 80, via: "serving", serving_id: "s_81" },
+      value: { basis: "mass", amount: 80, via: "serving", serving_id: "s_81", grams_per_ml: null },
     });
-    expect(resolveAmount(cola, { serving_id: "s_12", count: 1 })).toMatchObject({
-      ok: true,
-      value: { basis: "volume", amount: 330, via: "serving" },
-    });
+    expect(amount(cola, { serving_id: "s_12", count: 1 })).toBe(330);
   });
 
-  it("rounds the resolved amount to 1 decimal", () => {
+  it("keeps the amount at full precision", () => {
     const food: FoodUnits = { basis: "mass", servings: [{ id: "third", grams: 33.33, ml: null }] };
-    expect(resolveAmount(food, { serving_id: "third", count: 3 })).toMatchObject({ value: { amount: 100 } });
-    expect(resolveAmount(bread, { grams: 12.34 })).toMatchObject({ value: { amount: 12.3 } });
+    expect(amount(food, { serving_id: "third", count: 3 })).toBe(99.99);
+    expect(amount(bread, { grams: 0.04 })).toBe(0.04);
   });
 
   it("rejects a serving that is not on the food", () => {
@@ -97,8 +126,38 @@ describe("resolveAmount", () => {
     });
   });
 
-  it("rejects an amount that rounds to zero", () => {
-    expect(resolveAmount(bread, { grams: 0.04 })).toMatchObject({ ok: false, error: { code: "too_small" } });
+  it("rejects a mixed quantity instead of picking one variant", () => {
+    const mixed = { grams: 100, millilitres: Number.POSITIVE_INFINITY, serving_id: "missing", count: 330 };
+    expect(resolveAmount(bread, mixed as unknown as Quantity)).toMatchObject({
+      ok: false,
+      error: { code: "invalid_shape" },
+    });
+  });
+
+  describe("serving values", () => {
+    it.each([
+      [Number.POSITIVE_INFINITY, null],
+      [Number.NaN, null],
+      [0, null],
+      [-40, null],
+    ])("treats a serving weight of %d as missing", (grams, ml) => {
+      const food: FoodUnits = { basis: "mass", servings: [{ id: "s_bad", grams, ml }] };
+      expect(resolveAmount(food, { serving_id: "s_bad", count: 1 })).toMatchObject({
+        ok: false,
+        error: { code: "no_conversion" },
+      });
+    });
+
+    it("returns an error, not a throw, when the conversion overflows", () => {
+      const food: FoodUnits = {
+        basis: "mass",
+        servings: [{ id: "s_huge", grams: Number.MAX_VALUE, ml: null }],
+      };
+      expect(resolveAmount(food, { serving_id: "s_huge", count: 50 })).toMatchObject({
+        ok: false,
+        error: { code: "invalid_conversion" },
+      });
+    });
   });
 
   describe("across dimensions", () => {
@@ -118,27 +177,31 @@ describe("resolveAmount", () => {
     it("converts millilitres to grams with a serving that states both", () => {
       expect(resolveAmount(oil, { millilitres: 10 })).toEqual({
         ok: true,
-        value: { basis: "mass", amount: 9.2, via: "density", serving_id: null },
+        value: {
+          basis: "mass",
+          amount: expect.closeTo(9.2, 10),
+          via: "density",
+          serving_id: null,
+          grams_per_ml: 0.92,
+        },
       });
     });
 
     it("converts grams to millilitres with a serving that states both", () => {
-      expect(resolveAmount(milk, { grams: 103.2 })).toMatchObject({
-        ok: true,
-        value: { basis: "volume", amount: 100, via: "density" },
-      });
+      expect(amount(milk, { grams: 103.2 })).toBeCloseTo(100, 10);
     });
 
     it("converts a serving stated in the other dimension", () => {
-      expect(resolveAmount(oil, { serving_id: "s_tbsp", count: 2 })).toEqual({
+      expect(resolveAmount(oil, { serving_id: "s_tbsp", count: 2 })).toMatchObject({
         ok: true,
-        value: { basis: "mass", amount: 27.6, via: "density", serving_id: "s_tbsp" },
+        value: { via: "density", serving_id: "s_tbsp", grams_per_ml: 0.92 },
       });
+      expect(amount(oil, { serving_id: "s_tbsp", count: 2 })).toBeCloseTo(27.6, 10);
     });
 
     it("uses a serving's own basis amount before any density", () => {
       expect(resolveAmount(milk, { serving_id: "s_cup", count: 1 })).toMatchObject({
-        value: { amount: 250, via: "serving" },
+        value: { amount: 250, via: "serving", grams_per_ml: null },
       });
     });
 
@@ -156,9 +219,77 @@ describe("resolveAmount", () => {
       });
     });
 
-    it("ignores servings with a zero amount as a density source", () => {
-      const food: FoodUnits = { basis: "mass", servings: [{ id: "s_bad", grams: 0, ml: 100 }] };
-      expect(resolveAmount(food, { millilitres: 10 })).toMatchObject({ ok: false });
+    it("does not take a density from servings with invalid values", () => {
+      const food: FoodUnits = {
+        basis: "mass",
+        servings: [
+          { id: "s_zero", grams: 0, ml: 100 },
+          { id: "s_inf", grams: Number.POSITIVE_INFINITY, ml: 100 },
+        ],
+      };
+      expect(resolveAmount(food, { millilitres: 10 })).toMatchObject({
+        ok: false,
+        error: { code: "no_conversion" },
+      });
+    });
+
+    it("skips an invalid first serving and uses a valid second one", () => {
+      const food: FoodUnits = {
+        basis: "mass",
+        servings: [
+          { id: "s_inf", grams: Number.POSITIVE_INFINITY, ml: 100 },
+          { id: "s_ok", grams: 103, ml: 100 },
+        ],
+      };
+      expect(resolveAmount(food, { millilitres: 100 })).toMatchObject({
+        ok: true,
+        value: { amount: 103, grams_per_ml: 1.03 },
+      });
+    });
+
+    it("uses the mean of densities within 2 %, in any serving order", () => {
+      const servings = [
+        { id: "a", grams: 103, ml: 100 },
+        { id: "b", grams: 104, ml: 100 },
+      ];
+      const forward = resolveAmount({ basis: "mass", servings }, { millilitres: 100 });
+      const reverse = resolveAmount(
+        { basis: "mass", servings: [...servings].reverse() },
+        { millilitres: 100 },
+      );
+      expect(forward).toEqual(reverse);
+      expect(forward.ok && forward.value.grams_per_ml).toBeCloseTo(1.035, 10);
+    });
+
+    it("rejects densities that disagree by more than 2 %, in any serving order", () => {
+      const servings = [
+        { id: "a", grams: 100, ml: 100 },
+        { id: "b", grams: 103, ml: 100 },
+      ];
+      for (const order of [servings, [...servings].reverse()]) {
+        expect(resolveAmount({ basis: "mass", servings: order }, { millilitres: 100 })).toMatchObject({
+          ok: false,
+          error: { code: "conflicting_density", densities: [1, 1.03] },
+        });
+      }
+    });
+
+    it("uses a stored density instead of the servings", () => {
+      expect(resolveAmount({ ...oil, grams_per_ml: 2 }, { millilitres: 10 })).toMatchObject({
+        ok: true,
+        value: { amount: 20, grams_per_ml: 2 },
+      });
+    });
+
+    it("does not need a density when the request matches the basis", () => {
+      const conflicting: FoodUnits = {
+        basis: "mass",
+        servings: [
+          { id: "a", grams: 100, ml: 100 },
+          { id: "b", grams: 200, ml: 100 },
+        ],
+      };
+      expect(amount(conflicting, { grams: 50 })).toBe(50);
     });
   });
 });

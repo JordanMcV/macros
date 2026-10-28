@@ -29,7 +29,7 @@ describe("finishFood", () => {
     const result = finishFood(draft);
     expect(result).toMatchObject({
       kind: "food",
-      nutrients: { energy_kcal: 288, energy_kj: 1205 },
+      nutrients: { energy_kcal: 288, energy_kj: 288 * 4.184 },
       nutrient_meta: {
         energy_kcal: meta("Energy_KCAL", "kcal"),
         energy_kj: { ...meta("Energy_KCAL", "kcal"), qualifier: "derived" },

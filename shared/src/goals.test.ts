@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Goal, goalForDate, remaining } from "./goals.ts";
+import { balance, type Goal, goalForDate, remaining } from "./goals.ts";
 import { unknownNutrients } from "./nutrients.ts";
 import { sumNutrients } from "./totals.ts";
 
@@ -74,6 +74,21 @@ describe("remaining", () => {
     expect(remaining(october, sumNutrients([{ ...unknownNutrients(), energy_kcal: 2100 }]), 0)).toMatchObject(
       { energy_kcal: { remaining: -100 } },
     );
+  });
+
+  it("rounds once, from unrounded food and exercise", () => {
+    const food = sumNutrients([
+      { ...unknownNutrients(), energy_kcal: 1000.4 },
+      { ...unknownNutrients(), energy_kcal: 1000.4 },
+    ]);
+    expect(remaining(october, food, 0.6)?.energy_kcal).toEqual({
+      goal: 2000,
+      food: 2001,
+      exercise: 1,
+      remaining: 0,
+      unknown_entries: 0,
+    });
+    expect(balance(2000, 2000.8, 0.6)).toBeCloseTo(-0.2, 10);
   });
 
   it("carries the unknown entry count", () => {

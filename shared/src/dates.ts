@@ -51,6 +51,10 @@ export function localDate(instant: Date, timeZone: string): string {
 export function addDays(date: string, days: number): string {
   const parsed = requireIsoDate(date);
   parsed.setUTCDate(parsed.getUTCDate() + days);
+  const year = parsed.getUTCFullYear();
+  if (!(year >= 0 && year <= 9999)) {
+    throw new RangeError(`${date} plus ${days} days is outside four-digit years`);
+  }
   return parsed.toISOString().slice(0, 10);
 }
 

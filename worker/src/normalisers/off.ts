@@ -258,7 +258,7 @@ export function parseAmounts(text: unknown): { grams: number | null; ml: number 
     const [dimension, factor] = FACTORS[match[2]?.toLowerCase() ?? ""] ?? [];
     const value = Number(match[1]?.replace(",", "."));
     if (dimension && factor && found[dimension] === null && value > 0) {
-      found[dimension] = Math.round(value * factor * 1000) / 1000;
+      found[dimension] = value * factor;
     }
   }
   return found;
