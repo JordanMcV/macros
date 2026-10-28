@@ -14,6 +14,7 @@ const CLAUDE: ConsentRequest = {
   client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude" },
   redirect_uri: "https://claude.ai/api/mcp/auth_callback",
   scopes: ["macros:read", "macros:write", "offline_access"],
+  provider: null,
 };
 
 describe("consent page", () => {

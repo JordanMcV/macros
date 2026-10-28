@@ -158,7 +158,7 @@ export function RedeemPage() {
       <Details
         rows={[
           [copy.nameLabel, link.name],
-          ...(link.expires_at ? [[copy.expiryLabel, formatDate(link.expires_at)] as [string, string]] : []),
+          [copy.expiryLabel, formatDate(link.expires_at)],
         ]}
       />
 

@@ -22,6 +22,9 @@ export function renderApp(url: string) {
   return { ...view, router, queryClient, user };
 }
 
+export const ACCOUNT = { user_id: "u1", display_name: "Jordan", role: "admin", time_zone: "Europe/Dublin" };
+
+// What Better Auth's passkey verification answers on a sign-in without an OAuth request.
 export const SESSION = {
   session: { id: "s1", userId: "u1", expiresAt: "2026-11-30T00:00:00.000Z" },
   user: { id: "u1", name: "Jordan" },

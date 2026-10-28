@@ -17,11 +17,6 @@ import type {
 import { request, send } from "./http.ts";
 
 // Better Auth endpoints (server/src/auth/auth.ts, basePath "/").
-export interface Session {
-  session: { id: string; userId: string; expiresAt: string };
-  user: { id: string; name: string };
-}
-
 // With an oauth_query, Better Auth answers with the URL that continues the authorization.
 export interface SignInResult {
   url?: string;
@@ -35,7 +30,6 @@ export interface ConsentDecision {
 const enc = encodeURIComponent;
 
 export const api = {
-  getSession: () => request<Session | null>("GET", "/get-session"),
   signOut: () => request<unknown>("POST", "/sign-out", {}),
   signInOptions: () =>
     request<PublicKeyCredentialRequestOptionsJSON>("GET", "/passkey/generate-authenticate-options"),

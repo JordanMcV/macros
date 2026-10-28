@@ -53,16 +53,6 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   );
 }
 
-// A value the server does not report yet (contract.ts marks it missing).
-function Unknown() {
-  return (
-    <span className="muted">
-      <span aria-hidden="true">–</span>
-      <span className="visually-hidden">Not known</span>
-    </span>
-  );
-}
-
 function status(user: AdminUser) {
   if (user.disabled_at) return { label: "Disabled", dot: "status__dot status__dot--off" };
   if (user.recovery_pending) return { label: "Recovery link sent", dot: "status__dot status__dot--pending" };
@@ -369,7 +359,6 @@ function RecentActivity() {
 }
 
 function LastSignIn({ user }: { user: AdminUser }) {
-  if (user.last_sign_in_at === undefined) return <Unknown />;
   return user.last_sign_in_at ? formatDate(user.last_sign_in_at) : <span className="muted">Never</span>;
 }
 
@@ -377,8 +366,8 @@ export function AdminUsersPage() {
   usePageTitle("Users");
   const queryClient = useQueryClient();
   const users = useQuery(queries.adminUsers);
-  // The route guard loaded the session, so the admin's own id is known before the table renders.
-  const selfId = useQuery(queries.session).data?.user.id;
+  // The route guard loaded the account, so the admin's own id is known before the table renders.
+  const selfId = useQuery(queries.account).data?.user_id;
   const [resetUser, setResetUser] = useState<AdminUser>();
   const actionButtons = useRef(new Map<string, HTMLButtonElement>());
   const closeReset = () => {
@@ -441,7 +430,7 @@ export function AdminUsersPage() {
                   <th scope="row">{user.display_name}</th>
                   <td>{user.role === "admin" ? "Admin" : "Member"}</td>
                   <td className="num">{user.passkeys}</td>
-                  <td className="num">{user.connected_apps ?? <Unknown />}</td>
+                  <td className="num">{user.connected_apps}</td>
                   <td>
                     <LastSignIn user={user} />
                   </td>

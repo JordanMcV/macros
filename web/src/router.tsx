@@ -9,6 +9,7 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
+import { isApiError } from "./api/http.ts";
 import { Brand, ErrorMessage } from "./components/ui.tsx";
 import { bootSearchFor } from "./lib/boot.ts";
 import { describeError } from "./lib/errors.ts";
@@ -72,18 +73,27 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   errorComponent: RouteError,
 });
 
+// GET /api/account is the session check: it also refuses a suspended user and a session from
+// before a recovery (the auth epoch), which /get-session alone does not show.
+async function signedIn(context: RouterContext) {
+  try {
+    return await context.queryClient.ensureQueryData(queries.account);
+  } catch (error) {
+    if (isApiError(error, 401)) return undefined;
+    throw error;
+  }
+}
+
 // Pages behind a session send the user to sign-in, and back here afterwards.
 async function requireSession(context: RouterContext, href: string) {
-  const session = await context.queryClient.ensureQueryData(queries.session);
-  if (!session) throw redirect({ to: "/sign-in", search: { next: href } });
+  if (!(await signedIn(context))) throw redirect({ to: "/sign-in", search: { next: href } });
 }
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: async ({ context }) => {
-    const session = await context.queryClient.ensureQueryData(queries.session);
-    throw redirect({ to: session ? "/account" : "/sign-in", replace: true });
+    throw redirect({ to: (await signedIn(context)) ? "/account" : "/sign-in", replace: true });
   },
 });
 
@@ -150,7 +160,29 @@ const routeTree = rootRoute.addChildren([
   adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),
 ]);
 
-export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
+// The app's routes answer 401 "unauthenticated" when the session ends, for example after a
+// recovery or a suspension elsewhere. Any such answer sends the user to sign-in, and back here
+// afterwards. Better Auth's own 401s on sign-in carry other codes, and consent handles its own.
+const SIGNED_OUT_ELSEWHERE = new Set(["/sign-in", "/consent"]);
+
+function signOutOnUnauthenticated(queryClient: QueryClient, router: ReturnType<typeof buildRouter>) {
+  const onError = (error: unknown) => {
+    const { pathname, href } = router.state.location;
+    if (!isApiError(error, 401) || error.code !== "unauthenticated" || SIGNED_OUT_ELSEWHERE.has(pathname))
+      return;
+    void router
+      .navigate({ to: "/sign-in", search: { next: href }, replace: true })
+      .then(() => queryClient.removeQueries());
+  };
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "error") onError(event.action.error);
+  });
+  queryClient.getMutationCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "error") onError(event.action.error);
+  });
+}
+
+function buildRouter(queryClient: QueryClient, history?: RouterHistory) {
   return createRouter({
     routeTree,
     context: { queryClient },
@@ -160,6 +192,12 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
     defaultPreload: false,
     scrollRestoration: true,
   });
+}
+
+export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
+  const router = buildRouter(queryClient, history);
+  signOutOnUnauthenticated(queryClient, router);
+  return router;
 }
 
 declare module "@tanstack/react-router" {

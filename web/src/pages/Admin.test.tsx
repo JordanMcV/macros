@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { AdminUser, AuditEvent } from "../api/contract.ts";
 import { json, mockFetch } from "../test/fetch.ts";
-import { renderApp, SESSION } from "../test/render.tsx";
+import { ACCOUNT, renderApp } from "../test/render.tsx";
 
 const USERS: AdminUser[] = [
   {
@@ -12,6 +12,9 @@ const USERS: AdminUser[] = [
     disabled_at: null,
     created_at: "2026-10-20T09:00:00Z",
     passkeys: 2,
+    connected_apps: 3,
+    last_sign_in_at: "2026-10-28T09:00:00Z",
+    recovery_pending: false,
   },
   {
     user_id: "u3",
@@ -31,25 +34,25 @@ const EVENTS: AuditEvent[] = [
     id: "e0",
     at: "2026-10-28T09:15:00Z",
     kind: "account.step_up",
-    actor_id: "u1",
-    user_id: "u1",
+    actorId: "u1",
+    userId: "u1",
     meta: { scope: "grant.revoke:g1" },
   },
   {
     id: "e1",
     at: "2026-10-28T09:14:00Z",
     kind: "oauth.grant_created",
-    actor_id: "u1",
-    user_id: "u1",
+    actorId: "u1",
+    userId: "u1",
     meta: { client: "https://chatgpt.com/oauth/client.json" },
   },
 ];
 
 function adminRoutes(overrides = {}) {
   return mockFetch({
-    "GET /get-session": json(SESSION),
+    "GET /api/account": json(ACCOUNT),
     "GET /api/admin/users": json({ users: USERS }),
-    "GET /api/admin/audit": json({ events: EVENTS }),
+    "GET /api/admin/audit": json({ events: EVENTS, next_before: null }),
     ...overrides,
   });
 }
@@ -61,8 +64,8 @@ describe("admin users page", () => {
 
     const table = await screen.findByRole("table", { name: "Users" });
     const rows = within(table).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent("JordanAdmin2");
-    expect(rows[1]).toHaveTextContent("Not known");
+    expect(rows[1]).toHaveTextContent("JordanAdmin23");
+    expect(rows[1]).toHaveTextContent("28 October 2026");
     expect(rows[1]).toHaveTextContent("Active");
     expect(rows[2]).toHaveTextContent("Never");
     expect(rows[2]).toHaveTextContent("Recovery link sent");
@@ -100,7 +103,7 @@ describe("admin users page", () => {
     });
   });
 
-  it("knows the admin's own row from the session, without waiting for the account", async () => {
+  it("knows the admin's own row from the account that the route guard loaded", async () => {
     adminRoutes();
     const { user } = renderApp("/admin");
 
@@ -231,5 +234,37 @@ describe("admin audit page", () => {
 
     expect(await screen.findByText("Jordan redeemed an invite")).toBeInTheDocument();
     expect(fetch.calls.map((call) => call.url)).toContain("/api/admin/audit?limit=100&before=e1");
+  });
+});
+
+describe("admin invites page", () => {
+  it("lists recent invites with their status and issuer", async () => {
+    adminRoutes({
+      "GET /api/admin/invites": json({
+        invites: [
+          {
+            id: "i1",
+            name: "Sam",
+            issuer_name: "Jordan",
+            created_at: "2026-10-27T20:02:00Z",
+            expires_at: "2026-11-03T20:02:00Z",
+            status: "open",
+          },
+          {
+            id: "i0",
+            name: "Alex",
+            issuer_name: null,
+            created_at: "2026-10-01T09:00:00Z",
+            expires_at: "2026-10-08T09:00:00Z",
+            status: "expired",
+          },
+        ],
+      }),
+    });
+    renderApp("/admin/invites");
+
+    const rows = within(await screen.findByRole("table", { name: "Invites" })).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("SamJordan27 October 20263 November 2026Open");
+    expect(rows[2]).toHaveTextContent("AlexHost1 October 20268 October 2026Expired");
   });
 });

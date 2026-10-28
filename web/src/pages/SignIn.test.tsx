@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { browser } from "../lib/browser.ts";
 import { json, mockFetch } from "../test/fetch.ts";
-import { renderApp, SESSION } from "../test/render.tsx";
+import { ACCOUNT, renderApp, SESSION } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
 
 // Not the encoding URLSearchParams would produce: lower-case escapes, %20 for spaces, and an
@@ -11,7 +11,6 @@ const OAUTH_QUERY =
   "response_type=code&client_id=https%3a%2f%2fclaude.ai%2foauth%2fmcp-oauth-client-metadata&scope=macros%3aread%20offline_access&exp=1761700000&sig=Ab%2bc";
 
 const accountRoutes = {
-  "GET /api/account": json({ user_id: "u1", display_name: "Jordan", role: "member" }),
   "GET /api/account/passkeys": json({
     passkeys: [
       {
@@ -54,7 +53,7 @@ describe("sign-in page", () => {
     mockWebAuthn();
     let signedIn = false;
     mockFetch({
-      "GET /get-session": () => json(signedIn ? SESSION : null),
+      "GET /api/account": () => (signedIn ? json(ACCOUNT) : json({ error: "unauthenticated" }, 401)),
       "GET /passkey/generate-authenticate-options": json({ challenge: "c1" }),
       "POST /passkey/verify-authentication": () => {
         signedIn = true;
@@ -116,7 +115,7 @@ describe("sign-in page", () => {
   it("ignores a next path that leaves the site", async () => {
     mockWebAuthn();
     mockFetch({
-      "GET /get-session": json(SESSION),
+      "GET /api/account": json(ACCOUNT),
       "GET /passkey/generate-authenticate-options": json({ challenge: "c1" }),
       "POST /passkey/verify-authentication": json(SESSION),
       ...accountRoutes,

@@ -36,12 +36,11 @@ describe("link redemption", () => {
     expect(screen.getByText("4 November 2026")).toBeInTheDocument();
   });
 
-  it("works without the issuer and expiry fields that the server does not send yet", async () => {
-    mockFetch({ "POST /api/links/start": json({ token: "t", kind: "invite", name: "Sam" }) });
+  it("names the household admin generically when the issuer is gone", async () => {
+    mockFetch({ "POST /api/links/start": json({ ...INVITE, issuer_name: null }) });
     renderApp("/link#code=secret-code");
 
     expect(await screen.findByText(/Your household admin invited you/)).toBeInTheDocument();
-    expect(screen.queryByText("Invite expires")).not.toBeInTheDocument();
   });
 
   it("creates the passkey and points a new user to sign-in", async () => {
@@ -84,7 +83,7 @@ describe("link redemption", () => {
   });
 
   it("shows the bootstrap variant", async () => {
-    redeemRoutes({ token: "t", kind: "bootstrap", name: "Administrator" });
+    redeemRoutes({ ...INVITE, kind: "bootstrap", name: "Administrator", issuer_name: null });
     renderApp("/link#code=bootstrap-code");
 
     expect(await screen.findByRole("heading", { name: "Set up macros" })).toBeInTheDocument();

@@ -290,8 +290,7 @@ export function AccountPage() {
           <h1>Account</h1>
           {account.data && (
             <span className="muted text-14">
-              {account.data.display_name}
-              {account.data.time_zone && ` · Time zone ${account.data.time_zone}`}
+              {account.data.display_name} · Time zone {account.data.time_zone}
             </span>
           )}
         </div>

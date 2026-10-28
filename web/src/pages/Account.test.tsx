@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Grant, Passkey } from "../api/contract.ts";
 import { browser } from "../lib/browser.ts";
 import { json, mockFetch } from "../test/fetch.ts";
-import { renderApp, SESSION } from "../test/render.tsx";
+import { ACCOUNT, renderApp } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
 
 const PASSKEYS: Passkey[] = [
@@ -42,8 +42,7 @@ const DEVICE_LINK = {
 
 function accountRoutes(overrides = {}) {
   return mockFetch({
-    "GET /get-session": json(SESSION),
-    "GET /api/account": json({ user_id: "u1", display_name: "Jordan", role: "admin" }),
+    "GET /api/account": json(ACCOUNT),
     "GET /api/account/passkeys": json({ passkeys: PASSKEYS }),
     "GET /api/account/grants": json({ grants: GRANTS }),
     "POST /api/account/step-up": json({ options: { challenge: "s1" } }),
@@ -61,7 +60,7 @@ describe("account page", () => {
     accountRoutes();
     renderApp("/account");
 
-    expect(await screen.findByText("Jordan")).toBeInTheDocument();
+    expect(await screen.findByText("Jordan · Time zone Europe/Dublin")).toBeInTheDocument();
     expect(await screen.findByText("Synced passkey")).toBeInTheDocument();
     expect(screen.getByText("Added 26 October 2026")).toBeInTheDocument();
     const apps = within(screen.getByRole("region", { name: "Connected apps" }));
@@ -203,14 +202,7 @@ describe("account page", () => {
   });
 
   it("signs out and returns to sign-in", async () => {
-    let signedIn = true;
-    const fetch = accountRoutes({
-      "GET /get-session": () => json(signedIn ? SESSION : null),
-      "POST /sign-out": () => {
-        signedIn = false;
-        return json({ success: true });
-      },
-    });
+    const fetch = accountRoutes({ "POST /sign-out": json({ success: true }) });
     const { user } = renderApp("/account");
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
@@ -219,11 +211,24 @@ describe("account page", () => {
     expect(fetch.find("POST", "/sign-out")).toHaveLength(1);
   });
 
-  it("sends a signed-out user to sign-in", async () => {
-    accountRoutes({ "GET /get-session": json(null) });
+  it("sends a signed-out or stale session to sign-in", async () => {
+    accountRoutes({ "GET /api/account": json({ error: "unauthenticated" }, 401) });
     const { router } = renderApp("/account");
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(router.state.location.search).toEqual({ next: "/account" });
+  });
+
+  it("sends the user to sign-in when the session ends while the page is open", async () => {
+    const fetch = accountRoutes({
+      "POST /api/account/step-up": json({ error: "unauthenticated" }, 401),
+    });
+    const { user, router } = renderApp("/account");
+
+    await user.click(await screen.findByRole("button", { name: /Remove 1Password/ }));
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ next: "/account" });
+    expect(fetch.find("POST", "/api/account/passkeys/p2/remove")).toHaveLength(0);
   });
 });

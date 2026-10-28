@@ -79,8 +79,8 @@ describe("audit lines", () => {
     id: "e",
     at: "2026-10-28T09:14:00Z",
     kind,
-    actor_id: "a",
-    user_id: "m",
+    actorId: "a",
+    userId: "m",
     meta,
   });
 
@@ -91,13 +91,13 @@ describe("audit lines", () => {
     expect(describeEvent(event("account.recovery_issued", { reason: "Lost phone" }), names)).toBe(
       "Jordan created a recovery link for Sam (Lost phone)",
     );
-    expect(describeEvent({ ...event("account.recovered"), actor_id: null }, names)).toBe(
+    expect(describeEvent({ ...event("account.recovered"), actorId: null }, names)).toBe(
       "Sam reset their access",
     );
-    expect(describeEvent({ ...event("oauth.grant_revoked"), actor_id: null }, names)).toBe(
+    expect(describeEvent({ ...event("oauth.grant_revoked"), actorId: null }, names)).toBe(
       "macros disconnected an app for Sam",
     );
-    expect(describeEvent({ ...event("auth.sign_in"), actor_id: "gone" }, names)).toBe(
+    expect(describeEvent({ ...event("auth.sign_in"), actorId: "gone" }, names)).toBe(
       "A removed user signed in",
     );
     expect(describeEvent(event("sync.failed"), names)).toBe("Jordan: sync.failed");

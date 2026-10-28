@@ -58,11 +58,11 @@ describe("api client", () => {
 
   it("turns a failed fetch into a network ApiError", async () => {
     mockFetch({
-      "GET /get-session": () => {
+      "GET /api/account": () => {
         throw new TypeError("Failed to fetch");
       },
     });
-    const error = await api.getSession().catch((caught: unknown) => caught);
+    const error = await api.account().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 0, code: "network_error" });
   });
