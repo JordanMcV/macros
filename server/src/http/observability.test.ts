@@ -84,6 +84,29 @@ describe("Better Auth errors and messages", () => {
     }
   });
 
+  it("describes an Error passed as the message instead of copying its text", async () => {
+    const { betterAuthLog } = await import("../auth/auth.ts");
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((line) => void lines.push(String(line)));
+    try {
+      const error = Object.assign(
+        new Error('Failed query: select * from "session" where "user_id" = $1 params: SENTINEL-4'),
+        {
+          code: "42P01",
+        },
+      );
+      betterAuthLog("error", error);
+      const [entry] = lines.map((line) => JSON.parse(line));
+      expect(entry).toMatchObject({
+        ba_message: "error",
+        errors: [{ error_class: "Error", error_code: "42P01" }],
+      });
+      expect(lines.join("\n")).not.toMatch(/SENTINEL|Failed query/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("logs library messages with URLs and query strings removed", async () => {
     const { betterAuthLog } = await import("../auth/auth.ts");
     const lines: string[] = [];

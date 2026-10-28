@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { revokeGrant } from "../src/auth/grants.ts";
-import { oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
+import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
 import {
@@ -69,6 +69,11 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
   }
 
   const mcp = (accessToken: string) => callTool(stack.mcpUrl, accessToken);
+  const revocationAudits = async (gid: string) =>
+    (await database.db.select().from(auditEvents).where(eq(auditEvents.kind, "oauth.grant_revoked")))
+      .filter((event) => event.meta.grant_id === gid)
+      .map((event) => ({ reason: event.meta.reason, via: event.meta.via }));
+
   const grantRow = async (gid: string) =>
     (await database.db.select().from(oauthGrants).where(eq(oauthGrants.id, gid)))[0];
   const suspend = (userId: string, at: Date | null) =>
@@ -153,6 +158,7 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     await sleep(2100);
     expect((await refresh(browser, tokens.refresh_token)).body.error).toBe("invalid_grant");
     expect((await grantRow(gid))?.revokedReason).toBe("DELETE");
+    expect(await revocationAudits(gid)).toEqual([{ reason: "delete", via: "refresh_token_trigger" }]);
     expect((await mcp(first.body.access_token)).status).toBe(401);
   });
 
@@ -169,6 +175,7 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     });
     expect(res.status).toBe(200);
     expect((await grantRow(gid))?.revokedReason).toBe("UPDATE");
+    expect(await revocationAudits(gid)).toEqual([{ reason: "update", via: "refresh_token_trigger" }]);
     expect((await mcp(tokens.access_token)).status).toBe(401);
   });
 
@@ -210,6 +217,18 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     const ids = (await database.db.select().from(oauthCodeReplays)).map((row) => row.authorizationCodeId);
     expect(ids).not.toContain(old.authorizationCodeId);
     expect(ids).toContain(fresh.authorizationCodeId);
+  });
+
+  it("audits a code replay once, whether the trigger or the replay hook revokes the grant", async () => {
+    const withRefresh = await connectedUser();
+    expect((await exchangeCode(withRefresh.browser, withRefresh.grant)).body.error).toBe("invalid_grant");
+    expect(await revocationAudits(withRefresh.gid)).toEqual([
+      { reason: "delete", via: "refresh_token_trigger" },
+    ]);
+
+    const jwtOnly = await connectedUser(stack, "macros:read macros:write");
+    expect((await exchangeCode(jwtOnly.browser, jwtOnly.grant)).body.error).toBe("invalid_grant");
+    expect(await revocationAudits(jwtOnly.gid)).toEqual([{ reason: "code_replay", via: undefined }]);
   });
 
   describe("code replay racing the first exchange", () => {

@@ -64,6 +64,13 @@
       "when": 1793230978304,
       "tag": "0008_auth_epoch",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793231133216,
+      "tag": "0009_grant_trigger_audit",
+      "breakpoints": true
     }
   ]
 }

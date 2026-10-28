@@ -55,13 +55,31 @@ describe.skipIf(!testDatabaseKind)(`step-up (${testDatabaseKind})`, () => {
       expect((await browser.json("/api/account/device-links", {})).body.error).toBe("step_up_required");
     });
 
-    it("accepts a fresh step-up once", async () => {
-      const { browser, authenticator } = await signedIn();
+    // A zero-counter authenticator, as many platform passkeys are, so the single use rests on the
+    // challenge row alone, not on a rising signature counter.
+    it("accepts a fresh step-up once, even from a zero-counter authenticator", async () => {
+      const { authenticator } = await seedUser(database.db);
+      authenticator.zeroCounter = true;
+      const browser = stack.browser();
+      expect((await signIn(browser, authenticator)).status).toBe(200);
       const step_up = await stepUp(browser, authenticator, "device_link.create");
       expect((await browser.json("/api/account/device-links", { step_up })).status).toBe(201);
       expect((await browser.json("/api/account/device-links", { step_up })).body.error).toBe(
         "step_up_failed",
       );
+    });
+
+    it("lets one of two concurrent requests with the same assertion through", async () => {
+      const { authenticator } = await seedUser(database.db);
+      authenticator.zeroCounter = true;
+      const browser = stack.browser();
+      expect((await signIn(browser, authenticator)).status).toBe(200);
+      const step_up = await stepUp(browser, authenticator, "device_link.create");
+      const results = await Promise.all([
+        browser.json("/api/account/device-links", { step_up }),
+        browser.json("/api/account/device-links", { step_up }),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([201, 403]);
     });
 
     it("refuses a step-up for another action, another session, or another user's key", async () => {

@@ -57,8 +57,10 @@ export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
 
 // Library messages can embed URLs with codes or tokens in their query, and extra arguments can be
 // errors carrying SQL. Keep the message with URLs removed, and only the class and code of errors.
-export function betterAuthLog(level: string, message: string, ...args: unknown[]) {
-  const scrubbed = String(message)
+export function betterAuthLog(level: string, message: unknown, ...args: unknown[]) {
+  // Some endpoints pass an Error as the message itself; its text can hold SQL.
+  if (message instanceof Error) args.unshift(message);
+  const scrubbed = (message instanceof Error ? "error" : String(message))
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, "[url]")
     .replace(/[?&][^\s=&]+=[^\s&]*/g, "")
     .slice(0, 200);

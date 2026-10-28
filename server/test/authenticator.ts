@@ -27,6 +27,8 @@ export class SoftAuthenticator {
   readonly credentialId = randomBytes(16);
   private readonly keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
   private counter = 0;
+  // Many platform passkeys report a signature counter of 0 forever.
+  zeroCounter = false;
   userHandle?: string;
 
   private readonly rpId: string;
@@ -90,7 +92,7 @@ export class SoftAuthenticator {
   }
 
   get(options: { challenge: string }) {
-    this.counter += 1;
+    if (!this.zeroCounter) this.counter += 1;
     const count = Buffer.alloc(4);
     count.writeUInt32BE(this.counter);
     const authenticatorData = Buffer.concat([sha256(this.rpId), Buffer.from([0x05]), count]);
