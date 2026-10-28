@@ -17,9 +17,11 @@ export const hashCode = (code: string) => createHash("sha256").update(code).dige
 
 type Executor = Pick<Db, "insert">;
 
+// `origin` is the listener the link is redeemed on: ADMIN_ORIGIN for bootstrap (tailnet only),
+// PUBLIC_ORIGIN for every other kind.
 export async function issueLink(
   executor: Executor,
-  publicOrigin: string,
+  origin: string,
   link: {
     kind: AccountLinkKind;
     targetUserId?: string | null;
@@ -44,7 +46,7 @@ export async function issueLink(
     })
     .returning({ id: accountLinks.id });
   if (!row) throw new Error("account link insert returned no row");
-  return { id: row.id, url: `${publicOrigin}/link#code=${code}`, expiresAt };
+  return { id: row.id, url: `${origin}/link#code=${code}`, expiresAt };
 }
 
 const openCondition = and(isNull(accountLinks.consumedAt), gt(accountLinks.expiresAt, sql`now()`));
