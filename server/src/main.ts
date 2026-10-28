@@ -35,6 +35,16 @@ const servers = [
   ),
 ];
 
+// A bounded request lifetime: oauth_code_replays keeps tombstones for one hour (grants.ts), which is
+// safe only while no token exchange can stay in flight longer than that.
+const REQUEST_TIMEOUT_MS = 30_000;
+for (const server of servers) {
+  if ("requestTimeout" in server) {
+    server.requestTimeout = REQUEST_TIMEOUT_MS;
+    server.headersTimeout = REQUEST_TIMEOUT_MS;
+  }
+}
+
 let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;

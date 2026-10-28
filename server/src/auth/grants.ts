@@ -1,6 +1,6 @@
 import { getOAuthProviderApi, type OAuthProviderExtension } from "@better-auth/oauth-provider";
 import { APIError } from "better-auth/api";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { audit } from "../audit.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -13,6 +13,8 @@ import {
 } from "../db/schema.ts";
 import { log } from "../log.ts";
 import { type HookContext, rawForm } from "./oauth-guard.ts";
+
+const TOMBSTONE_RETENTION = "1 hour";
 
 const invalidGrant = (description: string) =>
   new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: description });
@@ -158,6 +160,11 @@ export async function recordCodeReplay(ctx: HookContext, db: Db) {
     return;
   }
   const authorizationCodeId = await hashFromHook(ctx, request.code, "authorization_code");
+  // Any invented code earns a tombstone, so prune as we go. One hour outlives the code lifetime and
+  // the request deadline set on both listeners in main.ts.
+  await db
+    .delete(oauthCodeReplays)
+    .where(lt(oauthCodeReplays.createdAt, sql`now() - ${TOMBSTONE_RETENTION}::interval`));
   await db.insert(oauthCodeReplays).values({ authorizationCodeId }).onConflictDoNothing();
   const revoked = await revokeByCode(db, authorizationCodeId, "code_replay");
   for (const grant of revoked) {

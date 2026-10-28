@@ -185,6 +185,37 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
     );
   });
 
+  describe("authorize reads the source Better Auth reads", () => {
+    const post = (query: string, params: URLSearchParams) =>
+      browser.fetch(`/oauth2/authorize${query}`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+
+    it("control: a complete POST authorize is accepted", async () => {
+      expect((await post("", authorizeQuery())).status).toBe(302);
+    });
+
+    it("refuses a POST whose resource is only in the query", async () => {
+      const params = authorizeQuery();
+      params.delete("resource");
+      const res = await post(`?resource=${encodeURIComponent(MCP_RESOURCE)}`, params);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("invalid_target");
+    });
+
+    it("refuses a POST whose client_id or redirect_uri is only in the query", async () => {
+      for (const field of ["client_id", "redirect_uri"]) {
+        const params = authorizeQuery();
+        const value = params.get(field) ?? "";
+        params.delete(field);
+        const res = await post(`?${field}=${encodeURIComponent(value)}`, params);
+        expect(res.status, field).toBe(400);
+      }
+    });
+  });
+
   describe("conflicting client identity sources", () => {
     const form = (params: URLSearchParams, headers: Record<string, string> = {}) => ({
       method: "POST",

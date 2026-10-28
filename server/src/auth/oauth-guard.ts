@@ -72,6 +72,21 @@ export function redirectAllowed(clientId: string, redirectUri: string): boolean 
 
 // The CIMD predicate runs only when the plugin fetches; a cached or persisted client skips it. This
 // check runs on every authorize and token request against the exact allowlist.
+// Better Auth reads an initial POST /oauth2/authorize from the body only, and a GET or an internal
+// continuation (after sign-in or consent, re-entering authorize with the signed query) from the
+// query only (authorize-B1Bc3IL6.mjs getAuthorizationRequestParameters).
+function effectiveAuthorizeSource(ctx: HookContext): Values {
+  const request = ctx.request;
+  const initialPost =
+    request?.method === "POST" &&
+    URL.canParse(request.url) &&
+    new URL(request.url).pathname.replace(/\/+$/, "") === "/oauth2/authorize";
+  return (initialPost ? ctx.body : ctx.query) as Values;
+}
+
+const normalizedUrl = (value: unknown) =>
+  typeof value === "string" && URL.canParse(value.trim()) ? new URL(value.trim()).href : value;
+
 export async function checkOAuthClient(ctx: HookContext, allowed: ReadonlySet<string>, resource: string) {
   const path = ctx.path;
   if (!GUARDED_PATHS.has(path)) return;
@@ -80,6 +95,7 @@ export async function checkOAuthClient(ctx: HookContext, allowed: ReadonlySet<st
   if (path === "/oauth2/token" && ctx.request?.headers.get("authorization")) {
     refuse(path, "HTTP authorization headers are not accepted at the token endpoint");
   }
+  // Across every source: one client id, one redirect, and only the MCP resource. Conflicts are refused.
   const { clientIds, redirects, resources } = await requestSources(ctx);
   const ids = new Set(clientIds);
   if (ids.size > 1 || [...ids].some((id) => typeof id !== "string" || id === "")) {
@@ -90,12 +106,19 @@ export async function checkOAuthClient(ctx: HookContext, allowed: ReadonlySet<st
     refuse(path, "client_id is not allowed on this server", { client: String(clientId ?? "").slice(0, 256) });
   }
   if (path !== "/oauth2/authorize") return;
-  if (new Set(redirects).size !== 1) refuse(path, "exactly one redirect_uri is required");
-  if (!redirectAllowed(clientId, String(redirects[0]))) {
+  if (new Set(redirects.map(normalizedUrl)).size > 1) refuse(path, "exactly one redirect_uri is required");
+  if (resources.some((value) => value !== resource)) {
+    refuse(path, `resource must be ${resource}`, { client: clientId }, "invalid_target");
+  }
+
+  // And in the source Better Auth will actually read: each value present, as a single string.
+  const effective = effectiveAuthorizeSource(ctx) ?? {};
+  if (effective.client_id !== clientId) refuse(path, "client_id must be in the authorization request");
+  if (typeof effective.redirect_uri !== "string" || !redirectAllowed(clientId, effective.redirect_uri)) {
     refuse(path, "redirect_uri is not allowed for this client", { client: clientId });
   }
   // Without a resource Better Auth issues an opaque token that carries no grant id.
-  if (resources.length === 0 || resources.some((value) => value !== resource)) {
+  if (effective.resource !== resource) {
     refuse(path, `resource must be ${resource}`, { client: clientId }, "invalid_target");
   }
 }

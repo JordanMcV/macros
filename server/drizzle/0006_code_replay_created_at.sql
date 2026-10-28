@@ -1,0 +1,1 @@
+CREATE INDEX "oauth_code_replays_created_at_idx" ON "oauth_code_replays" USING btree ("created_at");

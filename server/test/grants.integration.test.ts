@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { revokeGrant } from "../src/auth/grants.ts";
-import { oauthGrants, userProfiles } from "../src/db/schema.ts";
+import { oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
 import {
@@ -187,6 +187,29 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
       expect((await grantRow(gid))?.revokedReason).toBe("code_replay");
       expect((await mcp(tokens.access_token)).status).toBe(401);
     }
+  });
+
+  it("prunes tombstones older than an hour when it records a new one", async () => {
+    const old = {
+      authorizationCodeId: `old-${crypto.randomUUID()}`,
+      createdAt: new Date(Date.now() - 2 * 3600_000),
+    };
+    const fresh = {
+      authorizationCodeId: `fresh-${crypto.randomUUID()}`,
+      createdAt: new Date(Date.now() - 30 * 60_000),
+    };
+    await database.db.insert(oauthCodeReplays).values([old, fresh]);
+    const res = await tokenRequest(stack.browser(), {
+      grant_type: "authorization_code",
+      code: `invented-${crypto.randomUUID()}`,
+      code_verifier: "x".repeat(43),
+      client_id: CLAUDE.clientId,
+      redirect_uri: CLAUDE.redirectUri,
+    });
+    expect(res.body.error).toBe("invalid_grant");
+    const ids = (await database.db.select().from(oauthCodeReplays)).map((row) => row.authorizationCodeId);
+    expect(ids).not.toContain(old.authorizationCodeId);
+    expect(ids).toContain(fresh.authorizationCodeId);
   });
 
   describe("code replay racing the first exchange", () => {

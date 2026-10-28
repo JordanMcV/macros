@@ -43,6 +43,13 @@
       "when": 1793229467828,
       "tag": "0005_step_up",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793229760926,
+      "tag": "0006_code_replay_created_at",
+      "breakpoints": true
     }
   ]
 }

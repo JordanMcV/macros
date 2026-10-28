@@ -95,10 +95,15 @@ export const oauthGrants = pgTable(
 );
 
 // Authorization codes presented after their first use. A grant created from one is revoked at birth.
-export const oauthCodeReplays = pgTable("oauth_code_replays", {
-  authorizationCodeId: text("authorization_code_id").primaryKey(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+// Kept for an hour: longer than a code lives (600 s) plus a bounded in-flight exchange (main.ts).
+export const oauthCodeReplays = pgTable(
+  "oauth_code_replays",
+  {
+    authorizationCodeId: text("authorization_code_id").primaryKey(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("oauth_code_replays_created_at_idx").on(table.createdAt)],
+);
 
 // Single-use step-up challenges (SDD 9.1), bound to the session and to one action on one target.
 export const stepUpChallenges = pgTable(
