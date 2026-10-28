@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createAdminApp } from "../src/app.ts";
 import { createAuth } from "../src/auth/auth.ts";
 import { accountLinks, passkey, user, userProfiles } from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { depsFor } from "./deps.ts";
 import { testConfig } from "./env.ts";
 
 describe.skipIf(!testDatabaseKind)(`schema part 1 (${testDatabaseKind})`, () => {
@@ -65,4 +67,16 @@ describe.skipIf(!testDatabaseKind)(`schema part 1 (${testDatabaseKind})`, () => 
       errors.mockRestore();
     }
   });
+});
+
+describe.skipIf(!testDatabaseKind)(`readiness (${testDatabaseKind})`, () => {
+  it("answers /readyz with 200 when the database answers", async () => {
+    const database = await startTestDatabase();
+    try {
+      const app = createAdminApp(depsFor(database.db));
+      expect(await (await app.request("/readyz")).json()).toEqual({ status: "ready" });
+    } finally {
+      await database.close();
+    }
+  }, 120_000);
 });

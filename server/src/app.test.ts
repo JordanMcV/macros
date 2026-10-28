@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { unitDeps } from "../test/deps.ts";
 import { testEnv } from "../test/env.ts";
 import { createAdminApp, createPublicApp } from "./app.ts";
@@ -54,5 +54,40 @@ describe("listeners", () => {
     for (let i = 0; i < 21; i++) statuses.push((await attempt()).status);
     expect(statuses.slice(0, 20)).not.toContain(429);
     expect(statuses[20]).toBe(429);
+  });
+});
+
+describe("observability", () => {
+  it("returns a request id and logs one access line with it and the client IP", async () => {
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line) => void logs.push(String(line)));
+    try {
+      const res = await publicApp.request(
+        "/healthz",
+        {},
+        { incoming: { socket: { remoteAddress: "198.51.100.9" } } },
+      );
+      const requestId = res.headers.get("x-request-id");
+      expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+      const access = logs.map((line) => JSON.parse(line)).find((entry) => entry.message === "[Http] Request");
+      expect(access).toMatchObject({
+        request_id: requestId,
+        listener: "public",
+        client_ip: "198.51.100.9",
+        status: 200,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("answers /readyz with 503 when the database is unreachable, on the admin listener only", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await adminApp.request("/readyz")).status).toBe(503);
+      expect((await publicApp.request("/readyz")).status).toBe(404);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

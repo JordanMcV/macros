@@ -9,6 +9,7 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { CLIENT_IP_HEADER } from "../http/edge.ts";
+import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
@@ -57,6 +58,14 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    // Better Auth passes errors with SQL and parameters as extra arguments. Keep their class only.
+    logger: {
+      log: (level, message, ...args) =>
+        log[level === "error" ? "error" : level === "warn" ? "warn" : "info"]("[BetterAuth] Log", {
+          ba_message: message,
+          errors: args.filter((arg) => arg instanceof Error).map(describeError),
+        }),
+    },
     plugins: [
       jwt({ jwt: { issuer: config.PUBLIC_ORIGIN }, disableSettingJwtHeader: true }),
       passkey({

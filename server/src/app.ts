@@ -14,6 +14,7 @@ import {
   rateLimit,
   routeAllowlist,
 } from "./http/edge.ts";
+import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
 
 export interface AppDeps {
   config: Config;
@@ -66,8 +67,11 @@ function withClientIp(request: Request, ip: string | undefined): Request {
 
 function baseApp(listener: Listener, deps: AppDeps) {
   const app = new Hono<EdgeEnv>();
+  app.onError(onError);
+  app.use(requestLog(listener));
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
+  app.use(logClientIp);
   app.use(
     bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
   );
@@ -90,6 +94,7 @@ export function createPublicApp(deps: AppDeps) {
 
 export function createAdminApp(deps: AppDeps) {
   const app = baseApp("admin", deps);
+  app.get("/readyz", readyz(deps.db));
   mountAuth(app, deps);
   return app;
 }
