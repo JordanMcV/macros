@@ -175,7 +175,14 @@ export function adminRoutes(deps: Deps) {
     // Postgres keeps microseconds and the cursor milliseconds, so page on the truncated time.
     const at = sql`date_trunc('milliseconds', ${auditEvents.at})`;
     const events = await db
-      .select()
+      .select({
+        id: auditEvents.id,
+        user_id: auditEvents.userId,
+        actor_id: auditEvents.actorId,
+        kind: auditEvents.kind,
+        meta: auditEvents.meta,
+        at: auditEvents.at,
+      })
       .from(auditEvents)
       .where(
         cursor
