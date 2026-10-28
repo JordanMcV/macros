@@ -83,6 +83,8 @@ test("bootstraps the first admin on the admin listener", async ({ browser }) => 
   await expect(page.getByText("Administrator · Time zone Europe/Dublin")).toBeVisible();
   await page.goto(`${E2E.adminOrigin}/admin`);
   await expect(page.getByRole("row", { name: /Administrator\s+Admin/ })).toBeVisible();
+  // Names in the activity list come from the audit rows' user ids.
+  await expect(page.getByText("Administrator set up macros")).toBeVisible();
 });
 
 test("keeps the admin pages and API off the public listener", async () => {
