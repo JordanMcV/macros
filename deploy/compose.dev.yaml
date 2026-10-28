@@ -1,6 +1,0 @@
-# Local development only: Postgres on host loopback port 5433, and no sidecar.
-#   docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
-services:
-  postgres:
-    ports:
-      - "127.0.0.1:5433:5432"

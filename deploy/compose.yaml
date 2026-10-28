@@ -50,6 +50,8 @@ services:
       RP_ID: ${RP_ID:?set RP_ID}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       TRUSTED_PROXY_IP: 10.213.7.2
+      CIMD_CLIENT_IDS: ${CIMD_CLIENT_IDS:-}
+      MCP_LEGACY: ${MCP_LEGACY:-reject}
     networks:
       default: {}
       edge: {}
