@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { parseConfig } from "./config.ts";
+
+const validEnv = {
+  DATABASE_URL: "postgres://macros:abc123@postgres:5432/macros",
+  PUBLIC_ORIGIN: "https://macros.test",
+  ADMIN_ORIGIN: "https://macros.test:8443",
+  RP_ID: "macros.test",
+  BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-00",
+  ALERT_WEBHOOK_URL: "https://hooks.example/macros",
+  TZ: "Europe/London",
+};
+
+const parse = (env: Record<string, string | undefined>) => parseConfig({ ...validEnv, ...env });
+
+describe("config", () => {
+  it("accepts a complete environment and applies defaults", () => {
+    const result = parse({});
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.TRUSTED_PROXY_IP).toBe("127.0.0.1");
+    expect(result.success && result.data.MCP_LEGACY).toBe("reject");
+    expect(result.success && result.data.CIMD_CLIENT_IDS).toHaveLength(3);
+  });
+
+  it.each(Object.keys(validEnv))("refuses to start without %s", (key) => {
+    expect(parse({ [key]: undefined }).success).toBe(false);
+  });
+
+  it("canonicalizes origins", () => {
+    const result = parse({ PUBLIC_ORIGIN: "HTTPS://Macros.Test:443/" });
+    expect(result.success && result.data.PUBLIC_ORIGIN).toBe("https://macros.test");
+  });
+
+  it.each([
+    "https://macros.test/app",
+    "https://user:pass@macros.test",
+    "https://macros.test/?x=1",
+    "https://macros.test/#frag",
+    "ftp://macros.test",
+    "macros.test",
+  ])("rejects %s as an origin", (value) => {
+    expect(parse({ PUBLIC_ORIGIN: value }).success).toBe(false);
+  });
+
+  it.each(["postgres:", "postgres://host", "postgres://host/", "postgres:///db", "mysql://host/db"])(
+    "rejects DATABASE_URL %s",
+    (value) => {
+      expect(parse({ DATABASE_URL: value }).success).toBe(false);
+    },
+  );
+
+  it("requires the RP ID to match the origins", () => {
+    expect(parse({ RP_ID: "other.test" }).success).toBe(false);
+    expect(parse({ RP_ID: "test" }).success).toBe(true);
+    expect(parse({ RP_ID: "Macros.Test" }).success).toBe(false);
+  });
+
+  it("rejects an unknown time zone and a plain-http webhook", () => {
+    expect(parse({ TZ: "Mars/Olympus" }).success).toBe(false);
+    expect(parse({ ALERT_WEBHOOK_URL: "http://hooks.example/x" }).success).toBe(false);
+  });
+
+  it("normalizes TRUSTED_PROXY_IP and rejects a non-IP", () => {
+    const result = parse({ TRUSTED_PROXY_IP: "::ffff:10.213.7.2" });
+    expect(result.success && result.data.TRUSTED_PROXY_IP).toBe("10.213.7.2");
+    expect(parse({ TRUSTED_PROXY_IP: "tailscale" }).success).toBe(false);
+  });
+});
