@@ -1,0 +1,118 @@
+# Komodo stack "macros" on host. Option A (SDD 6, chosen in M0): the sidecar proxies to
+# http://server:3001 (Funnel :443) and http://server:3000 (tailnet :8443) over the internal
+# `edge` network. No application port is published on the host. compose.option-b.yaml is the fallback.
+name: macros
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  image: macros:local
+  platform: linux/arm64
+  environment: &app-env
+    DATABASE_URL: postgres://macros:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/macros
+    TZ: ${TZ:?set TZ}
+    ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:?set ALERT_WEBHOOK_URL}
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: macros
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: macros
+    volumes:
+      - /home/user/data/macros/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U macros -d macros"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot. A failed migration stops the deploy instead of looping (SDD 15).
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    <<: *app
+    restart: unless-stopped
+    command: ["server"]
+    environment:
+      <<: *app-env
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:?set ADMIN_ORIGIN}
+      RP_ID: ${RP_ID:?set RP_ID}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      TRUSTED_PROXY_IP: 10.213.7.2
+    networks:
+      default: {}
+      edge: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: ["worker"]
+    # Provisional until the M3 seed benchmark (SDD 15). Keeps an import from starving the web app.
+    cpus: 1.0
+    mem_limit: 768m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  tailscale:
+    image: tailscale/tailscale:v1.104.4
+    hostname: macros
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?set TS_AUTHKEY}
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: macros
+      TS_EXTRA_ARGS: --advertise-tags=tag:macros
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      # Losing this state renames the node and breaks every passkey (SDD 7). It is backed up.
+      - /home/user/data/macros/tailscale:/var/lib/tailscale
+      # Mount the directory, not the file: containerboot watches the parent directory.
+      - ./tailscale:/config:ro
+    networks:
+      edge:
+        ipv4_address: 10.213.7.2
+      tailscale_egress: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+networks:
+  # Shared only by tailscale and server, with no egress. Dynamic addresses come from ip_range, so
+  # automatic assignment never takes the sidecar's fixed address.
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.7.0/28
+          ip_range: 10.213.7.8/29
+          gateway: 10.213.7.1
+  # Egress for the sidecar only, so it cannot reach postgres on the default network.
+  tailscale_egress: {}

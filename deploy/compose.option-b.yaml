@@ -1,0 +1,22 @@
+# Option B fallback (SDD 6): the server shares the sidecar's network namespace and the proxy
+# targets loopback. Use only if option A fails:
+#   docker compose -f compose.yaml -f compose.option-b.yaml up -d
+# Option B needs the watchdog described in spike/deploy/compose.sidecar-option-b.yaml: a sidecar
+# recreate strands the server in the old namespace, and unless-stopped does not react to that.
+services:
+  server:
+    networks: !reset {}
+    network_mode: service:tailscale
+    environment:
+      TRUSTED_PROXY_IP: 127.0.0.1
+    depends_on:
+      tailscale:
+        condition: service_healthy
+        restart: true
+
+  tailscale:
+    environment:
+      TS_SERVE_CONFIG: /config/serve-option-b.json
+    # The default network gives the shared namespace a route to postgres and to the internet.
+    networks: !reset
+      default: {}
