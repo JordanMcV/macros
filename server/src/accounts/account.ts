@@ -17,7 +17,7 @@ interface Deps {
 
 // The signed-in user's own account. Changes that SDD 9.1 guards with step-up are in step-up.ts.
 export function accountRoutes(deps: Deps) {
-  const { config, db } = deps;
+  const { db } = deps;
   const app = new Hono<SessionEnv>();
   app.use("/api/account/*", requireUser(deps));
   app.use("/api/account", requireUser(deps));
@@ -58,15 +58,10 @@ export function accountRoutes(deps: Deps) {
     return c.json({ grants });
   });
 
-  app.post("/api/account/device-links", async (c) => {
-    const link = await issueDeviceLink(db, config, c.get("user").id);
-    return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
-  });
-
   return app;
 }
 
-export async function issueDeviceLink(db: Db, config: Config, userId: string) {
+export async function issueDeviceLink(db: Pick<Db, "transaction">, config: Config, userId: string) {
   const link = await db.transaction(async (tx) => {
     const issued = await issueLink(tx, config.PUBLIC_ORIGIN, {
       kind: "device",

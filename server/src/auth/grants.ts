@@ -199,7 +199,7 @@ export async function isGrantActive(
 // One transaction. The grant row is the source of truth; deleting Better Auth's rows is cleanup.
 // Deleting the consent makes a reconnect show the consent page again.
 export async function revokeGrant(
-  db: Db,
+  db: Pick<Db, "transaction">,
   grantId: string,
   options: { reason: string; actorId?: string | null; userId?: string },
 ): Promise<boolean> {

@@ -99,3 +99,19 @@ export const oauthCodeReplays = pgTable("oauth_code_replays", {
   authorizationCodeId: text("authorization_code_id").primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Single-use step-up challenges (SDD 9.1), bound to the session and to one action on one target.
+export const stepUpChallenges = pgTable(
+  "step_up_challenges",
+  {
+    challenge: text("challenge").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    scope: text("scope").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [index("step_up_challenges_user_id_idx").on(table.userId)],
+);

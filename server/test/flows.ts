@@ -195,3 +195,15 @@ export async function redeemLink(browser: TestBrowser, url: string, authenticato
   });
   return { status: verified.status, body: verified.body, authenticator, started: started.body };
 }
+
+// A fresh assertion for one step-up scope (SDD 9.1), ready to send as `step_up`.
+export async function stepUp(
+  browser: TestBrowser,
+  authenticator: SoftAuthenticator,
+  action: string,
+  target?: string,
+) {
+  const res = await browser.json("/api/account/step-up", { action, target });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return authenticator.get(res.body.options);
+}

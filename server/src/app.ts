@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { accountRoutes } from "./accounts/account.ts";
 import { adminRoutes } from "./accounts/admin.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
+import { stepUpRoutes } from "./accounts/step-up.ts";
 import {
   CLIENT_IP_HEADER,
   clientIp,
@@ -87,6 +88,7 @@ function baseApp(listener: Listener, deps: AppDeps) {
 function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", registrationRoutes(deps, listener));
   app.route("/", accountRoutes(deps));
+  app.route("/", stepUpRoutes(deps));
   app.get("/sign-in", (c) => c.html(signInStub()));
   app.get("/consent", (c) => consentStub(c, deps));
   const mcp = mcpRoute(deps);

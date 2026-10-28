@@ -15,6 +15,7 @@ import {
   redeemLink,
   seedUser,
   signIn,
+  stepUp,
 } from "./flows.ts";
 import { type Stack, startStack } from "./stack.ts";
 
@@ -175,7 +176,8 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
     it("adds a second passkey to the signed-in user", async () => {
       const { userId, authenticator } = await seedUser(database.db, { name: "Ana" });
       const browser = await signedInBrowser(authenticator);
-      const issued = await browser.json("/api/account/device-links", {});
+      const step_up = await stepUp(browser, authenticator, "device_link.create");
+      const issued = await browser.json("/api/account/device-links", { step_up });
       expect(issued.status).toBe(201);
       const second = await redeemLink(stack.browser(), issued.body.url);
       expect(second.status, JSON.stringify(second.body)).toBe(200);
@@ -200,7 +202,9 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
       const browser = await signedInBrowser(authenticator);
       const tokens = await exchangeCode(browser, await authorize(browser, authenticator));
       expect(tokens.status).toBe(200);
-      const device = await browser.json("/api/account/device-links", {});
+      const device = await browser.json("/api/account/device-links", {
+        step_up: await stepUp(browser, authenticator, "device_link.create"),
+      });
 
       const issued = await admin.json(`/api/admin/users/${userId}/recovery-links`, { reason: "lost phone" });
       expect(issued.status).toBe(201);
