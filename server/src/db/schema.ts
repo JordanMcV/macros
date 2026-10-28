@@ -30,14 +30,14 @@ export const userProfiles = pgTable(
   (table) => [check("user_profiles_role_check", sql`${table.role} in ('admin', 'member')`)],
 );
 
-// Invite, device link, and recovery codes (SDD 9.1). Only the SHA-256 hash of a code is stored.
+// Bootstrap, invite, device link, and recovery codes (SDD 9.1). Only the SHA-256 hash of a code is
+// stored. Bootstrap and invite links create a user, so they have no target.
 export const accountLinks = pgTable(
   "account_links",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    kind: text("kind", { enum: ["invite", "device", "recovery"] }).notNull(),
+    kind: text("kind", { enum: ["bootstrap", "invite", "device", "recovery"] }).notNull(),
     codeHash: text("code_hash").notNull().unique(),
-    // Null for an invite: the user does not exist until the link is consumed.
     targetUserId: text("target_user_id").references(() => user.id, { onDelete: "cascade" }),
     // Null for host recovery, where shell access on host is the authority.
     issuedBy: text("issued_by").references(() => user.id, { onDelete: "set null" }),
@@ -49,8 +49,11 @@ export const accountLinks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    check("account_links_kind_check", sql`${table.kind} in ('invite', 'device', 'recovery')`),
-    check("account_links_target_check", sql`(${table.kind} = 'invite') = (${table.targetUserId} is null)`),
+    check("account_links_kind_check", sql`${table.kind} in ('bootstrap', 'invite', 'device', 'recovery')`),
+    check(
+      "account_links_target_check",
+      sql`(${table.kind} in ('bootstrap', 'invite')) = (${table.targetUserId} is null)`,
+    ),
     index("account_links_target_user_id_idx").on(table.targetUserId),
   ],
 );

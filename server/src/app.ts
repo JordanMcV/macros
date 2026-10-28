@@ -1,5 +1,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { accountRoutes } from "./accounts/account.ts";
+import { adminRoutes } from "./accounts/admin.ts";
+import { registrationRoutes } from "./accounts/registration.ts";
 import {
   CLIENT_IP_HEADER,
   clientIp,
@@ -41,6 +44,7 @@ export const PUBLIC_ROUTES = [
   // Invite, device link, and recovery redemption.
   "/api/links/",
   // The signed-in user's own settings, behind step-up where SDD 9.1 asks for it.
+  "/api/account",
   "/api/account/",
 ];
 
@@ -80,7 +84,9 @@ function baseApp(listener: Listener, deps: AppDeps) {
 }
 
 // Routes both listeners serve; the public allowlist decides what is reachable there.
-function mountShared(app: Hono<EdgeEnv>, deps: AppDeps) {
+function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
+  app.route("/", registrationRoutes(deps, listener));
+  app.route("/", accountRoutes(deps));
   app.get("/sign-in", (c) => c.html(signInStub()));
   app.get("/consent", (c) => consentStub(c, deps));
   const mcp = mcpRoute(deps);
@@ -90,13 +96,14 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps) {
 
 export function createPublicApp(deps: AppDeps) {
   const app = baseApp("public", deps);
-  mountShared(app, deps);
+  mountShared(app, deps, "public");
   return app;
 }
 
 export function createAdminApp(deps: AppDeps) {
   const app = baseApp("admin", deps);
   app.get("/readyz", readyz(deps.db));
-  mountShared(app, deps);
+  app.route("/", adminRoutes(deps));
+  mountShared(app, deps, "admin");
   return app;
 }

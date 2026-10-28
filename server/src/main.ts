@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { ensureBootstrap } from "./accounts/bootstrap.ts";
 import { createAdminApp, createEdge, createPublicApp } from "./app.ts";
 import { createAuth } from "./auth/auth.ts";
 import { ADMIN_PORT, loadConfig, PUBLIC_PORT } from "./config.ts";
@@ -16,6 +17,13 @@ const deps = {
   edge: createEdge(),
   jwksUrl: `http://127.0.0.1:${PUBLIC_PORT}/jwks`,
 };
+
+const bootstrapLink = await ensureBootstrap(db, config);
+if (bootstrapLink) {
+  log.warn("[Bootstrap] No admin exists. Open this link on the tailnet to enrol the first admin.", {
+    bootstrap_link: bootstrapLink,
+  });
+}
 
 const hostname = "0.0.0.0";
 const servers = [

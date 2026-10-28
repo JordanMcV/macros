@@ -58,14 +58,21 @@ export const log = {
   error: (message: string, fields?: Fields) => write("error", message, fields),
 };
 
+// The first error code in the cause chain: a SQLSTATE such as "23505" under Drizzle's wrapper, or a
+// system code such as "ECONNREFUSED".
+export function errorCodeOf(error: unknown): string | undefined {
+  let current = error;
+  for (let depth = 0; current && typeof current === "object" && depth < 5; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 // Error messages from the database layer carry SQL and parameters, so log the class and code only.
 export function describeError(error: unknown): Fields {
   if (!(error instanceof Error)) return { error_class: typeof error };
-  let code: unknown;
-  let current: unknown = error;
-  for (let depth = 0; current && typeof current === "object" && depth < 5 && code === undefined; depth++) {
-    code = (current as { code?: unknown }).code;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return { error_class: error.constructor.name, ...(typeof code === "string" ? { error_code: code } : {}) };
+  const code = errorCodeOf(error);
+  return { error_class: error.constructor.name, ...(code ? { error_code: code } : {}) };
 }

@@ -182,3 +182,16 @@ export const refresh = (browser: TestBrowser, refreshToken: string, clientId = C
 export function jwtClaims(token: string): Record<string, any> {
   return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
 }
+
+// Redeems any account link (bootstrap, invite, device, recovery) with a new software authenticator.
+export async function redeemLink(browser: TestBrowser, url: string, authenticator = newAuthenticator()) {
+  const code = new URL(url).hash.replace("#code=", "");
+  const started = await browser.json("/api/links/start", { code });
+  if (started.status !== 200) return { status: started.status, body: started.body, authenticator };
+  const options = await browser.json("/api/links/options", { token: started.body.token });
+  const verified = await browser.json("/api/links/verify", {
+    token: options.body.token,
+    response: authenticator.create(options.body.options),
+  });
+  return { status: verified.status, body: verified.body, authenticator, started: started.body };
+}

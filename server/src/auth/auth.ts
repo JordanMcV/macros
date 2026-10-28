@@ -6,6 +6,8 @@ import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
+import { audit } from "../audit.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
@@ -60,6 +62,30 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
+    // Only users with a profile that is not suspended get a session. Recovery and suspension delete
+    // existing sessions in their own transactions.
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const [profile] = await db
+              .select()
+              .from(schema.userProfiles)
+              .where(eq(schema.userProfiles.userId, session.userId));
+            if (!profile || profile.disabledAt) {
+              log.warn("[Auth] Session refused", {
+                user_id: session.userId,
+                reason: profile ? "suspended" : "no_profile",
+              });
+              return false;
+            }
+          },
+          after: async (session) => {
+            await audit(db, { kind: "auth.sign_in", userId: session.userId, actorId: session.userId });
+          },
+        },
+      },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
