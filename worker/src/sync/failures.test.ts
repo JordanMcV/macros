@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { classifyFailure, type Failure, rejectRateExceeded } from "./failures.ts";
+
+describe("classifyFailure", () => {
+  it.each<Failure>([
+    { kind: "network" },
+    { kind: "timeout" },
+    { kind: "size_mismatch" },
+    { kind: "http", status: 429 },
+    { kind: "http", status: 500 },
+    { kind: "http", status: 503 },
+    { kind: "http", status: 599 },
+  ])("treats %j as transient", (failure) => {
+    expect(classifyFailure(failure).class).toBe("transient");
+  });
+
+  it.each<Failure>([
+    { kind: "http", status: 400 },
+    { kind: "http", status: 403 },
+    { kind: "http", status: 404 },
+    { kind: "http", status: 410 },
+    { kind: "http", status: 304 },
+    { kind: "bad_gzip" },
+    { kind: "parse_failure" },
+    { kind: "reject_rate", read: 100, rejected: 6 },
+  ])("treats %j as permanent", (failure) => {
+    expect(classifyFailure(failure).class).toBe("permanent");
+  });
+
+  it("carries Retry-After from a 429 or 5xx", () => {
+    expect(classifyFailure({ kind: "http", status: 429, retry_after: "120" })).toEqual({
+      class: "transient",
+      retry_after: "120",
+    });
+    expect(classifyFailure({ kind: "http", status: 503 })).toEqual({ class: "transient", retry_after: null });
+  });
+
+  it("gives a reason for a permanent failure", () => {
+    expect(classifyFailure({ kind: "http", status: 404 })).toEqual({
+      class: "permanent",
+      reason: "HTTP 404",
+    });
+    expect(classifyFailure({ kind: "reject_rate", read: 200, rejected: 11 })).toEqual({
+      class: "permanent",
+      reason: "11 of 200 records were rejected",
+    });
+  });
+});
+
+describe("rejectRateExceeded", () => {
+  it.each([
+    [100, 5, false],
+    [100, 6, true],
+    [20, 1, false],
+    [20, 2, true],
+    [0, 0, false],
+    [1000, 0, false],
+  ])("read %d, rejected %d -> %s", (read, rejected, expected) => {
+    expect(rejectRateExceeded(read, rejected)).toBe(expected);
+  });
+});
