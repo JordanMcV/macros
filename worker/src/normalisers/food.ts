@@ -6,21 +6,15 @@ import {
   IMPOSSIBLE_VALUE_TOLERANCE_G,
   NUTRIENT_KEYS,
   type NutrientKey,
-  type NutrientQualifier,
+  type NutrientMeta,
   type Nutrients,
   normaliseSearchText,
+  type Preparation,
 } from "@macros/shared";
 
 export type SourceId = "off" | "cofid";
 
-export type Preparation = "as_sold" | "prepared";
-
-export interface NutrientMeta {
-  source_field: string;
-  original_unit: string | null;
-  qualifier: NutrientQualifier | null;
-  preparation: Preparation;
-}
+export type { NutrientMeta, Preparation };
 
 // `key` is stable per source food, so a re-import updates the same serving row.
 export interface NormalisedServing {

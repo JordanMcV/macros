@@ -1,5 +1,24 @@
-import { sql } from "drizzle-orm";
-import { bigint, check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { BasisSnapshot, NutrientKey, NutrientMeta } from "@macros/shared";
+import { type SQL, sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -140,4 +159,290 @@ export const oauthConsentRequests = pgTable(
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
   },
   (table) => [index("oauth_consent_requests_created_at_idx").on(table.createdAt)],
+);
+
+// Nutrient amounts are double precision: a JavaScript number round-trips exactly, so the domain code's
+// full-precision values are stored as computed (rounding.ts rounds only for display). The checks
+// reject negatives, NaN, and infinity; in Postgres NaN sorts above infinity.
+const nutrientColumns = () => ({
+  energyKcal: doublePrecision("energy_kcal"),
+  energyKj: doublePrecision("energy_kj"),
+  fatG: doublePrecision("fat_g"),
+  saturatesG: doublePrecision("saturates_g"),
+  carbohydrateG: doublePrecision("carbohydrate_g"),
+  sugarsG: doublePrecision("sugars_g"),
+  fibreG: doublePrecision("fibre_g"),
+  proteinG: doublePrecision("protein_g"),
+  saltG: doublePrecision("salt_g"),
+});
+
+const finiteNonNegative = (column: AnyPgColumn): SQL => sql`${column} >= 0 and ${column} < 'Infinity'`;
+const finitePositive = (column: AnyPgColumn): SQL => sql`${column} > 0 and ${column} < 'Infinity'`;
+
+const nutrientChecks = (
+  prefix: string,
+  table: Record<keyof ReturnType<typeof nutrientColumns>, AnyPgColumn>,
+) => Object.values(table).map((column) => check(`${prefix}_${column.name}_check`, finiteNonNegative(column)));
+
+const nutrientsOf = <T extends Record<keyof ReturnType<typeof nutrientColumns>, AnyPgColumn>>(table: T) => ({
+  energyKcal: table.energyKcal,
+  energyKj: table.energyKj,
+  fatG: table.fatG,
+  saturatesG: table.saturatesG,
+  carbohydrateG: table.carbohydrateG,
+  sugarsG: table.sugarsG,
+  fibreG: table.fibreG,
+  proteinG: table.proteinG,
+  saltG: table.saltG,
+});
+
+// Synced foods (Open Food Facts, CoFID) are visible to everyone and unique per source record. Custom
+// foods belong to one user and are private in release 1 (SDD 10.1, 11.1). Per 100 g or per 100 ml by
+// `basis`. Foods are never deleted, so diary references stay valid; synced foods retire instead.
+export const foods = pgTable(
+  "foods",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: ["synced", "custom"] }).notNull(),
+    source: text("source", { enum: ["off", "cofid", "custom"] }).notNull(),
+    sourceId: text("source_id"),
+    sourceRevision: text("source_revision"),
+    normaliserVersion: integer("normaliser_version"),
+    barcode: text("barcode"),
+    name: text("name").notNull(),
+    brand: text("brand"),
+    basis: text("basis", { enum: ["mass", "volume"] }).notNull(),
+    ...nutrientColumns(),
+    nutrientMeta: jsonb("nutrient_meta")
+      .$type<Partial<Record<NutrientKey, NutrientMeta>>>()
+      .notNull()
+      .default({}),
+    preparation: text("preparation", { enum: ["as_sold", "prepared"] })
+      .notNull()
+      .default("as_sold"),
+    inScope: boolean("in_scope").notNull().default(true),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
+    visibility: text("visibility", { enum: ["public", "private"] }).notNull(),
+    searchText: text("search_text").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    check("foods_kind_check", sql`${table.kind} in ('synced', 'custom')`),
+    check("foods_basis_check", sql`${table.basis} in ('mass', 'volume')`),
+    check("foods_preparation_check", sql`${table.preparation} in ('as_sold', 'prepared')`),
+    check("foods_visibility_check", sql`${table.visibility} in ('public', 'private')`),
+    check(
+      "foods_synced_check",
+      sql`${table.kind} <> 'synced' or (${table.source} in ('off', 'cofid') and ${table.sourceId} is not null and ${table.sourceRevision} is not null and ${table.normaliserVersion} is not null and ${table.ownerUserId} is null and ${table.visibility} = 'public')`,
+    ),
+    check(
+      "foods_custom_check",
+      sql`${table.kind} <> 'custom' or (${table.source} = 'custom' and ${table.ownerUserId} is not null and ${table.visibility} = 'private')`,
+    ),
+    check("foods_barcode_check", sql`${table.barcode} ~ '^[0-9]{1,24}$'`),
+    check("foods_name_check", sql`length(${table.name}) between 1 and 200`),
+    ...nutrientChecks("foods", nutrientsOf(table)),
+    uniqueIndex("foods_source_source_id_unique")
+      .on(table.source, table.sourceId)
+      .where(sql`${table.kind} = 'synced'`),
+    index("foods_search_text_trgm_idx").using("gin", table.searchText.op("gin_trgm_ops")),
+    index("foods_barcode_idx").on(table.barcode),
+    index("foods_owner_user_id_idx").on(table.ownerUserId),
+  ],
+);
+
+// Serving ids are stable. A changed weight inserts a new row and retires the old one, so an entry
+// that names a serving always converts the way it did. `source_key` matches a re-imported serving.
+export const foodServings = pgTable(
+  "food_servings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    foodId: uuid("food_id")
+      .notNull()
+      .references(() => foods.id),
+    sourceKey: text("source_key"),
+    label: text("label").notNull(),
+    amount: doublePrecision("amount").notNull(),
+    unit: text("unit", { enum: ["g", "ml", "item"] }).notNull(),
+    grams: doublePrecision("grams"),
+    ml: doublePrecision("ml"),
+    revision: integer("revision").notNull().default(1),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("food_servings_id_food_id_unique").on(table.id, table.foodId),
+    check("food_servings_unit_check", sql`${table.unit} in ('g', 'ml', 'item')`),
+    check("food_servings_amount_check", finitePositive(table.amount)),
+    check("food_servings_grams_check", finitePositive(table.grams)),
+    check("food_servings_ml_check", finitePositive(table.ml)),
+    check("food_servings_size_check", sql`${table.grams} is not null or ${table.ml} is not null`),
+    check("food_servings_label_check", sql`length(${table.label}) between 1 and 100`),
+    check("food_servings_revision_check", sql`${table.revision} > 0`),
+    uniqueIndex("food_servings_food_id_source_key_unique")
+      .on(table.foodId, table.sourceKey)
+      .where(sql`${table.retiredAt} is null and ${table.sourceKey} is not null`),
+  ],
+);
+
+// One row per diary entry. Consumed amounts and the basis used are snapshots (SDD 10.4), so later
+// food changes never touch past days. Quick-add entries have no food, quantity, or snapshot.
+// Quantity bounds match the shared domain code (MAX_AMOUNT, MAX_SERVINGS).
+export const diaryEntries = pgTable(
+  "diary_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    meal: text("meal", { enum: ["breakfast", "lunch", "dinner", "snacks"] }).notNull(),
+    foodId: uuid("food_id").references(() => foods.id),
+    servingId: uuid("serving_id"),
+    quantity: doublePrecision("quantity"),
+    quantityUnit: text("quantity_unit", { enum: ["g", "ml", "serving"] }),
+    // The resolved amount in the basis unit: grams on a mass basis, millilitres on a volume basis.
+    amount: doublePrecision("amount"),
+    ...nutrientColumns(),
+    basisSnapshot: jsonb("basis_snapshot").$type<BasisSnapshot>(),
+    foodLabel: text("food_label").notNull(),
+    servingLabel: text("serving_label"),
+    sourceRevision: text("source_revision"),
+    normaliserVersion: integer("normaliser_version"),
+    client: text("client").notNull(),
+    // A plain reference: the ledger row is never deleted, and undo may point entries at new operations.
+    operationId: uuid("operation_id").notNull(),
+    version: integer("version").notNull().default(1),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedTimeZone: text("resolved_time_zone").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    foreignKey({
+      name: "diary_entries_serving_food_fk",
+      columns: [table.servingId, table.foodId],
+      foreignColumns: [foodServings.id, foodServings.foodId],
+    }),
+    check("diary_entries_meal_check", sql`${table.meal} in ('breakfast', 'lunch', 'dinner', 'snacks')`),
+    check("diary_entries_quantity_unit_check", sql`${table.quantityUnit} in ('g', 'ml', 'serving')`),
+    // A food entry has a quantity, an amount, and a snapshot; a quick-add entry has none of them.
+    check(
+      "diary_entries_food_shape_check",
+      sql`(${table.foodId} is null) = (${table.quantity} is null) and (${table.foodId} is null) = (${table.quantityUnit} is null) and (${table.foodId} is null) = (${table.amount} is null) and (${table.foodId} is null) = (${table.basisSnapshot} is null)`,
+    ),
+    // MATCH SIMPLE skips the composite key when food_id is null, so a serving needs a food here.
+    check(
+      "diary_entries_serving_check",
+      sql`(${table.servingId} is not null) = (${table.quantityUnit} is not distinct from 'serving') and (${table.servingId} is null or ${table.foodId} is not null)`,
+    ),
+    check(
+      "diary_entries_quantity_check",
+      sql`${table.quantity} is null or (${table.quantity} > 0 and ${table.quantity} <= case when ${table.quantityUnit} = 'serving' then 50 else 5000 end)`,
+    ),
+    check("diary_entries_amount_check", finitePositive(table.amount)),
+    check("diary_entries_version_check", sql`${table.version} > 0`),
+    check("diary_entries_food_label_check", sql`length(${table.foodLabel}) between 1 and 200`),
+    check("diary_entries_serving_label_check", sql`length(${table.servingLabel}) <= 100`),
+    check("diary_entries_client_check", sql`length(${table.client}) between 1 and 100`),
+    ...nutrientChecks("diary_entries", nutrientsOf(table)),
+    index("diary_entries_user_id_local_date_idx")
+      .on(table.userId, table.localDate)
+      .where(sql`${table.deletedAt} is null`),
+    index("diary_entries_user_id_food_id_idx").on(table.userId, table.foodId),
+  ],
+);
+
+// The operation ledger (SDD 10.1, D10). Rows are never deleted (a trigger refuses), so a late replay
+// of a key is always detected. The key is claimed in the same transaction as the mutation.
+export const operations = pgTable(
+  "operations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    grantId: uuid("grant_id"),
+    client: text("client").notNull(),
+    kind: text("kind", {
+      enum: [
+        "log_foods",
+        "quick_add",
+        "create_food",
+        "update_entry",
+        "delete_entries",
+        "copy_meal",
+        "set_day",
+        "undo",
+      ],
+    }).notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    resolvedDate: date("resolved_date", { mode: "string" }),
+    resolvedTimeZone: text("resolved_time_zone"),
+    status: text("status", { enum: ["applied", "rejected"] }).notNull(),
+    affected: jsonb("affected").$type<string[]>().notNull().default([]),
+    beforeImages: jsonb("before_images").$type<unknown[]>().notNull().default([]),
+    result: jsonb("result").$type<unknown>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    undoneBy: uuid("undone_by"),
+  },
+  (table) => [
+    unique("operations_user_client_key_unique").on(table.userId, table.client, table.idempotencyKey),
+    check(
+      "operations_kind_check",
+      sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo')`,
+    ),
+    check("operations_status_check", sql`${table.status} in ('applied', 'rejected')`),
+    check("operations_idempotency_key_check", sql`length(${table.idempotencyKey}) between 8 and 128`),
+    index("operations_user_id_created_at_idx").on(table.userId, table.createdAt),
+  ],
+);
+
+// Goal history (SDD 14). The goal for a date is the row with the latest effective_from on or before it.
+export const goals = pgTable(
+  "goals",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    energyKcal: doublePrecision("energy_kcal"),
+    proteinG: doublePrecision("protein_g"),
+    carbohydrateG: doublePrecision("carbohydrate_g"),
+    fatG: doublePrecision("fat_g"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ name: "goals_pkey", columns: [table.userId, table.effectiveFrom] }),
+    check("goals_energy_kcal_check", finiteNonNegative(table.energyKcal)),
+    check("goals_protein_g_check", finiteNonNegative(table.proteinG)),
+    check("goals_carbohydrate_g_check", finiteNonNegative(table.carbohydrateG)),
+    check("goals_fat_g_check", finiteNonNegative(table.fatG)),
+  ],
+);
+
+// Per-day water, exercise, notes, and completion. Editing a completed day keeps the completion and
+// sets edited_after_completion (SDD 14).
+export const dayRecords = pgTable(
+  "day_records",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    waterMl: doublePrecision("water_ml"),
+    exerciseKcal: doublePrecision("exercise_kcal"),
+    notes: text("notes"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    editedAfterCompletion: boolean("edited_after_completion").notNull().default(false),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ name: "day_records_pkey", columns: [table.userId, table.localDate] }),
+    check("day_records_water_ml_check", finiteNonNegative(table.waterMl)),
+    check("day_records_exercise_kcal_check", finiteNonNegative(table.exerciseKcal)),
+    check("day_records_notes_check", sql`length(${table.notes}) <= 2000`),
+  ],
 );

@@ -17,6 +17,16 @@ export type Nutrients = Record<NutrientKey, number | null>;
 
 export type NutrientQualifier = "trace" | "derived" | "estimated";
 
+export type Preparation = "as_sold" | "prepared";
+
+// Stored per nutrient in foods.nutrient_meta (SDD 10.2).
+export interface NutrientMeta {
+  source_field: string;
+  original_unit: string | null;
+  qualifier: NutrientQualifier | null;
+  preparation: Preparation;
+}
+
 export const KJ_PER_KCAL = 4.184;
 export const SALT_PER_SODIUM = 2.5;
 // Half of the coarsest label rounding step (1 g for values of 10 g and above).

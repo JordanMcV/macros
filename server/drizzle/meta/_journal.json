@@ -71,6 +71,20 @@
       "when": 1793231133216,
       "tag": "0009_grant_trigger_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793231716664,
+      "tag": "0010_diary",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793231716931,
+      "tag": "0011_operations_append_only",
+      "breakpoints": true
     }
   ]
 }
