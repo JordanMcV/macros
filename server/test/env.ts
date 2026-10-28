@@ -1,0 +1,17 @@
+import { parseConfig } from "../src/config.ts";
+
+export const testEnv = {
+  DATABASE_URL: "postgres://unused:unused@127.0.0.1:1/unused",
+  PUBLIC_ORIGIN: "https://macros.test",
+  ADMIN_ORIGIN: "https://macros.test:8443",
+  RP_ID: "macros.test",
+  BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-00",
+  ALERT_WEBHOOK_URL: "https://hooks.example/macros",
+  TZ: "Europe/London",
+};
+
+export function testConfig(env: Record<string, string> = {}) {
+  const config = parseConfig({ ...testEnv, ...env });
+  if (!config.success) throw config.error;
+  return config.data;
+}

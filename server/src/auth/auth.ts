@@ -1,0 +1,92 @@
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import { passkey } from "@better-auth/passkey";
+import { type BetterAuthOptions, betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { jwt } from "better-auth/plugins";
+import type { Config } from "../config.ts";
+import type { Db } from "../db/client.ts";
+import * as schema from "../db/schema.ts";
+import { withDeadline } from "./cimd-transport.ts";
+
+export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
+const CIMD_FETCH_DEADLINE_MS = 5_000;
+
+// SDD 9.1: the app owns every registration ceremony and every OAuth client.
+export const DISABLED_PATHS = [
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/delete-passkey",
+  "/passkey/update-passkey",
+  "/oauth2/register",
+  "/oauth2/create-client",
+  "/oauth2/update-client",
+  "/oauth2/delete-client",
+  "/oauth2/get-client",
+  "/oauth2/get-clients",
+  "/oauth2/client/rotate-secret",
+  "/oauth2/client/rotate-keys",
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/update-consent",
+  "/oauth2/delete-consent",
+  // The jwt plugin's session-to-JWT endpoint. Access tokens come only from /oauth2/token.
+  "/token",
+];
+
+export interface AuthOverrides {
+  fetchClientMetadataResource?: typeof fetchClientMetadataResource;
+  refreshTokenReuseInterval?: number;
+  // Tests only: the disabled-path controls build an instance without the list.
+  disabledPaths?: string[];
+}
+
+export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
+
+export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {}) {
+  const allowedClientIds = new Set(config.CIMD_CLIENT_IDS);
+  return {
+    baseURL: config.PUBLIC_ORIGIN,
+    // The issuer, /jwks, and /.well-known/* sit at the origin root (SDD 8.3).
+    basePath: "/",
+    secret: config.BETTER_AUTH_SECRET,
+    trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
+    database: drizzleAdapter(db, { provider: "pg", schema }),
+    disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
+    plugins: [
+      jwt({ jwt: { issuer: config.PUBLIC_ORIGIN }, disableSettingJwtHeader: true }),
+      passkey({
+        rpID: config.RP_ID,
+        rpName: "macros",
+        origin: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
+      }),
+      mcp({
+        resource: mcpResource(config),
+        loginPage: "/sign-in",
+        consentPage: "/consent",
+        scopes: [...MCP_SCOPES, "offline_access"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        accessTokenExpiresIn: 900,
+        allowDynamicClientRegistration: false,
+        ...(overrides.refreshTokenReuseInterval !== undefined
+          ? { refreshTokenReuseInterval: overrides.refreshTokenReuseInterval }
+          : {}),
+      }),
+      cimd({
+        fetchClientMetadataResource: withDeadline(
+          overrides.fetchClientMetadataResource ?? fetchClientMetadataResource,
+          CIMD_FETCH_DEADLINE_MS,
+        ),
+        metadataProfile: "mcp-2026-07-28",
+        isMetadataDocumentUrlAllowed: (url) => allowedClientIds.has(url),
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+}
+
+export function createAuth(config: Config, db: Db, overrides: AuthOverrides = {}) {
+  return betterAuth(authOptions(config, db, overrides));
+}
+
+export type Auth = ReturnType<typeof createAuth>;

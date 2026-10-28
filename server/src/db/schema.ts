@@ -1,0 +1,73 @@
+import { sql } from "drizzle-orm";
+import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { user } from "./auth-schema.ts";
+
+export * from "./auth-schema.ts";
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+};
+
+// One row per Better Auth user (SDD 10). disabled_at suspends the account; clearing it restores it.
+export const userProfiles = pgTable(
+  "user_profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    displayName: text("display_name").notNull(),
+    timeZone: text("time_zone").notNull(),
+    role: text("role", { enum: ["admin", "member"] })
+      .notNull()
+      .default("member"),
+    disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [check("user_profiles_role_check", sql`${table.role} in ('admin', 'member')`)],
+);
+
+// Invite, device link, and recovery codes (SDD 9.1). Only the SHA-256 hash of a code is stored.
+export const accountLinks = pgTable(
+  "account_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind", { enum: ["invite", "device", "recovery"] }).notNull(),
+    codeHash: text("code_hash").notNull().unique(),
+    // Null for an invite: the user does not exist until the link is consumed.
+    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "cascade" }),
+    // Null for host recovery, where shell access on host is the authority.
+    issuedBy: text("issued_by").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    inviteeName: text("invitee_name"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    consumedUserId: text("consumed_user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("account_links_kind_check", sql`${table.kind} in ('invite', 'device', 'recovery')`),
+    check("account_links_target_check", sql`(${table.kind} = 'invite') = (${table.targetUserId} is null)`),
+    index("account_links_target_user_id_idx").on(table.targetUserId),
+  ],
+);
+
+// Append-only. No foreign keys, so the trail outlives the users it mentions.
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id"),
+    actorId: text("actor_id"),
+    kind: text("kind").notNull(),
+    meta: jsonb("meta").$type<Record<string, unknown>>().notNull().default({}),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("audit_events_user_id_at_idx").on(table.userId, table.at),
+    index("audit_events_kind_at_idx").on(table.kind, table.at),
+  ],
+);
