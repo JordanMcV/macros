@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { Auth } from "./auth/auth.ts";
-import type { Config } from "./config.ts";
-import type { Db } from "./db/client.ts";
+import { accountRoutes } from "./accounts/account.ts";
+import { adminRoutes } from "./accounts/admin.ts";
+import { consentRoutes } from "./accounts/consent.ts";
+import { registrationRoutes } from "./accounts/registration.ts";
+import { stepUpRoutes } from "./accounts/step-up.ts";
+import { withAuthRequest } from "./auth/request-context.ts";
 import {
   CLIENT_IP_HEADER,
   clientIp,
@@ -12,13 +15,15 @@ import {
   type Listener,
   PER_IP_RULES,
   rateLimit,
+  requireJson,
   routeAllowlist,
 } from "./http/edge.ts";
+import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
+import { mountSpa } from "./http/spa.ts";
+import type { GateDeps } from "./mcp/gate.ts";
+import { mcpRoute } from "./mcp/route.ts";
 
-export interface AppDeps {
-  config: Config;
-  db: Db;
-  auth: Auth;
+export interface AppDeps extends GateDeps {
   edge: Edge;
 }
 
@@ -37,12 +42,20 @@ export const PUBLIC_ROUTES = [
   "/passkey/verify-authentication",
   "/get-session",
   "/sign-out",
-  // Page stubs the OAuth flow needs until the web shell (plan step 1.11).
+  // The web shell (plan step 1.11): its pages and static files.
+  "/",
   "/sign-in",
   "/consent",
+  "/link",
+  "/account",
+  "/assets/",
+  "/favicon.svg",
+  // The consent page's data (plan step 1.11).
+  "/api/consent",
   // Invite, device link, and recovery redemption.
   "/api/links/",
   // The signed-in user's own settings, behind step-up where SDD 9.1 asks for it.
+  "/api/account",
   "/api/account/",
 ];
 
@@ -50,8 +63,8 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 64;
 
 // Middleware instances shared by both listeners, so the caps count the whole process.
-export function createEdge() {
-  return { concurrency: concurrencyLimit(MAX_IN_FLIGHT), perIp: rateLimit(PER_IP_RULES) };
+export function createEdge(maxInFlight = MAX_IN_FLIGHT) {
+  return { concurrency: concurrencyLimit(maxInFlight), perIp: rateLimit(PER_IP_RULES) };
 }
 export type Edge = ReturnType<typeof createEdge>;
 
@@ -66,30 +79,48 @@ function withClientIp(request: Request, ip: string | undefined): Request {
 
 function baseApp(listener: Listener, deps: AppDeps) {
   const app = new Hono<EdgeEnv>();
+  app.onError(onError);
+  app.use(requestLog(listener));
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
-  app.use(
-    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
-  );
+  app.use(logClientIp);
   if (listener === "public") app.use(routeAllowlist(PUBLIC_ROUTES));
   app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN, deps.config.ADMIN_ORIGIN]));
   app.use(deps.edge.perIp);
+  // After the cheap refusals, so an unwanted request never gets its body buffered.
+  app.use(
+    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
+  );
+  // The app's own write routes take JSON only. OAuth token and revoke are form-encoded and are not under /api.
+  app.on(["POST", "PUT", "PATCH", "DELETE"], "/api/*", requireJson);
   app.get("/healthz", (c) => c.json({ status: "ok" }));
   return app;
 }
 
-function mountAuth(app: Hono<EdgeEnv>, deps: AppDeps) {
-  app.on(["GET", "POST"], "*", (c) => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp"))));
+// Routes both listeners serve; the public allowlist decides what is reachable there.
+function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
+  app.route("/", registrationRoutes(deps, listener));
+  app.route("/", consentRoutes(deps));
+  app.route("/", accountRoutes(deps));
+  app.route("/", stepUpRoutes(deps));
+  mountSpa(app, listener, deps.config.WEB_DIST_DIR);
+  const mcp = mcpRoute(deps);
+  app.all("/mcp", (c) => mcp(c.req.raw));
+  app.on(["GET", "POST"], "*", (c) =>
+    withAuthRequest(() => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+  );
 }
 
 export function createPublicApp(deps: AppDeps) {
   const app = baseApp("public", deps);
-  mountAuth(app, deps);
+  mountShared(app, deps, "public");
   return app;
 }
 
 export function createAdminApp(deps: AppDeps) {
   const app = baseApp("admin", deps);
-  mountAuth(app, deps);
+  app.get("/readyz", readyz(deps.db));
+  app.route("/", adminRoutes(deps));
+  mountShared(app, deps, "admin");
   return app;
 }

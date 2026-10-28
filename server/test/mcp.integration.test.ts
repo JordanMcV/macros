@@ -1,0 +1,55 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { authorize, exchangeCode, fixtureMetadataFetch, seedUser } from "./flows.ts";
+import { callTool } from "./mcp-client.ts";
+import { type Stack, startStack } from "./stack.ts";
+
+describe.skipIf(!testDatabaseKind)(`MCP over Streamable HTTP (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  let stack: Stack;
+  let legacy: Stack;
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    const metadata = fixtureMetadataFetch();
+    stack = await startStack(database.db, {}, { fetchClientMetadataResource: metadata.fetch });
+    legacy = await startStack(
+      database.db,
+      { MCP_LEGACY: "stateless" },
+      { fetchClientMetadataResource: metadata.fetch },
+    );
+  }, 120_000);
+  afterAll(async () => {
+    await stack?.close();
+    await legacy?.close();
+    await database?.close();
+  });
+
+  async function token(scope = "macros:read macros:write offline_access") {
+    const browser = stack.browser();
+    const { authenticator } = await seedUser(database.db);
+    const tokens = await exchangeCode(browser, await authorize(browser, authenticator, { scope }));
+    return tokens.body.access_token as string;
+  }
+
+  it("serves the placeholder tool to a read-only token over the 2026-07-28 protocol", async () => {
+    const res = await callTool(stack.mcpUrl, await token("macros:read offline_access"));
+    expect(res.status, String(res.error)).toBe(200);
+    expect(res.tools).toEqual(["whoami"]);
+    expect(res.result?.structuredContent).toMatchObject({ scopes: ["macros:read", "offline_access"] });
+  });
+
+  it("rejects a 2025-era client when MCP_LEGACY is reject, and serves it when stateless", async () => {
+    const accessToken = await token();
+    expect((await callTool(stack.mcpUrl, accessToken, "whoami", {}, "legacy")).status).not.toBe(200);
+    expect((await callTool(legacy.mcpUrl, accessToken, "whoami", {}, "legacy")).status).toBe(200);
+  });
+
+  it("answers GET and DELETE on /mcp with 405", async () => {
+    for (const method of ["GET", "DELETE"]) {
+      const res = await fetch(stack.mcpUrl, { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("POST");
+    }
+  });
+});

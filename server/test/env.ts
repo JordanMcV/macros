@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { parseConfig } from "../src/config.ts";
 
 export const testEnv = {
@@ -8,6 +9,9 @@ export const testEnv = {
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-00",
   ALERT_WEBHOOK_URL: "https://hooks.example/macros",
   TZ: "Europe/London",
+  // The option A sidecar address: test clients connect from elsewhere, so forwarding headers are ignored.
+  TRUSTED_PROXY_IP: "10.213.7.2",
+  WEB_DIST_DIR: fileURLToPath(new URL("./fixtures/web-dist", import.meta.url)),
 };
 
 export function testConfig(env: Record<string, string> = {}) {

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { normalizeIp } from "./net/ip.ts";
 
@@ -14,6 +15,8 @@ export const ADMIN_PORT = 3000;
 // Zod runs refinements even after a format check fails, so parse defensively.
 const tryUrl = (value: string) => (URL.canParse(value) ? new URL(value) : null);
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 // Origins feed the passkey origin list, the OAuth issuer, and the token audience.
 const origin = z
   .url({ protocol: /^https?$/ })
@@ -26,9 +29,10 @@ const origin = z
       !url.password &&
       url.pathname === "/" &&
       !url.search &&
-      !url.hash
+      !url.hash &&
+      (url.protocol === "https:" || LOCAL_HOSTS.has(url.hostname))
     );
-  }, "must be an origin: scheme, host, and optional port only")
+  }, "must be an origin (scheme, host, optional port), and https unless the host is local")
   .transform((value) => new URL(value).origin);
 
 export const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ }).refine((value) => {
@@ -36,7 +40,9 @@ export const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ }).refine((value)
   return !!url && url.hostname !== "" && url.pathname.length > 1;
 }, "must name a host and a database");
 
+// IANA names only. Intl also accepts offsets such as "+01:00", which are not zones.
 const timeZone = z.string().refine((value) => {
+  if (!/^[A-Za-z]/.test(value)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
     return true;
@@ -60,8 +66,9 @@ const configSchema = z
     BETTER_AUTH_SECRET: z.string().min(32),
     ALERT_WEBHOOK_URL: z.url({ protocol: /^https$/ }),
     TZ: timeZone,
-    // Option A sets the sidecar's fixed address. Option B shares its namespace, so the peer is loopback.
-    TRUSTED_PROXY_IP: ip.default("127.0.0.1"),
+    // Required, with no default, so a missing value fails closed (SDD 8.4). Option A sets the
+    // sidecar's fixed address; option B shares its namespace, so the peer is loopback.
+    TRUSTED_PROXY_IP: ip,
     CIMD_CLIENT_IDS: z
       .string()
       .optional()
@@ -75,18 +82,25 @@ const configSchema = z
       )
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
+    // The built SPA. The image puts it at /app/web/dist, next to the server sources.
+    WEB_DIST_DIR: z
+      .string()
+      .min(1)
+      .default(fileURLToPath(new URL("../../web/dist", import.meta.url))),
   })
   .superRefine((config, ctx) => {
-    // WebAuthn: the RP ID must be each origin's host or a registrable suffix of it.
-    for (const key of ["PUBLIC_ORIGIN", "ADMIN_ORIGIN"] as const) {
-      const host = tryUrl(config[key])?.hostname ?? "";
-      if (host !== config.RP_ID && !host.endsWith(`.${config.RP_ID}`)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["RP_ID"],
-          message: `must be the host of ${key} or a suffix of it`,
-        });
-      }
+    // SDD 8.5: both listeners share one host, and the RP ID is exactly that host. A suffix match
+    // would accept "ts.net" or "net" without a public suffix list.
+    const publicHost = tryUrl(config.PUBLIC_ORIGIN)?.hostname;
+    if (config.RP_ID !== publicHost) {
+      ctx.addIssue({ code: "custom", path: ["RP_ID"], message: "must equal the host of PUBLIC_ORIGIN" });
+    }
+    if (tryUrl(config.ADMIN_ORIGIN)?.hostname !== publicHost) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ADMIN_ORIGIN"],
+        message: "must have the same host as PUBLIC_ORIGIN",
+      });
     }
   });
 

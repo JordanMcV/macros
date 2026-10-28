@@ -1,0 +1,18 @@
+# Local development only: Postgres 17 on host loopback port 5433, standalone (no stack secrets).
+#   POSTGRES_PASSWORD=$(openssl rand -hex 32) docker compose -f deploy/compose.dev-postgres.yaml up -d
+name: macros-dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: macros
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: macros
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

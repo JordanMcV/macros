@@ -1,10 +1,11 @@
 **/node_modules
 **/dist
 **/*.test.ts
+**/*.test.tsx
 .git
 .worktrees
 .env
 .env.*
 deploy
 docs
-web
+# web/ sources go to the web build stage only; the runtime stage copies web/dist from it.

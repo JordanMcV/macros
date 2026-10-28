@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { unitDeps } from "../test/deps.ts";
 import { testEnv } from "../test/env.ts";
 import { createAdminApp, createPublicApp } from "./app.ts";
+import { DISABLED_PATHS } from "./auth/auth.ts";
 
 const deps = unitDeps();
 const publicApp = createPublicApp(deps);
@@ -54,5 +55,105 @@ describe("listeners", () => {
     for (let i = 0; i < 21; i++) statuses.push((await attempt()).status);
     expect(statuses.slice(0, 20)).not.toContain(429);
     expect(statuses[20]).toBe(429);
+  });
+});
+
+describe("observability", () => {
+  it("returns a request id and logs one access line with it and the client IP", async () => {
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line) => void logs.push(String(line)));
+    try {
+      const res = await publicApp.request(
+        "/healthz",
+        {},
+        { incoming: { socket: { remoteAddress: "198.51.100.9" } } },
+      );
+      const requestId = res.headers.get("x-request-id");
+      expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+      const access = logs.map((line) => JSON.parse(line)).find((entry) => entry.message === "[Http] Request");
+      expect(access).toMatchObject({
+        request_id: requestId,
+        listener: "public",
+        client_ip: "198.51.100.9",
+        status: 200,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("answers /readyz with 503 when the database is unreachable, on the admin listener only", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await adminApp.request("/readyz")).status).toBe(503);
+      expect((await publicApp.request("/readyz")).status).toBe(404);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
+// The registered method of each disabled endpoint, read from the auth instance itself.
+function registeredMethod(path: string): string {
+  const endpoints = Object.values(
+    deps.auth.api as Record<string, { path?: string; options?: { method?: unknown } }>,
+  );
+  const method = endpoints.find((candidate) => candidate.path === path)?.options?.method;
+  if (!method) throw new Error(`No endpoint registered at ${path}`);
+  return Array.isArray(method) ? String(method[0]) : String(method);
+}
+
+describe("disabled Better Auth paths on the admin listener", () => {
+  const enabledAdmin = createAdminApp(unitDeps({}, { disabledPaths: [] }));
+  const cases = DISABLED_PATHS.map((path) => [registeredMethod(path), path] as const);
+  const request = (method: string) => ({
+    method,
+    headers: { "content-type": "application/json", ...sameOrigin },
+    body: method === "GET" ? undefined : "{}",
+  });
+
+  it.each(cases)("control: %s %s reaches its handler without disabledPaths", async (method, path) => {
+    expect((await enabledAdmin.request(path, request(method))).status).not.toBe(404);
+  });
+
+  it.each(cases)("%s %s answers 404 with disabledPaths", async (method, path) => {
+    expect((await adminApp.request(path, request(method))).status).toBe(404);
+    expect((await adminApp.request(`${path}/`, request(method))).status).toBe(404);
+  });
+});
+
+describe("edge order and JSON routes", () => {
+  const big = "x".repeat(256 * 1024 + 1);
+
+  it("refuses before buffering: a non-allowlisted or cross-site POST is 404 or 403, not 413", async () => {
+    const json = { "content-type": "application/json" };
+    expect(
+      (
+        await publicApp.request("/api/admin/users", {
+          method: "POST",
+          headers: { ...json, ...sameOrigin },
+          body: big,
+        })
+      ).status,
+    ).toBe(404);
+    const crossSite = { ...json, "sec-fetch-site": "cross-site", origin: "https://evil.example" };
+    expect(
+      (await publicApp.request("/api/links/start", { method: "POST", headers: crossSite, body: big })).status,
+    ).toBe(403);
+  });
+
+  it.each([
+    ["public", "/api/links/start", "application/jsonp"],
+    ["public", "/api/links/verify", "text/plain"],
+    ["admin", "/api/admin/users/x/disable", "text/plain"],
+    ["admin", "/api/account/step-up", "application/x-www-form-urlencoded"],
+  ])("%s %s refuses %s with 415", async (listener, path, type) => {
+    const app = listener === "public" ? publicApp : adminApp;
+    const res = await app.request(path, {
+      method: "POST",
+      headers: { ...sameOrigin, "content-type": type },
+      body: "{}",
+    });
+    expect(res.status).toBe(415);
   });
 });

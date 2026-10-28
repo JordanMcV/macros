@@ -4,12 +4,19 @@ import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
+import { audit } from "../audit.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { CLIENT_IP_HEADER } from "../http/edge.ts";
+import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
+import { consumeConsentRequest, recordConsentRequest } from "./consent-binding.ts";
+import { captureSignInEpoch, dropStaleSession, stampSession } from "./epoch.ts";
+import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
+import { checkOAuthClient } from "./oauth-guard.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
 const CIMD_FETCH_DEADLINE_MS = 5_000;
@@ -41,9 +48,28 @@ export interface AuthOverrides {
   refreshTokenReuseInterval?: number;
   // Tests only: the disabled-path controls build an instance without the list.
   disabledPaths?: string[];
+  grantPause?: GrantPause;
+  // Test seam: runs as a session is about to be created, after the sign-in captured its epoch.
+  sessionPause?: () => Promise<void>;
 }
 
 export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
+
+// Library messages can embed URLs with codes or tokens in their query, and extra arguments can be
+// errors carrying SQL. Keep the message with URLs removed, and only the class and code of errors.
+export function betterAuthLog(level: string, message: unknown, ...args: unknown[]) {
+  // Some endpoints pass an Error as the message itself; its text can hold SQL.
+  if (message instanceof Error) args.unshift(message);
+  const scrubbed = (message instanceof Error ? "error" : String(message))
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, "[url]")
+    .replace(/[?&][^\s=&]+=[^\s&]*/g, "")
+    .slice(0, 200);
+  log[level === "error" ? "error" : level === "warn" ? "warn" : "info"]("[BetterAuth] Log", {
+    ba_level: level,
+    ba_message: scrubbed,
+    errors: args.filter((arg) => arg instanceof Error).map(describeError),
+  });
+}
 
 export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {}) {
   const allowedClientIds = new Set(config.CIMD_CLIENT_IDS);
@@ -55,8 +81,45 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
+    // Only users with a profile that is not suspended get a session. Recovery and suspension delete
+    // existing sessions in their own transactions.
+    // The auth epoch the session was created under (epoch.ts). Never set by a client.
+    session: {
+      additionalFields: { authEpoch: { type: "number", required: false, input: false } },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            await overrides.sessionPause?.();
+            const stamp = await stampSession(db, session.userId);
+            return stamp ? { data: { ...session, ...stamp } } : false;
+          },
+          after: async (session) => {
+            await audit(db, { kind: "auth.sign_in", userId: session.userId, actorId: session.userId });
+          },
+        },
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        await dropStaleSession(ctx, db, getSessionFromCtx);
+        await captureSignInEpoch(ctx, db);
+        await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
+        await checkRefreshGrant(ctx, db);
+        await consumeConsentRequest(ctx, db);
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        await recordCodeReplay(ctx, db);
+        await recordConsentRequest(ctx, db);
+      }),
+    },
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    logger: { log: betterAuthLog },
+    // Errors that are not API errors go to our onError, which logs class and code only. Otherwise
+    // better-call prints them raw, SQL parameters included, and answers an empty 500.
+    onAPIError: { throw: true },
     plugins: [
       jwt({ jwt: { issuer: config.PUBLIC_ORIGIN }, disableSettingJwtHeader: true }),
       passkey({
@@ -72,6 +135,7 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: 900,
         allowDynamicClientRegistration: false,
+        extensions: [grantBinding(db, overrides.grantPause)],
         ...(overrides.refreshTokenReuseInterval !== undefined
           ? { refreshTokenReuseInterval: overrides.refreshTokenReuseInterval }
           : {}),

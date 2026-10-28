@@ -3,9 +3,14 @@ import { type AuthOverrides, createAuth } from "../src/auth/auth.ts";
 import { createDb, type Db } from "../src/db/client.ts";
 import { testConfig, testEnv } from "./env.ts";
 
-export function depsFor(db: Db, env: Record<string, string> = {}, overrides: AuthOverrides = {}) {
+export function depsFor(
+  db: Db,
+  env: Record<string, string> = {},
+  overrides: AuthOverrides = {},
+  jwksUrl = "http://127.0.0.1:1/jwks",
+) {
   const config = testConfig(env);
-  return { config, db, auth: createAuth(config, db, overrides), edge: createEdge() };
+  return { config, db, auth: createAuth(config, db, overrides), edge: createEdge(), jwksUrl };
 }
 
 // Deps whose database is unreachable. Use only for paths that answer before any query.
