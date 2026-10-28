@@ -1,0 +1,8 @@
+packages:
+  - server
+  - worker
+  - shared
+  - web
+
+allowBuilds:
+  esbuild: true

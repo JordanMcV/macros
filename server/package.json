@@ -1,0 +1,8 @@
+{
+  "name": "@macros/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@macros/shared": "workspace:*"
+  }
+}
