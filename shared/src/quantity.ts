@@ -9,9 +9,10 @@ export type Quantity =
 
 export const MAX_AMOUNT = 5000;
 export const MAX_SERVINGS = 50;
-// Servings that state both grams and millilitres may disagree by this much before the density is
-// treated as unknown.
+// Servings that state both grams and millilitres may disagree by this much, inclusive, before the
+// density is treated as conflicting. The comparison allows a relative 1e-9 for float error.
 export const DENSITY_TOLERANCE = 0.02;
+const FLOAT_SLACK = 1e-9;
 
 export interface Serving {
   id: string;
@@ -19,8 +20,10 @@ export interface Serving {
   ml: number | null;
 }
 
-// `grams_per_ml`, when set, is the density stored in an entry's snapshot. It replaces the servings'
-// density, so a later serving change cannot alter a past entry.
+// `grams_per_ml` comes from an entry's snapshot when it is not undefined. A number is the density
+// frozen at log time; null means none was available then, so a cross-dimension request fails. Either
+// way the servings' current density is not used, so a later serving change cannot alter a past entry.
+// Undefined (at log time) takes the density from the servings.
 export interface FoodUnits {
   basis: Basis;
   servings: readonly Serving[];
@@ -155,14 +158,17 @@ function convert(
   };
 }
 
-// The snapshot density wins. Otherwise the mean of the servings that state both values, sorted so
-// the result does not depend on serving order.
 function gramsPerMillilitre(food: FoodUnits): Result<number | null, QuantityError> {
-  const stored = positive(food.grams_per_ml ?? null);
-  if (stored !== null) {
-    return { ok: true, value: stored };
+  if (food.grams_per_ml !== undefined) {
+    return { ok: true, value: positive(food.grams_per_ml) };
   }
-  const densities = food.servings
+  return densityOf(food.servings);
+}
+
+// The mean density of the servings that state both grams and millilitres, sorted so the result does
+// not depend on serving order. Null when no serving states both.
+export function densityOf(servings: readonly Serving[]): Result<number | null, QuantityError> {
+  const densities = servings
     .flatMap(({ grams, ml }) => {
       const g = positive(grams);
       const v = positive(ml);
@@ -175,7 +181,7 @@ function gramsPerMillilitre(food: FoodUnits): Result<number | null, QuantityErro
   if (lowest === undefined || highest === undefined) {
     return { ok: true, value: null };
   }
-  if ((highest - lowest) / lowest > DENSITY_TOLERANCE) {
+  if (highest > lowest * (1 + DENSITY_TOLERANCE) * (1 + FLOAT_SLACK)) {
     return {
       ok: false,
       error: {

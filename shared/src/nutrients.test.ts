@@ -78,14 +78,27 @@ describe("deriveNutrients", () => {
   });
 
   it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
-    "reports sodium of %d instead of a valid salt",
+    "reports sodium of %d and derives no salt",
     (sodium_mg) => {
-      const { values } = deriveNutrients({ sodium_mg });
-      expect(checkNutrients(values)).toEqual([
-        { code: "invalid_value", nutrient: "salt_g", value: values.salt_g },
-      ]);
+      const result = deriveNutrients({ sodium_mg });
+      expect(result.values.salt_g).toBeNull();
+      expect(result.derived).toEqual([]);
+      expect(result.warnings).toEqual([{ code: "invalid_value", nutrient: "sodium_mg", value: sodium_mg }]);
     },
   );
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    "reports sodium of %d even when salt is declared",
+    (sodium_mg) => {
+      const result = deriveNutrients({ salt_g: 1, sodium_mg });
+      expect(result.values.salt_g).toBe(1);
+      expect(result.warnings).toEqual([{ code: "invalid_value", nutrient: "sodium_mg", value: sodium_mg }]);
+    },
+  );
+
+  it("has no warnings for valid inputs", () => {
+    expect(deriveNutrients({ salt_g: 1, sodium_mg: 400, energy_kcal: 100 }).warnings).toEqual([]);
+  });
 
   it("reports invalid declared energy through the derived unit", () => {
     const { values } = deriveNutrients({ energy_kcal: -10 });

@@ -55,7 +55,7 @@ export const water: CofidRow = {
   Sugars: 0,
   Fibre: 0,
   Protein: 0,
-  Salt: "tr",
+  Salt: "Tr",
 };
 
 export const badSugars: CofidRow = {

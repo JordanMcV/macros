@@ -1,4 +1,4 @@
-import type { NutrientKey } from "@macros/shared";
+import type { NutrientKey, Result } from "@macros/shared";
 import { cleanText, type FoodDraft, finishFood, type NormaliseResult, reject } from "./food.ts";
 
 export const COFID_NORMALISER_VERSION = 1;
@@ -38,9 +38,34 @@ const COLUMNS: ReadonlyArray<[column: keyof CofidRow, key: NutrientKey, unit: st
 
 type Cell = { value: number; trace: boolean } | null | "invalid";
 
-// `revision` is the dataset edition, for example "2021". CoFID foods are generic: no barcode, no
-// brand, mass basis, always in scope.
-export function normaliseCofid(row: CofidRow, revision: string): NormaliseResult {
+export const COFID_HEADER: readonly string[] = ["FoodCode", "FoodName", ...COLUMNS.map(([column]) => column)];
+
+export type CofidHeaderError = { code: "missing_columns"; missing: string[]; message: string };
+
+// Checks the header row before any rows, so a renamed or missing column fails the import instead of
+// loading every value as unknown. After that, a key missing from a row is a blank cell.
+// `revision` is the dataset edition, for example "2021".
+export function createCofidNormaliser(
+  header: readonly string[],
+  revision: string,
+): Result<(row: CofidRow) => NormaliseResult, CofidHeaderError> {
+  const present = new Set(header.map((column) => column.trim()));
+  const missing = COFID_HEADER.filter((column) => !present.has(column));
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      error: {
+        code: "missing_columns",
+        missing,
+        message: `The labelling dataset has no column ${missing.join(", ")}. Check the column map in cofid.ts.`,
+      },
+    };
+  }
+  return { ok: true, value: (row) => normaliseRow(row, revision) };
+}
+
+// CoFID foods are generic: no barcode, no brand, mass basis, always in scope.
+function normaliseRow(row: CofidRow, revision: string): NormaliseResult {
   const code = cleanText(typeof row.FoodCode === "number" ? String(row.FoodCode) : row.FoodCode);
   if (code === null) {
     return reject("cofid", null, "no_source_id", "The row has no FoodCode");
@@ -85,7 +110,8 @@ export function normaliseCofid(row: CofidRow, revision: string): NormaliseResult
   return finishFood(draft);
 }
 
-// "N" (not determined) and blanks are unknown. "Tr" (trace) is a measured zero.
+// "N" (not determined) and blanks are unknown. "Tr" (trace) is a measured zero. Any other text,
+// including "Trace", is invalid.
 function parseCell(cell: CofidCell): Cell {
   if (cell === null || cell === undefined) {
     return null;
@@ -97,7 +123,7 @@ function parseCell(cell: CofidCell): Cell {
   if (text === "" || text === "N") {
     return null;
   }
-  if (/^tr(ace)?$/i.test(text)) {
+  if (text === "Tr") {
     return { value: 0, trace: true };
   }
   return /^-?\d+(?:\.\d+)?$/.test(text) ? { value: Number(text), trace: false } : "invalid";

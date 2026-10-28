@@ -1,6 +1,7 @@
 import { NUTRIENT_KEYS, type Nutrients, unknownNutrients } from "./nutrients.ts";
 import {
   type Basis,
+  densityOf,
   type Quantity,
   type QuantityError,
   type ResolvedAmount,
@@ -9,15 +10,14 @@ import {
 } from "./quantity.ts";
 import type { Result } from "./result.ts";
 
-// `grams_per_ml` is the density fixed for this entry: the one used at log time, or null until a
-// conversion needs one.
+// `grams_per_ml` is the density frozen for this entry at log time, or null when the food had none.
 export interface BasisSnapshot {
   basis: Basis;
   per_100: Nutrients;
   grams_per_ml: number | null;
 }
 
-// `snapshot` is what the entry stores. It records the density if this conversion fixed it.
+// `snapshot` is what the entry stores.
 export interface Consumed {
   amount: ResolvedAmount;
   nutrients: Nutrients;
@@ -34,19 +34,40 @@ export function scaleNutrients(per100: Nutrients, amount: number): Nutrients {
   return consumed;
 }
 
-// Logging passes a snapshot of the current food. A quantity edit passes the entry's own
-// basis_snapshot, so later changes to the food row never reach an existing entry (SDD 10.4). A
-// density in the snapshot replaces the servings' density. Servings otherwise only convert a serving
-// count; their ids are stable and a changed weight is a new serving.
-export function consumedFromSnapshot(
+// Logs from the current food and freezes its density in the snapshot, even when this quantity does
+// not need it, so a later cross-dimension edit converts as the food did at log time. Conflicting
+// densities freeze none; a request that needs one fails with conflicting_density.
+export function logConsumed(
+  food: { basis: Basis; per_100: Nutrients; servings: readonly Serving[] },
+  quantity: Quantity,
+): Result<Consumed, QuantityError> {
+  const density = densityOf(food.servings);
+  const snapshot: BasisSnapshot = {
+    basis: food.basis,
+    per_100: food.per_100,
+    grams_per_ml: density.ok ? density.value : null,
+  };
+  return consume(snapshot, resolveAmount({ basis: food.basis, servings: food.servings }, quantity));
+}
+
+// A quantity edit rescales from the entry's own snapshot (SDD 10.4). Servings only convert a serving
+// count; their ids are stable and a changed weight is a new serving. Their current density is never
+// used: only the frozen one, so an entry logged without a density refuses a cross-dimension edit.
+export function editConsumed(
   snapshot: BasisSnapshot,
   servings: readonly Serving[],
   quantity: Quantity,
 ): Result<Consumed, QuantityError> {
-  const resolved = resolveAmount(
-    { basis: snapshot.basis, servings, grams_per_ml: snapshot.grams_per_ml },
-    quantity,
+  return consume(
+    snapshot,
+    resolveAmount({ basis: snapshot.basis, servings, grams_per_ml: snapshot.grams_per_ml }, quantity),
   );
+}
+
+function consume(
+  snapshot: BasisSnapshot,
+  resolved: Result<ResolvedAmount, QuantityError>,
+): Result<Consumed, QuantityError> {
   if (!resolved.ok) {
     return resolved;
   }
@@ -55,7 +76,7 @@ export function consumedFromSnapshot(
     value: {
       amount: resolved.value,
       nutrients: scaleNutrients(snapshot.per_100, resolved.value.amount),
-      snapshot: { ...snapshot, grams_per_ml: snapshot.grams_per_ml ?? resolved.value.grams_per_ml },
+      snapshot,
     },
   };
 }

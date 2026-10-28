@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deriveNutrients, type Nutrients, unknownNutrients } from "./nutrients.ts";
 import type { Serving } from "./quantity.ts";
 import { roundNutrients } from "./rounding.ts";
-import { type BasisSnapshot, consumedFromSnapshot, scaleNutrients } from "./scaling.ts";
+import { type BasisSnapshot, editConsumed, logConsumed, scaleNutrients } from "./scaling.ts";
 
 const oatsPer100: Nutrients = {
   energy_kcal: 374,
@@ -52,86 +52,124 @@ describe("scaleNutrients", () => {
   });
 });
 
-describe("consumedFromSnapshot", () => {
-  const snapshot: BasisSnapshot = { basis: "mass", per_100: oatsPer100, grams_per_ml: null };
-  const servings: Serving[] = [{ id: "s_40", grams: 40, ml: null }];
+describe("logConsumed", () => {
+  const oats = {
+    basis: "mass" as const,
+    per_100: oatsPer100,
+    servings: [{ id: "s_40", grams: 40, ml: null }],
+  };
 
   it("returns the resolved amount, the consumed nutrients, and the snapshot to store", () => {
-    const result = consumedFromSnapshot(snapshot, servings, { serving_id: "s_40", count: 2 });
+    const result = logConsumed(oats, { serving_id: "s_40", count: 2 });
     expect(result).toMatchObject({
       ok: true,
       value: {
         amount: { basis: "mass", amount: 80, via: "serving", serving_id: "s_40" },
-        snapshot,
+        snapshot: { basis: "mass", per_100: oatsPer100, grams_per_ml: null },
       },
     });
     expect(result.ok && result.value.nutrients.energy_kcal).toBeCloseTo(299.2, 10);
   });
 
-  it("rescales an edited entry from its own snapshot, not the current food", () => {
-    const entrySnapshot: BasisSnapshot = { ...snapshot, per_100: { ...oatsPer100, energy_kcal: 360 } };
-    const result = consumedFromSnapshot(entrySnapshot, servings, { grams: 100 });
-    expect(result).toMatchObject({ ok: true, value: { nutrients: { energy_kcal: 360 } } });
-  });
-
   it("returns the quantity rejection unchanged", () => {
-    expect(consumedFromSnapshot(snapshot, servings, { millilitres: 100 })).toMatchObject({
+    expect(logConsumed(oats, { millilitres: 100 })).toMatchObject({
       ok: false,
       error: { code: "no_conversion" },
     });
   });
 
-  it("uses the snapshot basis for a volume food", () => {
-    const cola: BasisSnapshot = {
-      basis: "volume",
+  it("uses the food basis for a volume food", () => {
+    const cola = {
+      basis: "volume" as const,
       per_100: { ...unknownNutrients(), energy_kcal: 0.3 },
-      grams_per_ml: null,
+      servings: [{ id: "can", grams: null, ml: 330 }],
     };
-    const result = consumedFromSnapshot(cola, [{ id: "can", grams: null, ml: 330 }], {
-      serving_id: "can",
-      count: 1,
-    });
+    const result = logConsumed(cola, { serving_id: "can", count: 1 });
     expect(result).toMatchObject({ ok: true, value: { amount: { amount: 330 } } });
     expect(result.ok && result.value.nutrients.energy_kcal).toBeCloseTo(0.99, 10);
   });
 
-  describe("density", () => {
-    const per100 = { ...unknownNutrients(), energy_kcal: 100 };
-    const denseServings: Serving[] = [{ id: "s_d", grams: 200, ml: 100 }];
-
-    it("records the density used at log time in the snapshot", () => {
-      const result = consumedFromSnapshot(
-        { basis: "mass", per_100: per100, grams_per_ml: null },
-        [{ id: "s_d", grams: 100, ml: 100 }],
-        { millilitres: 200 },
-      );
-      expect(result).toMatchObject({ ok: true, value: { snapshot: { grams_per_ml: 1 } } });
+  it("freezes the food's density even when the logged quantity does not need it", () => {
+    const milk = {
+      basis: "volume" as const,
+      per_100: { ...unknownNutrients(), energy_kcal: 46 },
+      servings: [{ id: "cup", grams: 258, ml: 250 }],
+    };
+    expect(logConsumed(milk, { millilitres: 200 })).toMatchObject({
+      ok: true,
+      value: { amount: { via: "direct", grams_per_ml: null }, snapshot: { grams_per_ml: 1.032 } },
     });
+  });
 
-    it("uses the stored density for an edit, so a later serving change cannot alter the entry", () => {
-      const atLogTime = consumedFromSnapshot(
-        { basis: "mass", per_100: per100, grams_per_ml: 1 },
-        denseServings,
-        { millilitres: 200 },
-      );
-      const withoutStoredDensity = consumedFromSnapshot(
-        { basis: "mass", per_100: per100, grams_per_ml: null },
-        denseServings,
-        { millilitres: 200 },
-      );
-      expect(atLogTime).toMatchObject({ ok: true, value: { nutrients: { energy_kcal: 200 } } });
-      expect(withoutStoredDensity).toMatchObject({ ok: true, value: { nutrients: { energy_kcal: 400 } } });
+  it("freezes no density when the servings conflict, and refuses a request that needs one", () => {
+    const food = {
+      basis: "mass" as const,
+      per_100: oatsPer100,
+      servings: [
+        { id: "a", grams: 100, ml: 100 },
+        { id: "b", grams: 200, ml: 100 },
+      ],
+    };
+    expect(logConsumed(food, { grams: 50 })).toMatchObject({
+      ok: true,
+      value: { snapshot: { grams_per_ml: null } },
     });
+    expect(logConsumed(food, { millilitres: 50 })).toMatchObject({
+      ok: false,
+      error: { code: "conflicting_density" },
+    });
+  });
+});
 
-    it("leaves the snapshot density null when no conversion was needed", () => {
-      const result = consumedFromSnapshot(
-        { basis: "mass", per_100: per100, grams_per_ml: null },
-        denseServings,
-        {
-          grams: 50,
-        },
-      );
-      expect(result).toMatchObject({ ok: true, value: { snapshot: { grams_per_ml: null } } });
+describe("editConsumed", () => {
+  const per100 = { ...unknownNutrients(), energy_kcal: 100 };
+  const servings: Serving[] = [{ id: "s_40", grams: 40, ml: null }];
+
+  it("rescales from the entry's own snapshot, not the current food", () => {
+    const snapshot: BasisSnapshot = {
+      basis: "mass",
+      per_100: { ...oatsPer100, energy_kcal: 360 },
+      grams_per_ml: null,
+    };
+    expect(editConsumed(snapshot, servings, { grams: 100 })).toMatchObject({
+      ok: true,
+      value: { nutrients: { energy_kcal: 360 }, snapshot },
+    });
+  });
+
+  it("converts with the frozen density, so a later serving change cannot alter the entry", () => {
+    const frozen: BasisSnapshot = { basis: "mass", per_100: per100, grams_per_ml: 1 };
+    const changedServings: Serving[] = [{ id: "s_d", grams: 200, ml: 100 }];
+    expect(editConsumed(frozen, changedServings, { millilitres: 200 })).toMatchObject({
+      ok: true,
+      value: { nutrients: { energy_kcal: 200 } },
+    });
+    expect(editConsumed({ ...frozen, grams_per_ml: 2 }, changedServings, { millilitres: 200 })).toMatchObject(
+      {
+        ok: true,
+        value: { nutrients: { energy_kcal: 400 } },
+      },
+    );
+  });
+
+  it("refuses a cross-dimension edit when no density was frozen at log time", () => {
+    const logged = logConsumed({ basis: "mass", per_100: per100, servings }, { grams: 50 });
+    expect(logged.ok && logged.value.snapshot.grams_per_ml).toBeNull();
+    const snapshot = logged.ok
+      ? logged.value.snapshot
+      : { basis: "mass" as const, per_100: per100, grams_per_ml: null };
+    const laterServings: Serving[] = [...servings, { id: "s_new", grams: 100, ml: 100 }];
+    expect(editConsumed(snapshot, laterServings, { millilitres: 100 })).toMatchObject({
+      ok: false,
+      error: { code: "no_conversion" },
+    });
+  });
+
+  it("still converts a serving count with the servings", () => {
+    const snapshot: BasisSnapshot = { basis: "mass", per_100: per100, grams_per_ml: null };
+    expect(editConsumed(snapshot, servings, { serving_id: "s_40", count: 3 })).toMatchObject({
+      ok: true,
+      value: { amount: { amount: 120 }, nutrients: { energy_kcal: 120 } },
     });
   });
 });

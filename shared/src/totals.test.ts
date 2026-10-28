@@ -24,8 +24,11 @@ describe("sumNutrients", () => {
   });
 
   it("keeps the sum at full precision", () => {
-    const totals = sumNutrients([entry({ protein_g: 0.1 }), entry({ protein_g: 0.2 })]);
-    expect(totals.nutrients.protein_g.value).toBeCloseTo(0.3, 12);
+    const totals = sumNutrients([entry({ protein_g: 0.123 }), entry({ protein_g: 0.234 })]);
+    expect(totals.nutrients.protein_g.value).toBeCloseTo(0.357, 12);
+    expect(
+      mergeTotals([totals, sumNutrients([entry({ protein_g: 0.001 })])]).nutrients.protein_g.value,
+    ).toBeCloseTo(0.358, 12);
   });
 
   it("returns complete zeros for no entries", () => {

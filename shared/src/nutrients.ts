@@ -26,18 +26,21 @@ export interface DeclaredNutrients extends Partial<Nutrients> {
   sodium_mg?: number | null;
 }
 
+// `warnings` reports an invalid sodium input, which values cannot show when salt is declared.
 export interface DerivedNutrients {
   values: Nutrients;
   derived: NutrientKey[];
+  warnings: NutrientWarning[];
 }
 
 export function unknownNutrients(): Nutrients {
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, null])) as Nutrients;
 }
 
-// Declared values are kept as given. Only a missing energy unit or a missing salt value is derived,
-// at full precision. An invalid input (negative or non-finite) gives an invalid derived value, which
-// checkNutrients then reports.
+// Declared values are kept as given, and declared salt wins over sodium. Only a missing energy unit or
+// a missing salt value is derived, at full precision. An invalid energy input gives an invalid derived
+// value, which checkNutrients reports. Supplied sodium is checked on its own, and invalid sodium is
+// never turned into salt.
 export function deriveNutrients(declared: DeclaredNutrients): DerivedNutrients {
   const values = unknownNutrients();
   for (const key of NUTRIENT_KEYS) {
@@ -53,17 +56,20 @@ export function deriveNutrients(declared: DeclaredNutrients): DerivedNutrients {
     derived.push("energy_kj");
   }
 
+  const warnings: NutrientWarning[] = [];
   const sodiumMg = declared.sodium_mg ?? null;
-  if (values.salt_g === null && sodiumMg !== null) {
+  if (sodiumMg !== null && !isValidAmount(sodiumMg)) {
+    warnings.push({ code: "invalid_value", nutrient: "sodium_mg", value: sodiumMg });
+  } else if (values.salt_g === null && sodiumMg !== null) {
     values.salt_g = (sodiumMg / 1000) * SALT_PER_SODIUM;
     derived.push("salt_g");
   }
 
-  return { values, derived };
+  return { values, derived, warnings };
 }
 
 export type NutrientWarning =
-  | { code: "invalid_value"; nutrient: NutrientKey; value: number }
+  | { code: "invalid_value"; nutrient: NutrientKey | "sodium_mg"; value: number }
   | { code: "sugars_above_carbohydrate"; value: number; limit: number }
   | { code: "saturates_above_fat"; value: number; limit: number };
 
@@ -73,7 +79,7 @@ export function checkNutrients(values: Nutrients): NutrientWarning[] {
   const warnings: NutrientWarning[] = [];
   for (const key of NUTRIENT_KEYS) {
     const value = values[key];
-    if (value !== null && !(Number.isFinite(value) && value >= 0)) {
+    if (value !== null && !isValidAmount(value)) {
       warnings.push({ code: "invalid_value", nutrient: key, value });
     }
   }
@@ -89,4 +95,8 @@ export function checkNutrients(values: Nutrients): NutrientWarning[] {
     warnings.push({ code: "saturates_above_fat", value: saturates_g, limit: fat_g });
   }
   return warnings;
+}
+
+function isValidAmount(value: number): boolean {
+  return Number.isFinite(value) && value >= 0;
 }

@@ -207,17 +207,189 @@ describe("normaliseOff rejections", () => {
 
 describe("parseAmounts", () => {
   it.each([
-    ["1 slice (40 g)", { grams: 40, ml: null }],
-    ["6 x 330 ml", { grams: null, ml: 330 }],
-    ["1 glass (250 ml / 258 g)", { grams: 258, ml: 250 }],
-    ["2 L", { grams: null, ml: 2000 }],
-    ["1.5kg", { grams: 1500, ml: null }],
-    ["25 cl", { grams: null, ml: 250 }],
-    ["2,5 l", { grams: null, ml: 2500 }],
-    ["0.33 l", { grams: null, ml: 0.33 * 1000 }],
-    ["1 large egg", { grams: null, ml: null }],
-    ["0 g", { grams: null, ml: null }],
+    ["1 slice (40 g)", { grams: 40, ml: null, invalid: [] }],
+    ["6 x 330 ml", { grams: null, ml: 330, invalid: [] }],
+    ["1 glass (250 ml / 258 g)", { grams: 258, ml: 250, invalid: [] }],
+    ["2 L", { grams: null, ml: 2000, invalid: [] }],
+    ["1.5kg", { grams: 1500, ml: null, invalid: [] }],
+    ["25 cl", { grams: null, ml: 250, invalid: [] }],
+    ["2,5 l", { grams: null, ml: 2500, invalid: [] }],
+    ["0.33 l", { grams: null, ml: 0.33 * 1000, invalid: [] }],
+    [".5 g", { grams: 0.5, ml: null, invalid: [] }],
+    ["1/2 g", { grams: 0.5, ml: null, invalid: [] }],
+    ["1/2 can (207 g)", { grams: 207, ml: null, invalid: [] }],
+    ["1 large egg", { grams: null, ml: null, invalid: [] }],
+    ["30-40 g", { grams: null, ml: null, invalid: [] }],
+    ["0 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["-40 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["1/0 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["1,000 g", { grams: null, ml: null, invalid: ["grams"] }],
+    [`${"9".repeat(310)} g`, { grams: null, ml: null, invalid: ["grams"] }],
+    ["-40 g (40 g)", { grams: null, ml: null, invalid: ["grams"] }],
   ])("reads %j", (text, expected) => {
     expect(parseAmounts(text)).toEqual(expected);
+  });
+});
+
+describe("serving amounts", () => {
+  const serving = (
+    serving_size: string | null,
+    serving_quantity?: string | number,
+    serving_quantity_unit?: string,
+  ) => normaliseOff({ ...deltaBread, serving_size, serving_quantity, serving_quantity_unit });
+
+  it("never invents an amount from a negative, leading-dot, or fraction token", () => {
+    expect(food(serving("-40 g", undefined, undefined)).servings).toEqual([]);
+    expect(food(serving(".5 g", undefined, undefined)).servings[0]).toMatchObject({
+      grams: 0.5,
+      amount: 0.5,
+      unit: "g",
+    });
+    expect(food(serving("1/2 g", undefined, undefined)).servings[0]).toMatchObject({ grams: 0.5 });
+    expect(food(serving(`${"9".repeat(310)} g`, undefined, undefined)).servings).toEqual([]);
+  });
+
+  it("rejects text that contradicts the structured quantity", () => {
+    expect(serving("0 g", "40", "g")).toMatchObject({ kind: "rejection", reason: "invalid_serving" });
+    expect(serving("1 slice (45 g)", "40", "g")).toMatchObject({
+      kind: "rejection",
+      reason: "invalid_serving",
+    });
+    expect(serving("1 slice (40 g)", "-40", "g")).toMatchObject({
+      kind: "rejection",
+      reason: "invalid_serving",
+    });
+    expect(serving("1 slice (40 g)", "lots", "g")).toMatchObject({
+      kind: "rejection",
+      reason: "invalid_serving",
+    });
+  });
+
+  it("accepts agreeing text and structured quantity", () => {
+    expect(food(serving("1 slice (40 g)", "40.2", "g")).servings[0]).toMatchObject({ grams: 40.2 });
+    expect(food(serving("1 slice", "40", "g")).servings[0]).toMatchObject({ grams: 40, label: "1 slice" });
+  });
+});
+
+describe("revision bounds", () => {
+  it.each([
+    [999_999_999_999, 1, "999999999999.0000000001"],
+    [1_792_800_000, 9_999_999_999, "001792800000.9999999999"],
+    ["0001792800000", "27", "001792800000.0000000027"],
+  ])("accepts last_modified_t %j and rev %j", (last_modified_t, rev, expected) => {
+    expect(food(normaliseOff({ ...deltaBread, last_modified_t, rev })).source_revision).toBe(expected);
+  });
+
+  it.each([
+    [1_000_000_000_000, 1],
+    [1_792_800_000, 10_000_000_000],
+    [2 ** 53 + 2, 1],
+    ["1".repeat(30), 1],
+    [1.5, 1],
+    [-1, 1],
+    [1_792_800_000, "x"],
+  ])("rejects last_modified_t %j with rev %j", (last_modified_t, rev) => {
+    expect(normaliseOff({ ...deltaBread, last_modified_t, rev })).toMatchObject({
+      kind: "rejection",
+      reason: "invalid_revision",
+    });
+  });
+
+  it("orders revision text the same as the revisions", () => {
+    const revisions: Array<[number, number]> = [
+      [999_999_999_998, 9_999_999_999],
+      [999_999_999_999, 0],
+      [999_999_999_999, 1],
+      [999_999_999_999, 9_999_999_999],
+      [0, 0],
+      [1_792_800_000, 27],
+    ];
+    const byNumber = [...revisions].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const byText = [...revisions].sort((a, b) => (offRevision(...a) < offRevision(...b) ? -1 : 1));
+    expect(byText).toEqual(byNumber);
+  });
+
+  it("refuses to format an out-of-range revision", () => {
+    expect(() => offRevision(1_000_000_000_000, 0)).toThrow(RangeError);
+  });
+});
+
+describe("invalid nutrient values", () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, "abc", {}])("rejects a supplied value of %j", (value) => {
+    const record = {
+      ...deltaBread,
+      nutriments: { "energy-kcal_100g": 200, fat_100g: value },
+    } as unknown as typeof deltaBread;
+    expect(normaliseOff(record)).toMatchObject({
+      kind: "rejection",
+      reason: "unparseable_value",
+      detail: "Invalid values for fat",
+    });
+  });
+
+  it("rejects NaN in a Parquet nutriment", () => {
+    expect(
+      normaliseOff({ ...parquetBeans, nutriments: [{ name: "fat", "100g": Number.NaN, unit: "g" }] }),
+    ).toMatchObject({ kind: "rejection", reason: "unparseable_value" });
+  });
+
+  it.each([null, ""])("treats %j as absent", (value) => {
+    const record = {
+      ...deltaBread,
+      nutriments: { "energy-kcal_100g": 200, fat_100g: value },
+    } as unknown as typeof deltaBread;
+    expect(food(normaliseOff(record)).nutrients.fat_g).toBeNull();
+  });
+
+  it("reports invalid sodium even when salt is declared", () => {
+    expect(normaliseOff({ ...deltaBread, nutriments: { salt_100g: 1, sodium_100g: -0.4 } })).toMatchObject({
+      kind: "rejection",
+      reason: "impossible_values",
+      detail: "invalid_value:sodium_mg",
+    });
+  });
+});
+
+describe("prepared nutrition", () => {
+  it("takes the basis from the prepared serving, not the dry pack", () => {
+    const gravy = food(normaliseOff(deltaGravy));
+    expect(gravy.basis).toBe("volume");
+    expect(gravy.servings[0]).toMatchObject({ ml: 50, grams: null });
+  });
+
+  it("rejects prepared values when the basis cannot be established", () => {
+    for (const serving_size of [null, "1 portion", "50 ml (52 g)"]) {
+      expect(normaliseOff({ ...deltaGravy, serving_size })).toMatchObject({
+        kind: "rejection",
+        reason: "unknown_basis",
+      });
+    }
+  });
+
+  it("reads prepared values from a Parquet record", () => {
+    const record = {
+      ...parquetBeans,
+      serving_size: "1 bowl (250 g)",
+      nutriments: [
+        { name: "energy-kcal", prepared_100g: 62, prepared_unit: "kcal" },
+        { name: "proteins", prepared_100g: 2.1, prepared_unit: "g" },
+      ],
+    };
+    const result = food(normaliseOff(record));
+    expect(result).toMatchObject({ preparation: "prepared", basis: "mass" });
+    expect(result.nutrients).toMatchObject({ energy_kcal: 62, protein_g: 2.1 });
+    expect(result.nutrient_meta.energy_kcal).toEqual({
+      source_field: "energy-kcal_prepared_100g",
+      original_unit: "kcal",
+      qualifier: null,
+      preparation: "prepared",
+    });
+  });
+});
+
+describe("scope", () => {
+  it("is out of scope with empty or missing country tags", () => {
+    expect(food(normaliseOff({ ...deltaBread, countries_tags: [] })).in_scope).toBe(false);
+    expect(food(normaliseOff({ ...deltaBread, countries_tags: null })).in_scope).toBe(false);
   });
 });

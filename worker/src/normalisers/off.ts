@@ -74,13 +74,26 @@ const FIELDS: ReadonlyArray<[offName: string, key: NutrientKey | "sodium_mg"]> =
 
 const STANDARD_UNIT: Record<string, string> = { "energy-kcal": "kcal", "energy-kj": "kJ", energy: "kJ" };
 
+// Fixed widths that hold every realistic value. Wider inputs are rejected, so the text order of a
+// revision always equals its numeric order and every value is an exact integer.
+export const MAX_LAST_MODIFIED = 999_999_999_999;
+export const MAX_REV = 9_999_999_999;
+
+// A serving amount in the text and the structured serving_quantity may differ by this much.
+const SERVING_TOLERANCE = 0.01;
+
+const INVALID = Symbol("invalid");
+type Parsed<T> = T | null | typeof INVALID;
+
 interface Reading {
   value: number;
   unit: string | null;
 }
 
-// Revision: last_modified_t, then rev, zero-padded so the text sorts in revision order.
 export function offRevision(lastModified: number, rev: number): string {
+  if (!inRange(lastModified, MAX_LAST_MODIFIED) || !inRange(rev, MAX_REV)) {
+    throw new RangeError(`Revision ${lastModified}.${rev} is out of range`);
+  }
   return `${String(lastModified).padStart(12, "0")}.${String(rev).padStart(10, "0")}`;
 }
 
@@ -98,36 +111,69 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     return reject("off", code, "no_name", "The record has no product name");
   }
 
-  const lastModified = toInteger(product.last_modified_t);
+  const lastModified = parseCount(product.last_modified_t, MAX_LAST_MODIFIED);
+  const rev = parseCount(product.rev, MAX_REV);
   if (lastModified === null) {
     return reject("off", code, "no_revision", "The record has no last_modified_t");
   }
+  if (lastModified === INVALID || rev === INVALID) {
+    return reject(
+      "off",
+      code,
+      "invalid_revision",
+      `last_modified_t ${JSON.stringify(product.last_modified_t)} or rev ${JSON.stringify(product.rev)} is not an integer in range`,
+    );
+  }
 
   const read = nutrimentReader(product.nutriments);
-  const hasValues = (state: Preparation) =>
-    ["energy", ...FIELDS.map(([field]) => field)].some((field) => read(field, state) !== null);
+  const fields = ["energy", ...FIELDS.map(([field]) => field)];
+  const hasValues = (state: Preparation) => fields.some((field) => read(field, state) !== null);
   const preparation: Preparation = !hasValues("as_sold") && hasValues("prepared") ? "prepared" : "as_sold";
+  const invalid = fields.filter((field) => read(field, preparation) === INVALID);
+  if (invalid.length > 0) {
+    return reject("off", code, "unparseable_value", `Invalid values for ${invalid.join(", ")}`);
+  }
+
+  const serving = servings(product);
+  if (serving === INVALID) {
+    return reject(
+      "off",
+      code,
+      "invalid_serving",
+      `serving_size ${JSON.stringify(product.serving_size)} contradicts serving_quantity ${JSON.stringify(product.serving_quantity)}`,
+    );
+  }
+  const foodBasis = preparation === "as_sold" ? packBasis(product) : preparedBasis(product);
+  if (foodBasis === null) {
+    return reject(
+      "off",
+      code,
+      "unknown_basis",
+      "Only prepared values are given, and the serving does not show whether they are per 100 g or per 100 ml",
+    );
+  }
+
   const draft: FoodDraft = {
     source: "off",
     source_id: code,
-    source_revision: offRevision(lastModified, toInteger(product.rev) ?? 0),
+    source_revision: offRevision(lastModified, rev ?? 0),
     normaliser_version: OFF_NORMALISER_VERSION,
     barcode: code,
     name,
     brand: typeof product.brands === "string" ? cleanText(product.brands.split(",")[0]) : null,
-    basis: basis(product),
+    basis: foodBasis,
     preparation,
     in_scope: Array.isArray(product.countries_tags)
       ? product.countries_tags.some((tag) => IN_SCOPE_COUNTRIES.includes(tag))
       : false,
-    servings: servings(product),
+    servings: serving,
     declared: {},
     declared_meta: {},
   };
 
   for (const [field, key] of FIELDS) {
     const reading = read(field, preparation);
-    if (reading) {
+    if (reading !== null && reading !== INVALID) {
       declare(
         draft,
         key,
@@ -141,7 +187,12 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
   // energy_100g is energy-kj when declared, or computed by OFF from kcal. Use it only when neither
   // unit is declared, so a computed value is never stored as declared.
   const energy = read("energy", preparation);
-  if (energy && draft.declared.energy_kj === undefined && draft.declared.energy_kcal === undefined) {
+  if (
+    energy !== null &&
+    energy !== INVALID &&
+    draft.declared.energy_kj === undefined &&
+    draft.declared.energy_kcal === undefined
+  ) {
     declare(draft, "energy_kj", energy.value, "energy", energy, preparation);
   }
 
@@ -176,27 +227,32 @@ function productName(product: OffProduct): string | null {
   return cleanText(product.product_name_en) ?? cleanText(product.product_name);
 }
 
+// Absent values are null. A value that is present but not a finite number is INVALID.
 function nutrimentReader(
   nutriments: OffProduct["nutriments"],
-): (field: string, preparation: Preparation) => Reading | null {
+): (field: string, preparation: Preparation) => Parsed<Reading> {
+  const reading = (raw: unknown, unit: unknown): Parsed<Reading> => {
+    const value = parseNumber(raw);
+    return value === null || value === INVALID ? value : { value, unit: cleanText(unit) };
+  };
   if (Array.isArray(nutriments)) {
     return (field, preparation) => {
       const entry = nutriments.find((candidate) => candidate?.name === field);
-      const value = toNumber(preparation === "prepared" ? entry?.prepared_100g : entry?.["100g"]);
-      const unit = preparation === "prepared" ? entry?.prepared_unit : entry?.unit;
-      return value === null ? null : { value, unit: cleanText(unit) };
+      return preparation === "prepared"
+        ? reading(entry?.prepared_100g, entry?.prepared_unit)
+        : reading(entry?.["100g"], entry?.unit);
     };
   }
   const flat = nutriments && typeof nutriments === "object" ? nutriments : {};
   return (field, preparation) => {
     const suffix = preparation === "prepared" ? "_prepared" : "";
-    const value = toNumber(flat[`${field}${suffix}_100g`]);
-    return value === null ? null : { value, unit: cleanText(flat[`${field}${suffix}_unit`]) };
+    return reading(flat[`${field}${suffix}_100g`], flat[`${field}${suffix}_unit`]);
   };
 }
 
-// Mass unless the pack size is clearly a volume. OFF's _100g values are per 100 ml for liquids.
-function basis(product: OffProduct): Basis {
+// As sold: mass unless the pack size is clearly a volume. OFF's _100g values are per 100 ml for
+// liquids.
+function packBasis(product: OffProduct): Basis {
   const unit = cleanText(product.product_quantity_unit)?.toLowerCase();
   if (unit === "ml") {
     return "volume";
@@ -208,37 +264,61 @@ function basis(product: OffProduct): Basis {
   return amounts.ml !== null && amounts.grams === null ? "volume" : "mass";
 }
 
-// OFF once stored ml as g in serving_quantity, so the unit must be stated, or the amount is read from
-// the serving_size text.
-function servings(product: OffProduct): NormalisedServing[] {
+// Prepared: the dry pack says nothing about the made-up food, so the basis comes from the serving,
+// which describes the prepared state. A serving in exactly one dimension decides it.
+function preparedBasis(product: OffProduct): Basis | null {
+  const amounts = parseAmounts(product.serving_size);
+  if (amounts.ml !== null && amounts.grams === null) {
+    return "volume";
+  }
+  if (amounts.grams !== null && amounts.ml === null) {
+    return "mass";
+  }
+  return null;
+}
+
+// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. It must agree
+// with an amount of the same dimension in the serving_size text.
+function servings(product: OffProduct): NormalisedServing[] | typeof INVALID {
   const label = cleanText(product.serving_size);
-  const amounts = parseAmounts(label);
-  const quantity = toNumber(product.serving_quantity);
+  const text = parseAmounts(label);
+  const amounts = { grams: text.grams, ml: text.ml };
   const unit = cleanText(product.serving_quantity_unit)?.toLowerCase();
-  if (quantity !== null && quantity > 0 && unit === "g") {
-    amounts.grams = quantity;
-  } else if (quantity !== null && quantity > 0 && unit === "ml") {
-    amounts.ml = quantity;
+  const quantity = parseNumber(product.serving_quantity);
+  if ((unit === "g" || unit === "ml") && quantity !== null) {
+    const dimension = unit === "g" ? "grams" : "ml";
+    const stated = text[dimension];
+    if (quantity === INVALID || !(quantity > 0) || text.invalid.includes(dimension)) {
+      return INVALID;
+    }
+    if (stated !== null && Math.abs(stated - quantity) > SERVING_TOLERANCE * quantity) {
+      return INVALID;
+    }
+    amounts[dimension] = quantity;
   }
   if (amounts.grams === null && amounts.ml === null) {
     return [];
   }
 
-  const plain = label?.match(/^(\d+(?:[.,]\d+)?)\s*(g|ml)$/i);
-  const plainUnit = plain?.[2]?.toLowerCase() as "g" | "ml" | undefined;
+  const plain = label?.match(/^\S+\s*(g|ml)$/i)?.[1]?.toLowerCase() as "g" | "ml" | undefined;
+  const plainAmount = plain === "g" ? amounts.grams : plain === "ml" ? amounts.ml : null;
   return [
     {
       key: "serving",
       label: label ?? (amounts.grams !== null ? `${amounts.grams} g` : `${amounts.ml} ml`),
-      amount: plain?.[1] ? Number(plain[1].replace(",", ".")) : 1,
-      unit: plainUnit ?? "item",
+      amount: plainAmount ?? 1,
+      unit: plainAmount !== null && plain ? plain : "item",
       grams: amounts.grams,
       ml: amounts.ml,
     },
   ];
 }
 
-const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|dl|l)\b/gi;
+// A whole numeric token before a unit: an integer, a decimal with "." or ",", a decimal with a
+// leading separator (".5"), or a simple fraction ("1/2"). A token joined to a letter, digit, or
+// separator on its left is not a separate amount, so a range such as "30-40 g" gives none.
+const AMOUNT =
+  /(?<![\p{L}\p{N}.,/-])(-?)(\d+\/\d+|\d+(?:[.,]\d+)?|[.,]\d+)\s*(kg|g|ml|cl|dl|l)(?![\p{L}\p{N}])/giu;
 const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
   kg: ["grams", 1000],
   g: ["grams", 1],
@@ -248,33 +328,76 @@ const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
   l: ["ml", 1000],
 };
 
+export interface ParsedAmounts {
+  grams: number | null;
+  ml: number | null;
+  // Dimensions whose first amount is negative, zero, not finite, or ambiguous ("1,000 g").
+  invalid: Array<"grams" | "ml">;
+}
+
 // The first mass and the first volume in a text such as "1 glass (250 ml)" or "6 x 330 ml".
-export function parseAmounts(text: unknown): { grams: number | null; ml: number | null } {
-  const found: { grams: number | null; ml: number | null } = { grams: null, ml: null };
+export function parseAmounts(text: unknown): ParsedAmounts {
+  const found: ParsedAmounts = { grams: null, ml: null, invalid: [] };
   if (typeof text !== "string") {
     return found;
   }
-  for (const match of text.matchAll(AMOUNT)) {
-    const [dimension, factor] = FACTORS[match[2]?.toLowerCase() ?? ""] ?? [];
-    const value = Number(match[1]?.replace(",", "."));
-    if (dimension && factor && found[dimension] === null && value > 0) {
-      found[dimension] = value * factor;
+  for (const [, sign, token = "", unit = ""] of text.matchAll(AMOUNT)) {
+    const [dimension, factor] = FACTORS[unit.toLowerCase()] ?? [];
+    if (!dimension || !factor || found[dimension] !== null || found.invalid.includes(dimension)) {
+      continue;
+    }
+    const value = sign === "-" ? Number.NaN : tokenValue(token) * factor;
+    if (Number.isFinite(value) && value > 0) {
+      found[dimension] = value;
+    } else {
+      found.invalid.push(dimension);
     }
   }
   return found;
 }
 
-function toNumber(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
+function tokenValue(token: string): number {
+  const fraction = token.match(/^(\d+)\/(\d+)$/);
+  if (fraction) {
+    return Number(fraction[1]) / Number(fraction[2]);
   }
-  if (typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value)) {
-    return Number(value);
+  if (/^\d+,\d{3}$/.test(token)) {
+    return Number.NaN;
   }
-  return null;
+  return Number(token.replace(",", ".").replace(/^\./, "0."));
 }
 
-function toInteger(value: unknown): number | null {
-  const number = toNumber(value);
-  return number !== null && Number.isInteger(number) && number >= 0 ? number : null;
+function parseNumber(value: unknown): Parsed<number> {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : INVALID;
+  }
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (text === "") {
+      return null;
+    }
+    const number = Number(text);
+    return /^-?\d+(?:\.\d+)?$/.test(text) && Number.isFinite(number) ? number : INVALID;
+  }
+  return INVALID;
+}
+
+function parseCount(value: unknown, max: number): Parsed<number> {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value === "string") {
+    const text = value.trim().replace(/^0+(?=\d)/, "");
+    return /^\d+$/.test(text) && text.length <= String(max).length && inRange(Number(text), max)
+      ? Number(text)
+      : INVALID;
+  }
+  return typeof value === "number" && inRange(value, max) ? value : INVALID;
+}
+
+function inRange(value: number, max: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= max;
 }

@@ -227,7 +227,7 @@ export const createFood = {
     warnings: z.array(
       z.object({
         code: z.enum(["invalid_value", "sugars_above_carbohydrate", "saturates_above_fat"]),
-        nutrient: z.enum(NUTRIENT_KEYS).optional(),
+        nutrient: z.enum([...NUTRIENT_KEYS, "sodium_mg"]).optional(),
         value: z.number(),
         limit: z.number().optional(),
       }),

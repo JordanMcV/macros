@@ -274,6 +274,30 @@ describe("resolveAmount", () => {
       }
     });
 
+    it.each([
+      [101.99, true],
+      [102, true],
+      [102.01, false],
+    ])(
+      "treats densities 2 %% apart inclusively: %d g per 100 ml against 100 accepted is %s",
+      (grams, accepted) => {
+        const servings = [
+          { id: "a", grams: 100, ml: 100 },
+          { id: "b", grams, ml: 100 },
+        ];
+        for (const order of [servings, [...servings].reverse()]) {
+          expect(resolveAmount({ basis: "mass", servings: order }, { millilitres: 100 }).ok).toBe(accepted);
+        }
+      },
+    );
+
+    it("uses no density when the snapshot froze none, whatever the servings say", () => {
+      expect(resolveAmount({ ...oil, grams_per_ml: null }, { millilitres: 10 })).toMatchObject({
+        ok: false,
+        error: { code: "no_conversion" },
+      });
+    });
+
     it("uses a stored density instead of the servings", () => {
       expect(resolveAmount({ ...oil, grams_per_ml: 2 }, { millilitres: 10 })).toMatchObject({
         ok: true,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { BASE_DELAY_MS, MAX_DELAY_MS, nextAllowedAt, parseRetryAfter } from "./backoff.ts";
+import {
+  BASE_DELAY_MS,
+  MAX_DELAY_MS,
+  MAX_RETRY_AFTER_MS,
+  nextAllowedAt,
+  parseRetryAfter,
+} from "./backoff.ts";
 
 const now = new Date("2026-10-28T12:00:00Z");
 
@@ -57,6 +63,12 @@ describe("nextAllowedAt", () => {
   it("uses Retry-After when it is longer than the jittered delay", () => {
     expect(delay(0, 0.5, "600")).toBe(600_000);
     expect(delay(0, 0.5, "Wed, 28 Oct 2026 13:00:00 GMT")).toBe(3_600_000);
+  });
+
+  it("caps Retry-After at 24 hours", () => {
+    expect(delay(0, 0.5, String(7 * 24 * 3600))).toBe(MAX_RETRY_AFTER_MS);
+    expect(delay(0, 0.5, "Sat, 28 Nov 2026 12:00:00 GMT")).toBe(MAX_RETRY_AFTER_MS);
+    expect(delay(0, 0.5, String(24 * 3600))).toBe(MAX_RETRY_AFTER_MS);
   });
 
   it("keeps the jittered delay when Retry-After is shorter", () => {

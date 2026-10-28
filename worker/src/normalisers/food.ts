@@ -57,6 +57,9 @@ export type RejectionReason =
   | "invalid_barcode"
   | "no_name"
   | "no_revision"
+  | "invalid_revision"
+  | "unknown_basis"
+  | "invalid_serving"
   | "unparseable_value"
   | "impossible_values";
 
@@ -113,9 +116,11 @@ export function finishFood(draft: FoodDraft): NormaliseResult {
     );
   }
 
-  const { values, derived } = deriveNutrients(declared);
+  const { values, derived, warnings } = deriveNutrients(declared);
   const problems = [
-    ...checkNutrients(values).map((warning) => warning.code),
+    ...[...warnings, ...checkNutrients(values)].map((warning) =>
+      warning.code === "invalid_value" ? `invalid_value:${warning.nutrient}` : warning.code,
+    ),
     ...(draft.basis === "mass" ? massProblems(values) : []),
   ];
   if (problems.length > 0) {

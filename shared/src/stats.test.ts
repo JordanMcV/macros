@@ -168,6 +168,14 @@ describe("periodStats", () => {
     });
   });
 
+  it.each([
+    ["carbohydrate", { protein_g: 20, fat_g: 10 }, { protein_g: 0, carbohydrate_g: 1, fat_g: 0 }],
+    ["fat", { protein_g: 20, carbohydrate_g: 50 }, { protein_g: 0, carbohydrate_g: 0, fat_g: 1 }],
+  ] as const)("marks the split partial when %s is unknown", (_label, values, unknown_entries) => {
+    const result = periodStats("2026-10-01", "2026-10-01", [day("2026-10-01", [values])], goals);
+    expect(result.macro_split).toMatchObject({ complete: false, unknown_entries });
+  });
+
   it("gives no shares when the known macro energy is zero", () => {
     const result = periodStats("2026-10-03", "2026-10-03", [day("2026-10-03", [], true)], goals);
     expect(result.macro_split).toEqual({
