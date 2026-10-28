@@ -6,3 +6,4 @@ export type * from "./result.ts";
 export * from "./rounding.ts";
 export * from "./scaling.ts";
 export * from "./search.ts";
+export * from "./totals.ts";
