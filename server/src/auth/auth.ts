@@ -8,6 +8,7 @@ import { jwt } from "better-auth/plugins";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
+import { CLIENT_IP_HEADER } from "../http/edge.ts";
 import { withDeadline } from "./cimd-transport.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
@@ -54,6 +55,8 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
+    // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
+    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     plugins: [
       jwt({ jwt: { issuer: config.PUBLIC_ORIGIN }, disableSettingJwtHeader: true }),
       passkey({

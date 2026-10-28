@@ -1,0 +1,95 @@
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { Auth } from "./auth/auth.ts";
+import type { Config } from "./config.ts";
+import type { Db } from "./db/client.ts";
+import {
+  CLIENT_IP_HEADER,
+  clientIp,
+  concurrencyLimit,
+  type EdgeEnv,
+  fetchMetadataGuard,
+  type Listener,
+  PER_IP_RULES,
+  rateLimit,
+  routeAllowlist,
+} from "./http/edge.ts";
+
+export interface AppDeps {
+  config: Config;
+  db: Db;
+  auth: Auth;
+  edge: Edge;
+}
+
+// SDD 8.3. Everything else is absent on the public listener, whatever a later route mounts.
+export const PUBLIC_ROUTES = [
+  "/healthz",
+  "/.well-known/",
+  "/jwks",
+  "/mcp",
+  "/error",
+  "/oauth2/authorize",
+  "/oauth2/consent",
+  "/oauth2/token",
+  "/oauth2/revoke",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+  "/get-session",
+  "/sign-out",
+  // Page stubs the OAuth flow needs until the web shell (plan step 1.11).
+  "/sign-in",
+  "/consent",
+  // Invite, device link, and recovery redemption.
+  "/api/links/",
+  // The signed-in user's own settings, behind step-up where SDD 9.1 asks for it.
+  "/api/account/",
+];
+
+const MAX_BODY_BYTES = 256 * 1024;
+const MAX_IN_FLIGHT = 64;
+
+// Middleware instances shared by both listeners, so the caps count the whole process.
+export function createEdge() {
+  return { concurrency: concurrencyLimit(MAX_IN_FLIGHT), perIp: rateLimit(PER_IP_RULES) };
+}
+export type Edge = ReturnType<typeof createEdge>;
+
+// Better Auth reads the client IP from this header for its sessions and limiter. The edge
+// overwrites whatever the caller sent.
+function withClientIp(request: Request, ip: string | undefined): Request {
+  const headers = new Headers(request.headers);
+  headers.delete(CLIENT_IP_HEADER);
+  if (ip) headers.set(CLIENT_IP_HEADER, ip);
+  return new Request(request, { headers });
+}
+
+function baseApp(listener: Listener, deps: AppDeps) {
+  const app = new Hono<EdgeEnv>();
+  app.use(deps.edge.concurrency);
+  app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
+  app.use(
+    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
+  );
+  if (listener === "public") app.use(routeAllowlist(PUBLIC_ROUTES));
+  app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN, deps.config.ADMIN_ORIGIN]));
+  app.use(deps.edge.perIp);
+  app.get("/healthz", (c) => c.json({ status: "ok" }));
+  return app;
+}
+
+function mountAuth(app: Hono<EdgeEnv>, deps: AppDeps) {
+  app.on(["GET", "POST"], "*", (c) => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp"))));
+}
+
+export function createPublicApp(deps: AppDeps) {
+  const app = baseApp("public", deps);
+  mountAuth(app, deps);
+  return app;
+}
+
+export function createAdminApp(deps: AppDeps) {
+  const app = baseApp("admin", deps);
+  mountAuth(app, deps);
+  return app;
+}

@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { unitDeps } from "../test/deps.ts";
+import { testEnv } from "../test/env.ts";
+import { createAdminApp, createPublicApp } from "./app.ts";
+
+const deps = unitDeps();
+const publicApp = createPublicApp(deps);
+const adminApp = createAdminApp(deps);
+const sameOrigin = { "sec-fetch-site": "same-origin", origin: testEnv.PUBLIC_ORIGIN };
+
+describe("listeners", () => {
+  it("serves /healthz on both", async () => {
+    expect((await publicApp.request("/healthz")).status).toBe(200);
+    expect((await adminApp.request("/healthz")).status).toBe(200);
+  });
+
+  it.each([
+    "/api/admin/users",
+    "/readyz",
+    "/metrics",
+    "/list-sessions",
+    "/delete-user",
+    "/ok",
+    "/passkey/list-user-passkeys",
+  ])("public allowlist: %s is absent on the public listener", async (path) => {
+    for (const method of ["GET", "POST"]) {
+      expect((await publicApp.request(path, { method, headers: sameOrigin })).status).toBe(404);
+    }
+  });
+
+  it("public allowlist: an allowlisted Better Auth path reaches Better Auth", async () => {
+    const res = await publicApp.request("/.well-known/oauth-authorization-server");
+    expect(res.status).not.toBe(404);
+  });
+
+  it("caps request bodies at 256 KB", async () => {
+    const res = await adminApp.request("/api/anything", {
+      method: "POST",
+      headers: { ...sameOrigin, "content-type": "application/json" },
+      body: "x".repeat(256 * 1024 + 1),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it("limits sign-in attempts per client IP", async () => {
+    const app = createPublicApp(unitDeps());
+    const attempt = () =>
+      app.request(
+        "/passkey/verify-authentication",
+        { method: "POST", headers: sameOrigin },
+        { incoming: { socket: { remoteAddress: "198.51.100.5" } } },
+      );
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) statuses.push((await attempt()).status);
+    expect(statuses.slice(0, 20)).not.toContain(429);
+    expect(statuses[20]).toBe(429);
+  });
+});

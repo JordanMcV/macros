@@ -1,8 +1,40 @@
-import { loadConfig } from "./config.ts";
+import { serve } from "@hono/node-server";
+import { createAdminApp, createEdge, createPublicApp } from "./app.ts";
+import { createAuth } from "./auth/auth.ts";
+import { ADMIN_PORT, loadConfig, PUBLIC_PORT } from "./config.ts";
+import { createDb } from "./db/client.ts";
+import { log } from "./log.ts";
 
-loadConfig();
-// Listeners arrive in step 1.6. Fails loudly so a premature deploy is obvious.
-console.error(
-  JSON.stringify({ level: "error", message: "[Server] Listeners not implemented before plan step 1.6" }),
-);
-process.exit(1);
+const SHUTDOWN_GRACE_MS = 10_000;
+
+const config = loadConfig();
+const { pool, db } = createDb(config.DATABASE_URL);
+const deps = { config, db, auth: createAuth(config, db), edge: createEdge() };
+
+const hostname = "0.0.0.0";
+const servers = [
+  serve({ fetch: createPublicApp(deps).fetch, hostname, port: PUBLIC_PORT }, (info) =>
+    log.info("[Server] Listening", { listener: "public", port: info.port }),
+  ),
+  serve({ fetch: createAdminApp(deps).fetch, hostname, port: ADMIN_PORT }, (info) =>
+    log.info("[Server] Listening", { listener: "admin", port: info.port }),
+  ),
+];
+
+let shuttingDown = false;
+async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  log.info("[Server] Shutting down", { signal });
+  const closed = Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  const grace = setTimeout(() => {
+    log.warn("[Server] Closing open connections after the grace period", { graceMs: SHUTDOWN_GRACE_MS });
+    for (const server of servers) if ("closeAllConnections" in server) server.closeAllConnections();
+  }, SHUTDOWN_GRACE_MS);
+  await closed;
+  clearTimeout(grace);
+  await pool.end();
+  process.exit(0);
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
