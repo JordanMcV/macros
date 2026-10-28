@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { MAX_EXCHANGE_MS, setExchangeClock } from "../src/auth/exchange-clock.ts";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { revokeGrant } from "../src/auth/grants.ts";
 import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
@@ -248,7 +249,9 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
       const { userId, result } = await pendingExchange("before-insert");
       expect(result.body).toMatchObject({ error: "invalid_grant" });
       const rows = await database.db.select().from(oauthGrants).where(eq(oauthGrants.userId, userId));
-      expect(rows.every((row) => row.revokedReason === "code_replay")).toBe(true);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.revokedReason).toBe("code_replay");
+      expect(await revocationAudits(rows[0]?.id ?? "")).toEqual([{ reason: "code_replay", via: undefined }]);
     });
 
     it("replay runs after the first exchange checked for a tombstone: its tokens die anyway", async () => {
@@ -256,6 +259,64 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
       expect(result.status).toBe(200);
       expect((await mcp(result.body.access_token)).status).toBe(401);
       expect((await refresh(browser, result.body.refresh_token)).body.error).toBe("invalid_grant");
+    });
+  });
+
+  // Real lock contention needs real Postgres; PGlite serializes every connection.
+  it.skipIf(testDatabaseKind !== "postgres")(
+    "revokes concurrently from the app and from Better Auth without deadlocking",
+    async () => {
+      for (let round = 0; round < 10; round++) {
+        const { browser, tokens, gid, userId } = await connectedUser();
+        const results = await Promise.allSettled([
+          revokeGrant(database.db, gid, { reason: "user", actorId: userId }),
+          browser.fetch("/oauth2/revoke", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              token: tokens.refresh_token,
+              token_type_hint: "refresh_token",
+              client_id: CLAUDE.clientId,
+            }).toString(),
+          }),
+          refresh(browser, tokens.refresh_token),
+        ]);
+        expect(results.every((result) => result.status === "fulfilled")).toBe(true);
+        expect((await grantRow(gid))?.revokedAt).toBeInstanceOf(Date);
+      }
+    },
+    120_000,
+  );
+
+  describe("the five-minute exchange limit", () => {
+    afterEach(() => setExchangeClock(() => Date.now()));
+
+    async function slowExchange(point: Parameters<GrantPause>[0]) {
+      const browser = raced.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const grant = await authorize(browser, authenticator);
+      const gate = barrier.arm(point);
+      const pending = exchangeCode(browser, grant);
+      await gate.reached;
+      setExchangeClock(() => Date.now() + MAX_EXCHANGE_MS + 60_000);
+      gate.release();
+      const result = await pending;
+      const rows = await database.db.select().from(oauthGrants).where(eq(oauthGrants.userId, userId));
+      return { result, rows };
+    }
+
+    it("refuses at the end of the claims extension and revokes the grant it made", async () => {
+      const { result, rows } = await slowExchange("after-check");
+      expect(result.body.error).toBe("invalid_grant");
+      expect(rows.map((row) => row.revokedReason)).toEqual(["exchange_timeout"]);
+    });
+
+    it("revokes the grant in the after hook when the limit passes after the claims checks", async () => {
+      const { result, rows } = await slowExchange("after-claims");
+      expect(result.status).toBe(200);
+      expect(rows.map((row) => row.revokedReason)).toEqual(["exchange_timeout"]);
+      setExchangeClock(() => Date.now());
+      expect((await mcp(result.body.access_token)).status).toBe(401);
     });
   });
 

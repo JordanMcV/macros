@@ -7,6 +7,7 @@ import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
 import { revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
+import { retryOnConflict } from "../db/retry.ts";
 import { accountLinks, auditEvents, session, userProfiles } from "../db/schema.ts";
 import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
@@ -141,16 +142,18 @@ export function adminRoutes(deps: Deps) {
     const target = c.req.param("id");
     const actor = c.get("user").id;
     if (target === actor) return c.json({ error: "cannot_disable_self" }, 409);
-    const done = await db.transaction(async (tx) => {
-      const profile = await lockProfile(tx, target);
-      if (!profile || profile.disabledAt) return false;
-      await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, target));
-      await bumpEpoch(tx, target);
-      await tx.delete(session).where(eq(session.userId, target));
-      await revokeAllGrants(tx, target, "suspended");
-      await audit(tx, { kind: "account.disabled", userId: target, actorId: actor });
-      return true;
-    });
+    const done = await retryOnConflict(() =>
+      db.transaction(async (tx) => {
+        const profile = await lockProfile(tx, target);
+        if (!profile || profile.disabledAt) return false;
+        await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, target));
+        await bumpEpoch(tx, target);
+        await tx.delete(session).where(eq(session.userId, target));
+        await revokeAllGrants(tx, target, "suspended", actor);
+        await audit(tx, { kind: "account.disabled", userId: target, actorId: actor });
+        return true;
+      }),
+    );
     return done ? c.json({ disabled: true }) : c.json({ error: "not_found" }, 404);
   });
 
