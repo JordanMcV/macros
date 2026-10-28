@@ -71,3 +71,28 @@ export const auditEvents = pgTable(
     index("audit_events_kind_at_idx").on(table.kind, table.at),
   ],
 );
+
+// One row per OAuth connection: one authorization code and its refresh chain. The id is the "gid"
+// claim in every access token, and /mcp checks it on every call (SDD 9.3).
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    authorizationCodeId: text("authorization_code_id").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason"),
+  },
+  (table) => [index("oauth_grants_user_id_idx").on(table.userId)],
+);
+
+// Authorization codes presented after their first use. A grant created from one is revoked at birth.
+export const oauthCodeReplays = pgTable("oauth_code_replays", {
+  authorizationCodeId: text("authorization_code_id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

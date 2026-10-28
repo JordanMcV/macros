@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { unitDeps } from "../test/deps.ts";
 import { testEnv } from "../test/env.ts";
 import { createAdminApp, createPublicApp } from "./app.ts";
+import { DISABLED_PATHS } from "./auth/auth.ts";
 
 const deps = unitDeps();
 const publicApp = createPublicApp(deps);
@@ -89,5 +90,34 @@ describe("observability", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+// The registered method of each disabled endpoint, read from the auth instance itself.
+function registeredMethod(path: string): string {
+  const endpoints = Object.values(
+    deps.auth.api as Record<string, { path?: string; options?: { method?: unknown } }>,
+  );
+  const method = endpoints.find((candidate) => candidate.path === path)?.options?.method;
+  if (!method) throw new Error(`No endpoint registered at ${path}`);
+  return Array.isArray(method) ? String(method[0]) : String(method);
+}
+
+describe("disabled Better Auth paths on the admin listener", () => {
+  const enabledAdmin = createAdminApp(unitDeps({}, { disabledPaths: [] }));
+  const cases = DISABLED_PATHS.map((path) => [registeredMethod(path), path] as const);
+  const request = (method: string) => ({
+    method,
+    headers: { "content-type": "application/json", ...sameOrigin },
+    body: method === "GET" ? undefined : "{}",
+  });
+
+  it.each(cases)("control: %s %s reaches its handler without disabledPaths", async (method, path) => {
+    expect((await enabledAdmin.request(path, request(method))).status).not.toBe(404);
+  });
+
+  it.each(cases)("%s %s answers 404 with disabledPaths", async (method, path) => {
+    expect((await adminApp.request(path, request(method))).status).toBe(404);
+    expect((await adminApp.request(`${path}/`, request(method))).status).toBe(404);
   });
 });

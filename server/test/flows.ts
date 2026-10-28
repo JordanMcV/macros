@@ -1,0 +1,184 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { expect } from "vitest";
+import type { Db } from "../src/db/client.ts";
+import { passkey, user, userProfiles } from "../src/db/schema.ts";
+import { SoftAuthenticator } from "./authenticator.ts";
+import type { TestBrowser } from "./browser.ts";
+import { testEnv } from "./env.ts";
+
+export const CLAUDE = {
+  clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+  redirectUri: "https://claude.ai/api/mcp/auth_callback",
+};
+export const CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata";
+export const MCP_RESOURCE = `${testEnv.PUBLIC_ORIGIN}/mcp`;
+
+const fixtures: Record<string, string> = {
+  [CLAUDE.clientId]: "claude",
+  [CLAUDE_CODE]: "claude-code",
+  "https://chatgpt.com/oauth/client.json": "chatgpt",
+};
+
+// Serves the vendor documents saved in test/fixtures/cimd and records every URL requested.
+// `edit` changes a document before it is served, to simulate a vendor changing its metadata.
+export function fixtureMetadataFetch(
+  edit: Record<string, (document: Record<string, unknown>) => unknown> = {},
+) {
+  const requested: string[] = [];
+  const fetch = async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    requested.push(url);
+    const name = fixtures[url];
+    if (!name) return new Response("not found", { status: 404 });
+    const document = JSON.parse(
+      readFileSync(new URL(`./fixtures/cimd/${name}.json`, import.meta.url), "utf8"),
+    );
+    const body = JSON.stringify(edit[url] ? edit[url](document) : document);
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  };
+  return { fetch, requested };
+}
+
+export const newAuthenticator = () =>
+  new SoftAuthenticator(new URL(testEnv.PUBLIC_ORIGIN).hostname, testEnv.PUBLIC_ORIGIN);
+
+// A member with one passkey, written the way the registration ceremony writes it.
+export async function seedUser(db: Db, options: { name?: string; role?: "admin" | "member" } = {}) {
+  const authenticator = newAuthenticator();
+  const userId = randomUUID();
+  await db
+    .insert(user)
+    .values({ id: userId, name: options.name ?? "Sam", email: `${userId}@users.macros.invalid` });
+  await db.insert(userProfiles).values({
+    userId,
+    displayName: options.name ?? "Sam",
+    timeZone: "Europe/London",
+    role: options.role ?? "member",
+  });
+  await db.insert(passkey).values({
+    id: randomUUID(),
+    userId,
+    credentialID: authenticator.credentialId.toString("base64url"),
+    publicKey: authenticator.cosePublicKey().toString("base64"),
+    counter: 0,
+    deviceType: "singleDevice",
+    backedUp: false,
+    transports: "internal",
+    createdAt: new Date(),
+  });
+  return { userId, authenticator };
+}
+
+export async function signIn(browser: TestBrowser, authenticator: SoftAuthenticator, oauthQuery?: string) {
+  const options = await browser.json("/passkey/generate-authenticate-options");
+  return browser.json("/passkey/verify-authentication", {
+    response: authenticator.get(options.body),
+    oauth_query: oauthQuery,
+  });
+}
+
+const relative = (location: string) => {
+  const url = new URL(location, testEnv.PUBLIC_ORIGIN);
+  return `${url.pathname}${url.search}`;
+};
+
+export function authorizeQuery(overrides: Record<string, string> = {}) {
+  return new URLSearchParams({
+    response_type: "code",
+    client_id: CLAUDE.clientId,
+    redirect_uri: CLAUDE.redirectUri,
+    scope: "macros:read macros:write offline_access",
+    state: randomBytes(8).toString("hex"),
+    code_challenge: "x".repeat(43),
+    code_challenge_method: "S256",
+    resource: MCP_RESOURCE,
+    ...overrides,
+  });
+}
+
+export interface AuthorizeOptions {
+  clientId?: string;
+  redirectUri?: string;
+  scope?: string;
+}
+
+// Authorization code flow with PKCE, as a hosted MCP client and the user's browser drive it.
+export async function authorize(
+  browser: TestBrowser,
+  authenticator: SoftAuthenticator,
+  options: AuthorizeOptions = {},
+) {
+  const { clientId = CLAUDE.clientId, redirectUri = CLAUDE.redirectUri } = options;
+  const verifier = randomBytes(32).toString("base64url");
+  const query = authorizeQuery({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    ...(options.scope ? { scope: options.scope } : {}),
+  });
+  const start = await browser.fetch(`/oauth2/authorize?${query}`);
+  expect(start.status, await start.clone().text()).toBe(302);
+  let next = start.headers.get("location") ?? "";
+  if (relative(next).startsWith("/sign-in")) {
+    const signedIn = await signIn(browser, authenticator, relative(next).split("?")[1]);
+    expect(signedIn.status, JSON.stringify(signedIn.body)).toBe(200);
+    next = signedIn.body.url;
+  }
+  let consentPage: Response | undefined;
+  if (relative(next).startsWith("/consent?")) {
+    consentPage = await browser.fetch(relative(next));
+    const decision = await browser.json("/oauth2/consent", {
+      accept: true,
+      oauth_query: relative(next).split("?")[1],
+    });
+    expect(decision.status, JSON.stringify(decision.body)).toBe(200);
+    next = decision.body.url;
+  }
+  const callback = new URL(next);
+  expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
+  return {
+    code: callback.searchParams.get("code") ?? "",
+    callback,
+    verifier,
+    consentPage,
+    clientId,
+    redirectUri,
+  };
+}
+export type Authorization = Awaited<ReturnType<typeof authorize>>;
+
+export async function tokenRequest(browser: TestBrowser, body: string | Record<string, string>) {
+  const res = await browser.fetch("/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: typeof body === "string" ? body : new URLSearchParams(body).toString(),
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+}
+
+export const exchangeCode = (
+  browser: TestBrowser,
+  grant: Authorization,
+  resource: string | null = MCP_RESOURCE,
+) =>
+  tokenRequest(browser, {
+    grant_type: "authorization_code",
+    code: grant.code,
+    code_verifier: grant.verifier,
+    client_id: grant.clientId,
+    redirect_uri: grant.redirectUri,
+    ...(resource ? { resource } : {}),
+  });
+
+export const refresh = (browser: TestBrowser, refreshToken: string, clientId = CLAUDE.clientId) =>
+  tokenRequest(browser, {
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: clientId,
+    resource: MCP_RESOURCE,
+  });
+
+export function jwtClaims(token: string): Record<string, any> {
+  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+}

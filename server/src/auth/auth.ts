@@ -4,6 +4,7 @@ import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -11,6 +12,8 @@ import * as schema from "../db/schema.ts";
 import { CLIENT_IP_HEADER } from "../http/edge.ts";
 import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
+import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
+import { checkOAuthClient } from "./oauth-guard.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
 const CIMD_FETCH_DEADLINE_MS = 5_000;
@@ -42,6 +45,7 @@ export interface AuthOverrides {
   refreshTokenReuseInterval?: number;
   // Tests only: the disabled-path controls build an instance without the list.
   disabledPaths?: string[];
+  grantPause?: GrantPause;
 }
 
 export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
@@ -56,6 +60,13 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
+        await checkRefreshGrant(ctx, db);
+      }),
+      after: createAuthMiddleware((ctx) => recordCodeReplay(ctx, db)),
+    },
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     // Better Auth passes errors with SQL and parameters as extra arguments. Keep their class only.
@@ -81,6 +92,7 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: 900,
         allowDynamicClientRegistration: false,
+        extensions: [grantBinding(db, overrides.grantPause)],
         ...(overrides.refreshTokenReuseInterval !== undefined
           ? { refreshTokenReuseInterval: overrides.refreshTokenReuseInterval }
           : {}),

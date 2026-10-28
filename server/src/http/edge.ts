@@ -2,6 +2,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, MiddlewareHandler } from "hono";
 import { log } from "../log.ts";
 import { normalizeIp } from "../net/ip.ts";
+import { FixedWindowCounter } from "./rate.ts";
 
 export type Listener = "public" | "admin";
 export type EdgeEnv = { Variables: { clientIp: string | undefined } };
@@ -102,36 +103,20 @@ export interface RateRule {
   matches: (method: string, path: string) => boolean;
 }
 
-// Fixed-window counters per (rule, client IP), in memory. One server process serves both
-// listeners, so this needs no shared store.
+// Per (rule, client IP).
 export function rateLimit(
   rules: readonly RateRule[],
   now: () => number = Date.now,
 ): MiddlewareHandler<EdgeEnv> {
-  const windows = new Map<string, { start: number; count: number }>();
-  let lastSweep = now();
+  const counter = new FixedWindowCounter(now);
   return async (c, next) => {
     const path = normalizePath(c.req.path);
     const rule = rules.find((candidate) => candidate.matches(c.req.method, path));
     if (!rule) return next();
-    const time = now();
-    if (time - lastSweep > 60_000) {
-      for (const [key, window] of windows) if (time - window.start > 3_600_000) windows.delete(key);
-      lastSweep = time;
-    }
-    const key = `${rule.name}:${c.get("clientIp") ?? "unknown"}`;
-    const window = windows.get(key);
-    if (!window || time - window.start >= rule.windowMs) {
-      windows.set(key, { start: time, count: 1 });
-      return next();
-    }
-    if (window.count >= rule.limit) {
-      const retryAfter = Math.ceil((window.start + rule.windowMs - time) / 1000);
-      log.warn("[Edge] Rate limit reached", { rule: rule.name, clientIp: c.get("clientIp"), path });
-      return c.json({ error: "rate_limited" }, 429, { "retry-after": String(retryAfter) });
-    }
-    window.count++;
-    return next();
+    const result = counter.hit(`${rule.name}:${c.get("clientIp") ?? "unknown"}`, rule.limit, rule.windowMs);
+    if (result.ok) return next();
+    log.warn("[Edge] Rate limit reached", { rule: rule.name, path });
+    return c.json({ error: "rate_limited" }, 429, { "retry-after": String(result.retryAfter) });
   };
 }
 

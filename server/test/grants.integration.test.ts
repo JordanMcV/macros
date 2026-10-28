@@ -1,0 +1,292 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { GrantPause } from "../src/auth/grants.ts";
+import { revokeGrant } from "../src/auth/grants.ts";
+import { oauthGrants, userProfiles } from "../src/db/schema.ts";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { testEnv } from "./env.ts";
+import {
+  authorize,
+  CLAUDE,
+  exchangeCode,
+  fixtureMetadataFetch,
+  jwtClaims,
+  MCP_RESOURCE,
+  refresh,
+  seedUser,
+  tokenRequest,
+} from "./flows.ts";
+import { signRaw } from "./forge-jwt.ts";
+import { callTool } from "./mcp-client.ts";
+import { type Stack, startStack } from "./stack.ts";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  let stack: Stack;
+  let shortReuse: Stack;
+  let raced: Stack;
+  const barrier = pauseBarrier();
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    const metadata = fixtureMetadataFetch();
+    stack = await startStack(database.db, {}, { fetchClientMetadataResource: metadata.fetch });
+    shortReuse = await startStack(
+      database.db,
+      {},
+      { fetchClientMetadataResource: metadata.fetch, refreshTokenReuseInterval: 1 },
+    );
+    raced = await startStack(
+      database.db,
+      {},
+      { fetchClientMetadataResource: metadata.fetch, grantPause: barrier.pause },
+    );
+  }, 120_000);
+  afterAll(async () => {
+    await stack?.close();
+    await shortReuse?.close();
+    await raced?.close();
+    await database?.close();
+  });
+
+  // Each test gets its own user, because reuse detection revokes per (client, user).
+  async function connectedUser(target = stack, scope?: string) {
+    const browser = target.browser();
+    const { userId, authenticator } = await seedUser(database.db);
+    const grant = await authorize(browser, authenticator, { scope });
+    const tokens = await exchangeCode(browser, grant);
+    expect(tokens.status, JSON.stringify(tokens.body)).toBe(200);
+    return {
+      browser,
+      authenticator,
+      userId,
+      grant,
+      tokens: tokens.body,
+      gid: jwtClaims(tokens.body.access_token).gid as string,
+    };
+  }
+
+  const mcp = (accessToken: string) => callTool(stack.mcpUrl, accessToken);
+  const grantRow = async (gid: string) =>
+    (await database.db.select().from(oauthGrants).where(eq(oauthGrants.id, gid)))[0];
+  const suspend = (userId: string, at: Date | null) =>
+    database.db.update(userProfiles).set({ disabledAt: at }).where(eq(userProfiles.userId, userId));
+
+  it("keeps one gid across two refreshes, and the gate accepts it", async () => {
+    const { browser, tokens, gid } = await connectedUser();
+    const first = await refresh(browser, tokens.refresh_token);
+    const second = await refresh(browser, first.body.refresh_token);
+    expect(jwtClaims(first.body.access_token).gid).toBe(gid);
+    expect(jwtClaims(second.body.access_token).gid).toBe(gid);
+    const res = await mcp(second.body.access_token);
+    expect(res.status, String(res.error)).toBe(200);
+    expect(res.result?.structuredContent).toMatchObject({ grant_id: gid });
+  });
+
+  it("answers 401 with a resource_metadata challenge when there is no token", async () => {
+    const res = await fetch(stack.mcpUrl, { method: "POST", body: "{}" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain(
+      `resource_metadata="${MCP_RESOURCE.replace("/mcp", "")}/.well-known/oauth-protected-resource/mcp"`,
+    );
+  });
+
+  it("revokes: old token 401, refresh invalid_grant, reconnect shows consent and gets a new gid", async () => {
+    const { browser, authenticator, tokens, gid, userId } = await connectedUser();
+    expect(await revokeGrant(database.db, gid, { reason: "user", actorId: userId })).toBe(true);
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+    expect((await refresh(browser, tokens.refresh_token)).body.error).toBe("invalid_grant");
+    const again = await authorize(browser, authenticator);
+    expect(again.consentPage?.status).toBe(200);
+    const fresh = await exchangeCode(browser, again);
+    expect(jwtClaims(fresh.body.access_token).gid).not.toBe(gid);
+    expect((await mcp(fresh.body.access_token)).status).toBe(200);
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it("revokes one of two connections and leaves the other", async () => {
+    const { browser, authenticator, tokens, gid, userId } = await connectedUser();
+    const other = await authorize(browser, authenticator);
+    expect(other.consentPage).toBeUndefined();
+    const otherTokens = await exchangeCode(browser, other);
+    await revokeGrant(database.db, gid, { reason: "user", actorId: userId });
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+    expect((await mcp(otherTokens.body.access_token)).status).toBe(200);
+  });
+
+  it("suspends a user at the gate and at refresh, and restores on re-enable", async () => {
+    const { browser, tokens, userId } = await connectedUser();
+    await suspend(userId, new Date());
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+    expect((await refresh(browser, tokens.refresh_token)).body.error).toBe("invalid_grant");
+    await suspend(userId, null);
+    expect((await mcp(tokens.access_token)).status).toBe(200);
+  });
+
+  it("replays inside the reuse window for an active grant", async () => {
+    const { browser, tokens, gid } = await connectedUser();
+    const first = await refresh(browser, tokens.refresh_token);
+    const replay = await refresh(browser, tokens.refresh_token);
+    expect(replay.body.refresh_token).toBe(first.body.refresh_token);
+    expect((await grantRow(gid))?.revokedAt).toBeNull();
+  });
+
+  it("does not serve the cached reuse-window response to a suspended user", async () => {
+    const { browser, tokens, userId } = await connectedUser();
+    await refresh(browser, tokens.refresh_token);
+    await suspend(userId, new Date());
+    const res = await tokenRequest(browser, {
+      grant_type: "refresh_token ",
+      refresh_token: tokens.refresh_token,
+      client_id: CLAUDE.clientId,
+      resource: MCP_RESOURCE,
+    });
+    await suspend(userId, null);
+    expect(res.body.error).toBe("invalid_grant");
+  });
+
+  it("revokes on refresh reuse after the window (trigger on delete)", async () => {
+    const { browser, tokens, gid } = await connectedUser(shortReuse);
+    const first = await refresh(browser, tokens.refresh_token);
+    await sleep(2100);
+    expect((await refresh(browser, tokens.refresh_token)).body.error).toBe("invalid_grant");
+    expect((await grantRow(gid))?.revokedReason).toBe("DELETE");
+    expect((await mcp(first.body.access_token)).status).toBe(401);
+  });
+
+  it("revokes when the client calls /oauth2/revoke with the refresh token (trigger on update)", async () => {
+    const { browser, tokens, gid } = await connectedUser();
+    const res = await browser.fetch("/oauth2/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        token: tokens.refresh_token,
+        token_type_hint: "refresh_token",
+        client_id: CLAUDE.clientId,
+      }).toString(),
+    });
+    expect(res.status).toBe(200);
+    expect((await grantRow(gid))?.revokedReason).toBe("UPDATE");
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it('revokes a JWT-only grant when its code is replayed, also as "authorization_code "', async () => {
+    for (const grantType of ["authorization_code", " authorization_code "]) {
+      const { browser, grant, tokens, gid } = await connectedUser(stack, "macros:read macros:write");
+      expect(tokens.refresh_token).toBeUndefined();
+      const replay = await tokenRequest(browser, {
+        grant_type: grantType,
+        code: grant.code,
+        code_verifier: grant.verifier,
+        client_id: grant.clientId,
+        redirect_uri: grant.redirectUri,
+      });
+      expect(replay.body.error).toBe("invalid_grant");
+      expect((await grantRow(gid))?.revokedReason).toBe("code_replay");
+      expect((await mcp(tokens.access_token)).status).toBe(401);
+    }
+  });
+
+  describe("code replay racing the first exchange", () => {
+    async function pendingExchange(point: Parameters<GrantPause>[0]) {
+      const browser = raced.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const grant = await authorize(browser, authenticator);
+      const gate = barrier.arm(point);
+      const first = exchangeCode(browser, grant);
+      await gate.reached;
+      expect((await exchangeCode(browser, grant)).body.error).toBe("invalid_grant");
+      gate.release();
+      return { browser, userId, result: await first };
+    }
+
+    it("replay finishes before the first exchange inserts its grant: the first exchange fails", async () => {
+      const { userId, result } = await pendingExchange("before-insert");
+      expect(result.body).toMatchObject({ error: "invalid_grant" });
+      const rows = await database.db.select().from(oauthGrants).where(eq(oauthGrants.userId, userId));
+      expect(rows.every((row) => row.revokedReason === "code_replay")).toBe(true);
+    });
+
+    it("replay runs after the first exchange checked for a tombstone: its tokens die anyway", async () => {
+      const { browser, result } = await pendingExchange("after-check");
+      expect(result.status).toBe(200);
+      expect((await mcp(result.body.access_token)).status).toBe(401);
+      expect((await refresh(browser, result.body.refresh_token)).body.error).toBe("invalid_grant");
+    });
+  });
+
+  it("refuses repeated token parameters with invalid_request", async () => {
+    const { browser, tokens } = await connectedUser();
+    const base = `client_id=${encodeURIComponent(CLAUDE.clientId)}&refresh_token=${encodeURIComponent(tokens.refresh_token)}`;
+    for (const body of [
+      `${base}&grant_type=refresh_token&grant_type=refresh_token`,
+      `${base}&grant_type=refresh_token&refresh_token=x`,
+    ]) {
+      expect((await tokenRequest(browser, body)).body.error).toBe("invalid_request");
+    }
+  });
+
+  describe("gate checks on signed tokens", () => {
+    it("accepts a re-signed copy of a live token (control)", async () => {
+      const { tokens } = await connectedUser();
+      const resigned = await signRaw(database.db, testEnv.BETTER_AUTH_SECRET, jwtClaims(tokens.access_token));
+      expect((await mcp(resigned)).status).toBe(200);
+    });
+
+    it.each(["exp", "iat", "sub", "gid"])("refuses a validly signed token without %s", async (claim) => {
+      const { tokens } = await connectedUser();
+      const { [claim]: _removed, ...claims } = jwtClaims(tokens.access_token);
+      const res = await mcp(await signRaw(database.db, testEnv.BETTER_AUTH_SECRET, claims));
+      expect(res.status).toBe(401);
+    });
+
+    it("refuses a token whose azp is not the grant's client", async () => {
+      const { tokens } = await connectedUser();
+      const claims = { ...jwtClaims(tokens.access_token), azp: "https://chatgpt.com/oauth/client.json" };
+      expect((await mcp(await signRaw(database.db, testEnv.BETTER_AUTH_SECRET, claims))).status).toBe(401);
+    });
+  });
+
+  it("limits MCP calls per grant", async () => {
+    const { tokens } = await connectedUser();
+    const post = () =>
+      fetch(stack.mcpUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokens.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: "{}",
+      });
+    const statuses: number[] = [];
+    for (let i = 0; i < 61; i++) statuses.push((await post()).status);
+    expect(statuses.slice(0, 60)).not.toContain(429);
+    expect(statuses[60]).toBe(429);
+  });
+});
+
+// Holds one exchange at a named point in the claims extension until the test releases it.
+function pauseBarrier() {
+  let armed: { point: string; reached: () => void; release: Promise<void> } | undefined;
+  const pause: GrantPause = async (point) => {
+    if (armed?.point !== point) return;
+    const current = armed;
+    armed = undefined;
+    current.reached();
+    await current.release;
+  };
+  return {
+    pause,
+    arm(point: Parameters<GrantPause>[0]) {
+      let reached: () => void = () => {};
+      let release: () => void = () => {};
+      const reachedPromise = new Promise<void>((resolve) => (reached = resolve));
+      const releasePromise = new Promise<void>((resolve) => (release = resolve));
+      armed = { point, reached, release: releasePromise };
+      return { reached: reachedPromise, release };
+    },
+  };
+}

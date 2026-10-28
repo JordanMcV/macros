@@ -1,8 +1,5 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { Auth } from "./auth/auth.ts";
-import type { Config } from "./config.ts";
-import type { Db } from "./db/client.ts";
 import {
   CLIENT_IP_HEADER,
   clientIp,
@@ -15,11 +12,11 @@ import {
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
+import type { GateDeps } from "./mcp/gate.ts";
+import { mcpRoute } from "./mcp/route.ts";
+import { consentStub, signInStub } from "./pages/stubs.ts";
 
-export interface AppDeps {
-  config: Config;
-  db: Db;
-  auth: Auth;
+export interface AppDeps extends GateDeps {
   edge: Edge;
 }
 
@@ -82,19 +79,24 @@ function baseApp(listener: Listener, deps: AppDeps) {
   return app;
 }
 
-function mountAuth(app: Hono<EdgeEnv>, deps: AppDeps) {
+// Routes both listeners serve; the public allowlist decides what is reachable there.
+function mountShared(app: Hono<EdgeEnv>, deps: AppDeps) {
+  app.get("/sign-in", (c) => c.html(signInStub()));
+  app.get("/consent", (c) => consentStub(c, deps));
+  const mcp = mcpRoute(deps);
+  app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp"))));
 }
 
 export function createPublicApp(deps: AppDeps) {
   const app = baseApp("public", deps);
-  mountAuth(app, deps);
+  mountShared(app, deps);
   return app;
 }
 
 export function createAdminApp(deps: AppDeps) {
   const app = baseApp("admin", deps);
   app.get("/readyz", readyz(deps.db));
-  mountAuth(app, deps);
+  mountShared(app, deps);
   return app;
 }

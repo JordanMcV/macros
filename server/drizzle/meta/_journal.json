@@ -15,6 +15,20 @@
       "when": 1793228524239,
       "tag": "0001_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793228876964,
+      "tag": "0002_oauth_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793228877213,
+      "tag": "0003_oauth_grants_trigger",
+      "breakpoints": true
     }
   ]
 }

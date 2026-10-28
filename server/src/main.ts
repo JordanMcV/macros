@@ -9,7 +9,13 @@ const SHUTDOWN_GRACE_MS = 10_000;
 
 const config = loadConfig();
 const { pool, db } = createDb(config.DATABASE_URL);
-const deps = { config, db, auth: createAuth(config, db), edge: createEdge() };
+const deps = {
+  config,
+  db,
+  auth: createAuth(config, db),
+  edge: createEdge(),
+  jwksUrl: `http://127.0.0.1:${PUBLIC_PORT}/jwks`,
+};
 
 const hostname = "0.0.0.0";
 const servers = [
