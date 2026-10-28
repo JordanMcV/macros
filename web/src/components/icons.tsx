@@ -1,0 +1,120 @@
+import type { ReactNode } from "react";
+
+interface IconProps {
+  size?: number;
+  color?: string;
+}
+
+function Stroke({ size = 20, color = "currentColor", children }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function LogoMark({ size = 32 }: { size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#0E7A6B" />
+      <path
+        d="M9 21V12l4 5 3-4 3 4 4-5v9"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export const LinkIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1" />
+    <path d="M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1" />
+  </Stroke>
+);
+
+export const KeyIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="8" cy="9" r="4" />
+    <path d="M11 12l9 9M17 18l2-2M15 16l2-2" />
+  </Stroke>
+);
+
+export const AlertIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v5M12 16h.01" />
+  </Stroke>
+);
+
+export const CheckIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8 12.5l2.5 2.5L16 9.5" />
+  </Stroke>
+);
+
+export const EyeIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Stroke>
+);
+
+export const PencilIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+    <path d="M13 7l4 4" />
+  </Stroke>
+);
+
+export const RefreshIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M20 11a8 8 0 00-14.9-3M4 4v4h4" />
+    <path d="M4 13a8 8 0 0014.9 3M20 20v-4h-4" />
+  </Stroke>
+);
+
+export const LockIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V8a4 4 0 018 0v3" />
+  </Stroke>
+);
+
+export const PlusIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M12 5v14M5 12h14" />
+  </Stroke>
+);
+
+export function MoreIcon({ size = 20 }: IconProps) {
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <circle cx="5" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="19" cy="12" r="1.6" />
+    </svg>
+  );
+}

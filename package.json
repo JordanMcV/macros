@@ -7,7 +7,7 @@
     "node": "24.22.1"
   },
   "scripts": {
-    "typecheck": "tsc --build && tsc -p server && tsc -p worker",
+    "typecheck": "tsc --build && tsc -p server && tsc -p worker && tsc -p web",
     "test": "vitest run",
     "lint": "biome check .",
     "format": "biome check --write .",

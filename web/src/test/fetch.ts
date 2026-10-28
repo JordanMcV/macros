@@ -1,0 +1,47 @@
+import { vi } from "vitest";
+
+export interface Call {
+  method: string;
+  url: string;
+  path: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+type Reply = { status?: number; body?: unknown; headers?: Record<string, string> } | Response;
+type Handler = (call: Call) => Reply | Promise<Reply>;
+
+export const json = (body: unknown, status = 200): Reply => ({ status, body });
+
+// Routes are "METHOD /path" without the query string. An unmatched request fails the test loudly.
+export function mockFetch(routes: Record<string, Handler | Reply>) {
+  const calls: Call[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    const method = init.method ?? "GET";
+    const path = url.split("?")[0] ?? url;
+    const call: Call = {
+      method,
+      url,
+      path,
+      headers: (init.headers ?? {}) as Record<string, string>,
+      body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+    };
+    calls.push(call);
+    const route = routes[`${method} ${path}`];
+    if (!route) throw new Error(`Unexpected request: ${method} ${url}`);
+    const reply = typeof route === "function" ? await route(call) : route;
+    if (reply instanceof Response) return reply;
+    const status = reply.status ?? 200;
+    const body = status === 204 ? null : JSON.stringify(reply.body ?? null);
+    return new Response(body, {
+      status,
+      headers: { "content-type": "application/json", ...reply.headers },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    calls,
+    find: (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path),
+  };
+}

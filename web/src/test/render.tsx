@@ -1,0 +1,26 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import { render } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { createQueryClient } from "../queryClient.ts";
+import { createAppRouter } from "../router.tsx";
+
+// Renders the whole app at a URL, with the real router on the jsdom browser history.
+export function renderApp(url: string) {
+  window.history.replaceState(null, "", url);
+  const queryClient = createQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+  const router = createAppRouter(queryClient);
+  const user = userEvent.setup();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { ...view, router, queryClient, user };
+}
+
+export const SESSION = {
+  session: { id: "s1", userId: "u1", expiresAt: "2026-11-30T00:00:00.000Z" },
+  user: { id: "u1", name: "Jordan" },
+};
