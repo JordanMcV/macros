@@ -120,3 +120,16 @@ export const stepUpChallenges = pgTable(
   },
   (table) => [index("step_up_challenges_user_id_idx").on(table.userId)],
 );
+
+// Binds a signed consent query to the session that started the authorization, and lets one decision
+// use it (plan step 1.11). Rows live as long as the signed query can (10 minutes); pruned after an hour.
+export const oauthConsentRequests = pgTable(
+  "oauth_consent_requests",
+  {
+    sigHash: text("sig_hash").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [index("oauth_consent_requests_created_at_idx").on(table.createdAt)],
+);

@@ -1,3 +1,4 @@
+import { getAuthenticatorName } from "@better-auth/passkey";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { audit } from "../audit.ts";
@@ -16,6 +17,7 @@ interface Deps {
 }
 
 // The signed-in user's own account. Changes that SDD 9.1 guards with step-up are in step-up.ts.
+// Response shapes: web/src/api/contract.ts on branch m1/web (Account, PasskeyList, GrantList).
 export function accountRoutes(deps: Deps) {
   const { db } = deps;
   const app = new Hono<SessionEnv>();
@@ -24,7 +26,12 @@ export function accountRoutes(deps: Deps) {
 
   app.get("/api/account", (c) => {
     const user = c.get("user");
-    return c.json({ user_id: user.id, display_name: user.displayName, role: user.role });
+    return c.json({
+      user_id: user.id,
+      display_name: user.displayName,
+      role: user.role,
+      time_zone: user.timeZone,
+    });
   });
 
   app.get("/api/account/passkeys", async (c) => {
@@ -39,7 +46,14 @@ export function accountRoutes(deps: Deps) {
       .from(passkey)
       .where(eq(passkey.userId, c.get("user").id))
       .orderBy(passkey.createdAt);
-    return c.json({ passkeys });
+    // The provider name comes from Better Auth's small AAGUID map; sign-in time is not tracked yet.
+    return c.json({
+      passkeys: passkeys.map((key) => ({
+        ...key,
+        name: (key.aaguid ? getAuthenticatorName(key.aaguid) : undefined) ?? key.name ?? null,
+        last_used_at: null,
+      })),
+    });
   });
 
   app.get("/api/account/grants", async (c) => {
@@ -55,7 +69,7 @@ export function accountRoutes(deps: Deps) {
       .leftJoin(oauthClient, eq(oauthClient.clientId, oauthGrants.clientId))
       .where(and(eq(oauthGrants.userId, c.get("user").id), isNull(oauthGrants.revokedAt)))
       .orderBy(desc(oauthGrants.createdAt));
-    return c.json({ grants });
+    return c.json({ grants: grants.map((grant) => ({ ...grant, last_used_at: null })) });
   });
 
   return app;

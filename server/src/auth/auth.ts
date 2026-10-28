@@ -14,6 +14,7 @@ import * as schema from "../db/schema.ts";
 import { CLIENT_IP_HEADER } from "../http/edge.ts";
 import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
+import { consumeConsentRequest, recordConsentRequest } from "./consent-binding.ts";
 import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
 import { checkOAuthClient } from "./oauth-guard.ts";
 
@@ -104,8 +105,12 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
       before: createAuthMiddleware(async (ctx) => {
         await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
         await checkRefreshGrant(ctx, db);
+        await consumeConsentRequest(ctx, db);
       }),
-      after: createAuthMiddleware((ctx) => recordCodeReplay(ctx, db)),
+      after: createAuthMiddleware(async (ctx) => {
+        await recordCodeReplay(ctx, db);
+        await recordConsentRequest(ctx, db);
+      }),
     },
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },

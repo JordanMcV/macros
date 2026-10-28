@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { accountRoutes } from "./accounts/account.ts";
 import { adminRoutes } from "./accounts/admin.ts";
+import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
 import {
@@ -43,6 +44,8 @@ export const PUBLIC_ROUTES = [
   // Page stubs the OAuth flow needs until the web shell (plan step 1.11).
   "/sign-in",
   "/consent",
+  // The consent page's data (plan step 1.11).
+  "/api/consent",
   // Invite, device link, and recovery redemption.
   "/api/links/",
   // The signed-in user's own settings, behind step-up where SDD 9.1 asks for it.
@@ -91,6 +94,7 @@ function baseApp(listener: Listener, deps: AppDeps) {
 // Routes both listeners serve; the public allowlist decides what is reachable there.
 function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", registrationRoutes(deps, listener));
+  app.route("/", consentRoutes(deps));
   app.route("/", accountRoutes(deps));
   app.route("/", stepUpRoutes(deps));
   app.get("/sign-in", (c) => c.html(signInStub()));

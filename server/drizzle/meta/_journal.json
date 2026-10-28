@@ -50,6 +50,13 @@
       "when": 1793229760926,
       "tag": "0006_code_replay_created_at",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793230259489,
+      "tag": "0007_consent_requests",
+      "breakpoints": true
     }
   ]
 }

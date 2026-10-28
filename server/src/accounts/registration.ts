@@ -64,7 +64,13 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
       lnk: link.id,
       exp: Math.min(Date.now() + CEREMONY_LIFETIME_MS, link.expiresAt.getTime()),
     });
-    return c.json({ token, kind: link.kind, name: await subjectName(db, link) });
+    return c.json({
+      token,
+      kind: link.kind,
+      name: await subjectName(db, link),
+      issuer_name: await issuerName(db, link),
+      expires_at: link.expiresAt,
+    });
   });
 
   app.post("/api/links/options", requireJson, async (c) => {
@@ -184,6 +190,13 @@ async function subjectName(db: Db, link: Link): Promise<string> {
   if (!link.targetUserId) return "New user";
   const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, link.targetUserId));
   return profile?.displayName ?? "User";
+}
+
+// The admin who issued the link. Null for a device link (the user issued it) and for host recovery.
+async function issuerName(db: Db, link: Link): Promise<string | null> {
+  if (!link.issuedBy || link.kind === "device") return null;
+  const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, link.issuedBy));
+  return profile?.displayName ?? null;
 }
 
 async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link) {

@@ -9,6 +9,7 @@ export interface SessionUser {
   id: string;
   sessionId: string;
   displayName: string;
+  timeZone: string;
   role: "admin" | "member";
 }
 
@@ -30,6 +31,7 @@ export function requireUser(deps: { auth: Auth; db: Db }, role?: "admin"): Middl
       id: profile.userId,
       sessionId: session.session.id,
       displayName: profile.displayName,
+      timeZone: profile.timeZone,
       role: profile.role,
     });
     addLogContext({ user_id: profile.userId });

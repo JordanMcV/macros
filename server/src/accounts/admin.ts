@@ -1,11 +1,11 @@
-import { and, count, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { auditEvents, passkey, session, userProfiles } from "../db/schema.ts";
+import { accountLinks, auditEvents, session, userProfiles } from "../db/schema.ts";
 import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
 import { log } from "../log.ts";
@@ -17,6 +17,18 @@ interface Deps {
   auth: Auth;
 }
 
+const OUTER_USER = sql.raw('"user_profiles"."user_id"');
+const toIso = (value: string | Date | null) => (value ? new Date(value).toISOString() : null);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const encodeCursor = (at: Date, id: string) => Buffer.from(`${at.toISOString()}|${id}`).toString("base64url");
+function decodeCursor(value: string | undefined): { at: Date; id: string } | null {
+  if (!value) return null;
+  const [at, id] = Buffer.from(value, "base64url").toString().split("|");
+  const date = new Date(at ?? "");
+  return Number.isNaN(date.getTime()) || !id || !UUID.test(id) ? null : { at: date, id };
+}
+
 const json = async (body: Promise<unknown>) => body.catch(() => null);
 
 // Tailnet listener only, admin role only (SDD 8.3, 9.1).
@@ -25,6 +37,7 @@ export function adminRoutes(deps: Deps) {
   const app = new Hono<SessionEnv>();
   app.use("/api/admin/*", requireUser(deps, "admin"));
 
+  // AdminUserList (web/src/api/contract.ts). Correlated counts keep one row per user.
   app.get("/api/admin/users", async (c) => {
     const users = await db
       .select({
@@ -33,13 +46,47 @@ export function adminRoutes(deps: Deps) {
         role: userProfiles.role,
         disabled_at: userProfiles.disabledAt,
         created_at: userProfiles.createdAt,
-        passkeys: count(passkey.id),
+        // Explicit aliases: Drizzle renders bare column names inside sql``, which would bind to the
+        // subquery's own table.
+        passkeys: sql<number>`(select count(*) from passkey p where p.user_id = ${OUTER_USER})::int`,
+        connected_apps: sql<number>`(select count(*) from oauth_grants g where g.user_id = ${OUTER_USER} and g.revoked_at is null)::int`,
+        last_sign_in_at: sql<
+          string | null
+        >`(select max(a.at) from audit_events a where a.user_id = ${OUTER_USER} and a.kind = 'auth.sign_in')`,
+        recovery_pending: sql<boolean>`exists (select 1 from account_links l where l.target_user_id = ${OUTER_USER} and l.kind = 'recovery' and l.consumed_at is null and l.expires_at > now())`,
       })
       .from(userProfiles)
-      .leftJoin(passkey, eq(passkey.userId, userProfiles.userId))
-      .groupBy(userProfiles.userId)
       .orderBy(userProfiles.createdAt);
-    return c.json({ users });
+    return c.json({
+      users: users.map((user) => ({ ...user, last_sign_in_at: toIso(user.last_sign_in_at) })),
+    });
+  });
+
+  // AdminInviteList: invites from the last 30 days, newest first.
+  app.get("/api/admin/invites", async (c) => {
+    const rows = await db
+      .select({
+        id: accountLinks.id,
+        name: accountLinks.inviteeName,
+        issuer_name: userProfiles.displayName,
+        created_at: accountLinks.createdAt,
+        expires_at: accountLinks.expiresAt,
+        consumed_at: accountLinks.consumedAt,
+      })
+      .from(accountLinks)
+      .leftJoin(userProfiles, eq(userProfiles.userId, accountLinks.issuedBy))
+      .where(
+        and(eq(accountLinks.kind, "invite"), gt(accountLinks.createdAt, sql`now() - interval '30 days'`)),
+      )
+      .orderBy(desc(accountLinks.createdAt), desc(accountLinks.id));
+    const now = Date.now();
+    return c.json({
+      invites: rows.map(({ consumed_at, ...invite }) => ({
+        ...invite,
+        name: invite.name ?? "",
+        status: consumed_at ? "used" : invite.expires_at.getTime() <= now ? "expired" : "open",
+      })),
+    });
   });
 
   app.post("/api/admin/invites", requireJson, async (c) => {
@@ -120,10 +167,28 @@ export function adminRoutes(deps: Deps) {
     return done ? c.json({ enabled: true }) : c.json({ error: "not_found" }, 404);
   });
 
+  // AuditPage, newest first. `before` is the opaque cursor from next_before; limit is 1..200.
   app.get("/api/admin/audit", async (c) => {
-    const limit = Math.min(Math.max(Number(c.req.query("limit")) || 100, 1), 500);
-    const events = await db.select().from(auditEvents).orderBy(desc(auditEvents.at)).limit(limit);
-    return c.json({ events });
+    const limit = Math.min(Math.max(Math.trunc(Number(c.req.query("limit"))) || 100, 1), 200);
+    const cursor = decodeCursor(c.req.query("before"));
+    if (c.req.query("before") && !cursor) return c.json({ error: "invalid_request" }, 400);
+    // Postgres keeps microseconds and the cursor milliseconds, so page on the truncated time.
+    const at = sql`date_trunc('milliseconds', ${auditEvents.at})`;
+    const events = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        cursor
+          ? or(sql`${at} < ${cursor.at}`, and(sql`${at} = ${cursor.at}`, lt(auditEvents.id, cursor.id)))
+          : undefined,
+      )
+      .orderBy(desc(at), desc(auditEvents.id))
+      .limit(limit);
+    const last = events.at(-1);
+    return c.json({
+      events,
+      next_before: events.length === limit && last ? encodeCursor(last.at, last.id) : null,
+    });
   });
 
   return app;

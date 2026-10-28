@@ -16,6 +16,7 @@ import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
 import { describeError, log } from "../log.ts";
 import { issueDeviceLink } from "./account.ts";
+import { collectExport, renderExport } from "./export.ts";
 
 const CHALLENGE_LIFETIME_MS = 2 * 60 * 1000;
 
@@ -212,6 +213,30 @@ export function stepUpRoutes(deps: Deps) {
       return c.json({ error: code }, status);
     }
     return c.json({ revoked: true });
+  });
+
+  // POST /api/account/export { format, step_up } -> the file, Content-Disposition: attachment.
+  app.post("/api/account/export", async (c) => {
+    const user = c.get("user");
+    const request = await body(c);
+    const format = request.format === "csv" ? "csv" : request.format === "json" ? "json" : undefined;
+    if (!format) return c.json({ error: "invalid_request" }, 400);
+    try {
+      const data = await withStepUp(deps, user, stepUpScope("export"), request.step_up, (tx) =>
+        collectExport(tx, user.id),
+      );
+      const date = new Date().toISOString().slice(0, 10);
+      return new Response(renderExport(data, format), {
+        headers: {
+          "content-type": format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename="macros-export-${date}.${format}"`,
+          "cache-control": "no-store",
+        },
+      });
+    } catch (error) {
+      const { error: code, status } = fail(error);
+      return c.json({ error: code }, status);
+    }
   });
 
   return app;
