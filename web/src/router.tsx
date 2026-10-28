@@ -19,6 +19,7 @@ import { parseSearch, stringifySearch } from "./lib/search.ts";
 import { AccountPage } from "./pages/Account.tsx";
 import { AdminAuditPage, AdminInvitesPage, AdminUsersPage } from "./pages/Admin.tsx";
 import { ConsentPage } from "./pages/Consent.tsx";
+import { ErrorPage } from "./pages/Error.tsx";
 import { RedeemPage } from "./pages/Redeem.tsx";
 import { SignInPage } from "./pages/SignIn.tsx";
 
@@ -115,6 +116,15 @@ const consentRoute = createRoute({
   },
 });
 
+// Better Auth's error page (onAPIError.errorURL defaults to <baseURL>/error).
+const errorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/error",
+  component: function ErrorRoute() {
+    return <ErrorPage search={useLocation().searchStr} />;
+  },
+});
+
 // Invite, device link, recovery, and bootstrap links all open here; the server says which kind.
 const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -156,6 +166,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   consentRoute,
   linkRoute,
+  errorRoute,
   accountRoute,
   adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),
 ]);
