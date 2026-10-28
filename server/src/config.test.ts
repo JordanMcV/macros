@@ -9,6 +9,7 @@ const validEnv = {
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-00",
   ALERT_WEBHOOK_URL: "https://hooks.example/macros",
   TZ: "Europe/London",
+  TRUSTED_PROXY_IP: "10.213.7.2",
 };
 
 const parse = (env: Record<string, string | undefined>) => parseConfig({ ...validEnv, ...env });
@@ -17,7 +18,6 @@ describe("config", () => {
   it("accepts a complete environment and applies defaults", () => {
     const result = parse({});
     expect(result.success).toBe(true);
-    expect(result.success && result.data.TRUSTED_PROXY_IP).toBe("127.0.0.1");
     expect(result.success && result.data.MCP_LEGACY).toBe("reject");
     expect(result.success && result.data.CIMD_CLIENT_IDS).toHaveLength(3);
   });

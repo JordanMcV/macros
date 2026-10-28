@@ -12,6 +12,7 @@ const config = parseConfig({
   BETTER_AUTH_SECRET: "schema-generation-only-secret-000000",
   ALERT_WEBHOOK_URL: "https://hooks.invalid/x",
   TZ: "UTC",
+  TRUSTED_PROXY_IP: "127.0.0.1",
 });
 if (!config.success) throw config.error;
 

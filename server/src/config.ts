@@ -65,8 +65,9 @@ const configSchema = z
     BETTER_AUTH_SECRET: z.string().min(32),
     ALERT_WEBHOOK_URL: z.url({ protocol: /^https$/ }),
     TZ: timeZone,
-    // Option A sets the sidecar's fixed address. Option B shares its namespace, so the peer is loopback.
-    TRUSTED_PROXY_IP: ip.default("127.0.0.1"),
+    // Required, with no default, so a missing value fails closed (SDD 8.4). Option A sets the
+    // sidecar's fixed address; option B shares its namespace, so the peer is loopback.
+    TRUSTED_PROXY_IP: ip,
     CIMD_CLIENT_IDS: z
       .string()
       .optional()
