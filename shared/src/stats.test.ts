@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import type { Goal } from "./goals.ts";
+import { type Nutrients, unknownNutrients } from "./nutrients.ts";
+import { type PeriodDay, periodStats } from "./stats.ts";
+import { sumNutrients } from "./totals.ts";
+
+function day(date: string, entries: Partial<Nutrients>[], completed = false, exercise_kcal = 0): PeriodDay {
+  return {
+    date,
+    totals: sumNutrients(entries.map((entry) => ({ ...unknownNutrients(), ...entry }))),
+    completed,
+    exercise_kcal,
+  };
+}
+
+const goals: Goal[] = [
+  { effective_from: "2026-10-02", energy_kcal: 2200, protein_g: 150, carbohydrate_g: 250, fat_g: 70 },
+];
+
+const week = [
+  day("2026-10-01", [{ energy_kcal: 2000, protein_g: 100, carbohydrate_g: 200, fat_g: 70 }]),
+  day("2026-10-02", [{ energy_kcal: 2500, protein_g: 120, carbohydrate_g: 250, fat_g: 90 }], false, 200),
+  day("2026-10-03", [], true),
+  day("2026-10-04", []),
+  day(
+    "2026-10-05",
+    [
+      { energy_kcal: 1000, carbohydrate_g: 100, fat_g: 30 },
+      { energy_kcal: 800, carbohydrate_g: 80, fat_g: 30, protein_g: 0 },
+    ],
+    true,
+  ),
+];
+
+describe("periodStats", () => {
+  const stats = periodStats("2026-10-01", "2026-10-07", week, goals);
+
+  it("counts days in the range, logged days, and completed days", () => {
+    expect(stats.days).toBe(7);
+    expect(stats.logged_days).toBe(4);
+    expect(stats.completed_days).toBe(2);
+  });
+
+  it("averages over logged days, counting a completed empty day as zero", () => {
+    expect(stats.averages?.energy_kcal).toEqual({ value: 1575, days_with_unknown: 0 });
+    expect(stats.averages?.carbohydrate_g).toEqual({ value: 157.5, days_with_unknown: 0 });
+  });
+
+  it("counts days where an average nutrient is partly unknown", () => {
+    expect(stats.averages?.protein_g).toEqual({ value: 55, days_with_unknown: 1 });
+    expect(stats.averages?.fibre_g).toEqual({ value: 0, days_with_unknown: 3 });
+  });
+
+  it("measures adherence with goal - food + exercise on logged days that have a goal", () => {
+    expect(stats.adherence).toEqual({ days_with_goal: 3, days_within_goal: 2, percent: 66.7 });
+  });
+
+  it("counts a day just at the goal as within it", () => {
+    const result = periodStats(
+      "2026-10-02",
+      "2026-10-02",
+      [day("2026-10-02", [{ energy_kcal: 2400 }], false, 200)],
+      goals,
+    );
+    expect(result.adherence).toEqual({ days_with_goal: 1, days_within_goal: 1, percent: 100 });
+  });
+
+  it("splits macro energy with 4, 4, and 9 kcal per gram", () => {
+    expect(stats.macro_split).toEqual({
+      protein_g: { kcal: 880, percent: 16.4 },
+      carbohydrate_g: { kcal: 2520, percent: 46.8 },
+      fat_g: { kcal: 1980, percent: 36.8 },
+    });
+  });
+
+  it("returns empty results when nothing is logged", () => {
+    const result = periodStats("2026-10-01", "2026-10-07", [day("2026-10-04", [])], goals);
+    expect(result).toEqual({
+      days: 7,
+      logged_days: 0,
+      completed_days: 0,
+      averages: null,
+      adherence: { days_with_goal: 0, days_within_goal: 0, percent: null },
+      macro_split: null,
+    });
+  });
+
+  it("reports no adherence before the first goal", () => {
+    const result = periodStats("2026-09-01", "2026-09-30", [day("2026-09-10", [{ energy_kcal: 1 }])], goals);
+    expect(result.adherence.percent).toBeNull();
+    expect(result.logged_days).toBe(1);
+  });
+
+  it("rejects invalid days, days outside the range, and repeated days", () => {
+    expect(() => periodStats("2026-10-01", "2026-10-07", [day("2026-10-3", [])], goals)).toThrow(RangeError);
+    expect(() => periodStats("2026-10-01", "2026-10-07", [day("2026-10-08", [])], goals)).toThrow(RangeError);
+    expect(() =>
+      periodStats("2026-10-01", "2026-10-07", [day("2026-10-02", []), day("2026-10-02", [])], goals),
+    ).toThrow(RangeError);
+  });
+
+  it("rejects a reversed range", () => {
+    expect(() => periodStats("2026-10-07", "2026-10-01", [], goals)).toThrow(RangeError);
+  });
+});
