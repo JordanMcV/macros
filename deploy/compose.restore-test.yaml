@@ -1,0 +1,42 @@
+# Isolated stack for the restore test (plan step 1.15, SDD 15). Run only through
+# deploy/restore-test.sh. Its own project name and volume; no sidecar, so it is not on the tailnet;
+# no worker and no alert webhook; and an internal network with no egress.
+name: macros-restore-test
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: macros
+      POSTGRES_PASSWORD: restore-test
+      POSTGRES_DB: macros
+    volumes:
+      - restore-pgdata:/var/lib/postgresql/data
+    networks:
+      - restore
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U macros -d macros"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The production image, so the restored database is migrated by the code that will run on it.
+  migrate:
+    image: ${MACROS_IMAGE:-macros:local}
+    profiles: ["migrate"]
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://macros:restore-test@postgres:5432/macros
+      ALERT_WEBHOOK_URL: ""
+    networks:
+      - restore
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  restore-pgdata:
+
+networks:
+  restore:
+    internal: true
