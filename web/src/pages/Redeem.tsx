@@ -10,12 +10,11 @@ import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { createCredential } from "../lib/webauthn.ts";
 
-// Invite, device link, and recovery redemption share the invite design. Device and recovery links
-// have no design of their own; they reuse this layout with their own copy.
+// Every link kind shares the invite design. Device, recovery, and bootstrap links have no design of
+// their own; they reuse this layout with their own copy.
 interface Copy {
-  pageTitle: string;
   title: string;
-  lead: (link: LinkStartResponse) => ReactNode;
+  lead: (link: LinkStartResponse) => string;
   nameLabel: string;
   expiryLabel: string;
   warning?: string;
@@ -23,30 +22,29 @@ interface Copy {
   invalid: string;
 }
 
+const admin = (link: LinkStartResponse) => link.issuer_name ?? "Your household admin";
+
 const COPY: Record<LinkKind, Copy> = {
   invite: {
-    pageTitle: "Join macros",
     title: "Join the household diary",
     lead: (link) =>
-      `${link.issuerName ?? "Your household admin"} invited you. Your diary is private: other household members cannot see it.`,
+      `${admin(link)} invited you. Your diary is private: other household members cannot see it.`,
     nameLabel: "Name",
     expiryLabel: "Invite expires",
     footer: "This invite works once. If it has expired, ask the admin for a new one.",
     invalid: "This invite has expired or was already used. Ask the admin for a new one.",
   },
   device: {
-    pageTitle: "Add this device",
-    title: "Add this device",
-    lead: (link) => `Create a passkey on this device for ${link.name}. You then sign in here with it.`,
+    title: "Add a passkey",
+    lead: (link) => `Create a new passkey for ${link.name} on this device or in your password manager.`,
     nameLabel: "Account",
     expiryLabel: "Link expires",
-    footer: "This link works once. If it has expired, create a new one from Account on your other device.",
-    invalid: "This link has expired or was already used. Create a new one from Account on your other device.",
+    footer: "This link works once. If it has expired, create a new one from Account.",
+    invalid: "This link has expired or was already used. Create a new one from Account.",
   },
   recovery: {
-    pageTitle: "Reset your access",
     title: "Reset your access",
-    lead: (link) => `${link.issuerName ?? "Your household admin"} created this recovery link for you.`,
+    lead: (link) => `${admin(link)} created this recovery link for you.`,
     nameLabel: "Account",
     expiryLabel: "Link expires",
     warning:
@@ -54,7 +52,18 @@ const COPY: Record<LinkKind, Copy> = {
     footer: "This link works once. If it has expired, ask the admin for a new one.",
     invalid: "This recovery link has expired or was already used. Ask the admin for a new one.",
   },
+  bootstrap: {
+    title: "Set up macros",
+    lead: () => "Create the passkey for the first admin account. You then invite the rest of the household.",
+    nameLabel: "Account",
+    expiryLabel: "Link expires",
+    footer: "This link works once, and only on the tailnet address.",
+    invalid: "This setup link has expired or was already used. Restart the server to get a new one.",
+  },
 };
+
+const UNKNOWN_INVALID =
+  "This link has expired or was already used. Ask the person who sent it for a new one.";
 
 // The code travels in the fragment, so it never reaches a server log or a Referer header. Read it
 // once, then remove it from the address bar and the history entry.
@@ -81,54 +90,43 @@ function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-export function RedeemPage({ kind }: { kind: LinkKind }) {
-  const copy = COPY[kind];
-  usePageTitle(copy.pageTitle);
-  const code = useFragmentCode();
+function Problem({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Layout>
+      <div className="stack">
+        <h1>{title}</h1>
+        <ErrorMessage>{children}</ErrorMessage>
+      </div>
+    </Layout>
+  );
+}
 
+export function RedeemPage() {
+  const code = useFragmentCode();
   const start = useQuery({
-    queryKey: ["link", kind, code],
-    queryFn: () => api.startLink(kind, code ?? ""),
+    queryKey: ["link", code],
+    queryFn: () => api.startLink(code ?? ""),
     enabled: !!code,
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
+  const copy = start.data ? COPY[start.data.kind] : undefined;
+  usePageTitle(copy?.title ?? "Open a link");
 
   const redeem = useMutation({
     mutationFn: async (token: string) => {
       const { token: challengeToken, options } = await api.linkOptions(token);
-      const response = await createCredential(options);
-      await api.verifyLink(challengeToken, response);
+      return api.verifyLink(challengeToken, await createCredential(options));
     },
   });
 
-  if (!code) {
-    return (
-      <Layout>
-        <div className="stack">
-          <h1>{copy.title}</h1>
-          <ErrorMessage>
-            This link is incomplete. Open the full link again, or ask for a new one.
-          </ErrorMessage>
-        </div>
-      </Layout>
-    );
-  }
-
+  if (!code) return <Problem title="Open a link">This link is incomplete. Open the full link again.</Problem>;
   if (start.isError) {
-    const expired = isApiError(start.error, 404) || isApiError(start.error, 409);
-    return (
-      <Layout>
-        <div className="stack">
-          <h1>{copy.title}</h1>
-          <ErrorMessage>{expired ? copy.invalid : describeError(start.error)}</ErrorMessage>
-        </div>
-      </Layout>
-    );
+    const expired = isApiError(start.error, 404);
+    return <Problem title="Open a link">{expired ? UNKNOWN_INVALID : describeError(start.error)}</Problem>;
   }
-
-  if (!start.data) {
+  if (!start.data || !copy) {
     return (
       <Layout>
         <Loading label="Checking the link" />
@@ -139,20 +137,26 @@ export function RedeemPage({ kind }: { kind: LinkKind }) {
   const link = start.data;
 
   if (redeem.isSuccess) {
+    // A device link usually comes from Account in this same browser, where the session still holds.
+    const backToAccount = link.kind === "device";
     return (
       <Layout>
         <div className="stack">
           <h1>Passkey created</h1>
-          <SuccessMessage>Your passkey is ready. Sign in with it now.</SuccessMessage>
+          <SuccessMessage>
+            {backToAccount ? "Your new passkey is ready." : "Your passkey is ready. Sign in with it now."}
+          </SuccessMessage>
         </div>
-        <Link to="/sign-in" className="btn btn--primary btn--large btn--block">
-          Sign in
+        <Link to={backToAccount ? "/account" : "/sign-in"} className="btn btn--primary btn--large btn--block">
+          {backToAccount ? "Back to Account" : "Sign in"}
         </Link>
       </Layout>
     );
   }
 
-  const linkGone = isApiError(redeem.error, 409) && redeem.error.code === "invalid_link";
+  const linkGone =
+    isApiError(redeem.error, 409) &&
+    (redeem.error.code === "invalid_link" || redeem.error.code === "bootstrap_closed");
 
   return (
     <Layout>
@@ -164,7 +168,7 @@ export function RedeemPage({ kind }: { kind: LinkKind }) {
       <Details
         rows={[
           [copy.nameLabel, link.name],
-          [copy.expiryLabel, formatDate(link.expiresAt)],
+          ...(link.expires_at ? [[copy.expiryLabel, formatDate(link.expires_at)] as [string, string]] : []),
         ]}
       />
 

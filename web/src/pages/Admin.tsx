@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.ts";
-import type { AdminUser, InviteStatus, UserStatus } from "../api/contract.ts";
+import type { AdminUser, AuditEvent, InviteStatus } from "../api/contract.ts";
 import { isApiError } from "../api/http.ts";
 import { LogoMark, MoreIcon, PlusIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading } from "../components/ui.tsx";
@@ -12,11 +12,19 @@ import { formatDate, formatShortDateTime } from "../lib/format.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 
-// The admin API exists only on the tailnet listener (SDD 8.3), and only for the admin role.
-function adminError(error: unknown) {
+// The admin API exists only on the tailnet listener (SDD 8.3), and only for the admin role. On the
+// public listener every admin path answers 404, so a page that cannot load its list says why.
+function adminLoadError(error: unknown) {
   if (isApiError(error, 404)) return "Admin pages work only on the tailnet address, port 8443.";
+  return adminActionError(error);
+}
+
+function adminActionError(error: unknown) {
   if (isApiError(error, 403)) return "Your account is not an admin.";
-  return describeError(error);
+  return describeError(error, {
+    cannot_disable_self: "You cannot disable your own account.",
+    invalid_request: "Check the form and try again.",
+  });
 }
 
 export function AdminLayout({ children }: { children: ReactNode }) {
@@ -44,14 +52,24 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   );
 }
 
-const STATUS: Record<UserStatus, { label: string; dot: string }> = {
-  active: { label: "Active", dot: "status__dot" },
-  disabled: { label: "Disabled", dot: "status__dot status__dot--off" },
-  recovery_pending: { label: "Recovery link sent", dot: "status__dot status__dot--pending" },
-};
+// A value the server does not report yet (contract.ts marks it missing).
+function Unknown() {
+  return (
+    <span className="muted">
+      <span aria-hidden="true">–</span>
+      <span className="visually-hidden">Not known</span>
+    </span>
+  );
+}
 
-function StatusLabel({ status }: { status: UserStatus }) {
-  const { label, dot } = STATUS[status];
+function status(user: AdminUser) {
+  if (user.disabled_at) return { label: "Disabled", dot: "status__dot status__dot--off" };
+  if (user.recovery_pending) return { label: "Recovery link sent", dot: "status__dot status__dot--pending" };
+  return { label: "Active", dot: "status__dot" };
+}
+
+function StatusLabel({ user }: { user: AdminUser }) {
+  const { label, dot } = status(user);
   return (
     <span className="status">
       <span className={dot} aria-hidden="true" />
@@ -60,7 +78,37 @@ function StatusLabel({ status }: { status: UserStatus }) {
   );
 }
 
-function RowActions({ user, onReset }: { user: AdminUser; onReset: (user: AdminUser) => void }) {
+// Audit events carry user ids. The users list supplies the names.
+function useUserNames() {
+  const users = useQuery(queries.adminUsers);
+  return useMemo(
+    () => new Map((users.data?.users ?? []).map((user) => [user.user_id, user.display_name])),
+    [users.data],
+  );
+}
+
+function ActivityList({ events }: { events: AuditEvent[] }) {
+  const names = useUserNames();
+  return (
+    <ul className="activity">
+      {events.map((event) => (
+        <li key={event.id}>
+          <time dateTime={event.at}>{formatShortDateTime(event.at)}</time>
+          <span>{describeEvent(event, names)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface RowActionsProps {
+  user: AdminUser;
+  isSelf: boolean;
+  onReset: (user: AdminUser) => void;
+  onToggleDisabled: (user: AdminUser) => void;
+}
+
+function RowActions({ user, isSelf, onReset, onToggleDisabled }: RowActionsProps) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const ref = useRef<HTMLTableCellElement>(null);
@@ -80,12 +128,16 @@ function RowActions({ user, onReset }: { user: AdminUser; onReset: (user: AdminU
       document.removeEventListener("keydown", close);
     };
   }, [open]);
+  const choose = (action: (user: AdminUser) => void) => () => {
+    setOpen(false);
+    action(user);
+  };
   return (
     <td className="actions" ref={ref}>
       <button
         type="button"
         className="btn btn--ghost btn--icon"
-        aria-label={`Actions for ${user.name}`}
+        aria-label={`Actions for ${user.display_name}`}
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
@@ -94,15 +146,14 @@ function RowActions({ user, onReset }: { user: AdminUser; onReset: (user: AdminU
       </button>
       {open && (
         <div className="row-menu" id={menuId}>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onReset(user);
-            }}
-          >
+          <button type="button" onClick={choose(onReset)}>
             Reset access
           </button>
+          {!isSelf && (
+            <button type="button" onClick={choose(onToggleDisabled)}>
+              {user.disabled_at ? "Enable" : "Disable"}
+            </button>
+          )}
         </div>
       )}
     </td>
@@ -137,7 +188,7 @@ function CreateInvite() {
     <section aria-labelledby="invite-title" className="panel">
       <h2 id="invite-title">Create an invite</h2>
       {create.data ? (
-        <IssuedLinkBox label="Invite link" url={create.data.url} expiresAt={create.data.expiresAt} />
+        <IssuedLinkBox label="Invite link" url={create.data.url} expiresAt={create.data.expires_at} />
       ) : (
         <form className="stack stack--12" onSubmit={submit}>
           <div className="field">
@@ -170,7 +221,7 @@ function CreateInvite() {
           </div>
         </form>
       )}
-      <ErrorMessage>{create.isError && adminError(create.error)}</ErrorMessage>
+      <ErrorMessage>{create.isError && adminActionError(create.error)}</ErrorMessage>
       {create.data && (
         <div className="button-row">
           <button type="button" className="btn" onClick={() => create.reset()}>
@@ -185,27 +236,31 @@ function CreateInvite() {
   );
 }
 
+// The server asks for 3 to 500 characters.
+const MIN_REASON = 3;
+
 function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const reset = useMutation({
-    mutationFn: () => api.createRecoveryLink(user.id, reason.trim()),
+    mutationFn: () => api.createRecoveryLink(user.user_id, reason.trim()),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin"] }),
   });
   useEffect(() => heading.current?.focus(), []);
-  const missing = touched && !reason.trim();
+  const valid = reason.trim().length >= MIN_REASON;
+  const missing = touched && !valid;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (reason.trim()) reset.mutate();
+    if (valid) reset.mutate();
   };
 
   return (
     <section aria-labelledby="recovery-title" className="panel">
       <h2 id="recovery-title" ref={heading} tabIndex={-1}>
-        Reset access for {user.name}
+        Reset access for {user.display_name}
       </h2>
       <p className="muted text-14">
         A recovery link removes all of this user's passkeys, signs them out everywhere and disconnects their
@@ -213,8 +268,8 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
       </p>
       {reset.data ? (
         <>
-          <p className="text-14">Send the link to {user.name} directly.</p>
-          <IssuedLinkBox label="Recovery link" url={reset.data.url} expiresAt={reset.data.expiresAt} />
+          <p className="text-14">Send the link to {user.display_name} directly.</p>
+          <IssuedLinkBox label="Recovery link" url={reset.data.url} expiresAt={reset.data.expires_at} />
           <div className="button-row">
             <button type="button" className="btn" onClick={onClose}>
               Done
@@ -229,7 +284,7 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
               id="reason"
               className="input"
               value={reason}
-              maxLength={200}
+              maxLength={500}
               autoComplete="off"
               aria-invalid={missing}
               aria-describedby="reason-hint"
@@ -238,7 +293,7 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
             <span id="reason-hint" className="small muted">
               The audit log keeps this reason.
             </span>
-            {missing && <ErrorMessage>Enter a reason.</ErrorMessage>}
+            {missing && <ErrorMessage>Enter a reason of at least {MIN_REASON} characters.</ErrorMessage>}
           </div>
           <div className="button-row">
             <button
@@ -253,7 +308,7 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
               Cancel
             </button>
           </div>
-          <ErrorMessage>{reset.isError && adminError(reset.error)}</ErrorMessage>
+          <ErrorMessage>{reset.isError && adminActionError(reset.error)}</ErrorMessage>
         </form>
       )}
     </section>
@@ -262,6 +317,10 @@ function ResetAccess({ user, onClose }: { user: AdminUser; onClose: () => void }
 
 function RecentActivity() {
   const activity = useQuery(queries.recentActivity);
+  // Step-up confirmations come with other events, so they would crowd out the summary.
+  const events = (activity.data?.events ?? [])
+    .filter((event) => event.kind !== "account.step_up")
+    .slice(0, 6);
   return (
     <section aria-labelledby="audit-title" className="panel">
       <div className="panel__head">
@@ -271,26 +330,32 @@ function RecentActivity() {
         </Link>
       </div>
       {activity.isPending && <Loading />}
-      <ErrorMessage>{activity.isError && adminError(activity.error)}</ErrorMessage>
-      {activity.data && activity.data.events.length === 0 && (
-        <p className="muted text-14">No activity yet.</p>
-      )}
-      <ul className="activity">
-        {activity.data?.events.map((event) => (
-          <li key={event.id}>
-            <time dateTime={event.at}>{formatShortDateTime(event.at)}</time>
-            <span>{describeEvent(event)}</span>
-          </li>
-        ))}
-      </ul>
+      <ErrorMessage>{activity.isError && adminLoadError(activity.error)}</ErrorMessage>
+      {activity.data && events.length === 0 && <p className="muted text-14">No activity yet.</p>}
+      <ActivityList events={events} />
     </section>
   );
 }
 
+function LastSignIn({ user }: { user: AdminUser }) {
+  if (user.last_sign_in_at === undefined) return <Unknown />;
+  return user.last_sign_in_at ? formatDate(user.last_sign_in_at) : <span className="muted">Never</span>;
+}
+
 export function AdminUsersPage() {
   usePageTitle("Users");
+  const queryClient = useQueryClient();
   const users = useQuery(queries.adminUsers);
+  const account = useQuery(queries.account);
   const [resetUser, setResetUser] = useState<AdminUser>();
+  const toggle = useMutation({
+    mutationFn: async (user: AdminUser) => {
+      if (user.disabled_at) await api.enableUser(user.user_id);
+      else await api.disableUser(user.user_id);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin"] }),
+  });
+
   const list = users.data?.users ?? [];
 
   return (
@@ -308,7 +373,8 @@ export function AdminUsersPage() {
       </div>
 
       {users.isPending && <Loading />}
-      <ErrorMessage>{users.isError && adminError(users.error)}</ErrorMessage>
+      <ErrorMessage>{users.isError && adminLoadError(users.error)}</ErrorMessage>
+      <ErrorMessage>{toggle.isError && adminActionError(toggle.error)}</ErrorMessage>
       {users.data && (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the table at phone width.
         <section className="table-wrap" aria-label="Users table" tabIndex={0}>
@@ -333,18 +399,23 @@ export function AdminUsersPage() {
             </thead>
             <tbody>
               {list.map((user) => (
-                <tr key={user.id}>
-                  <th scope="row">{user.name}</th>
+                <tr key={user.user_id}>
+                  <th scope="row">{user.display_name}</th>
                   <td>{user.role === "admin" ? "Admin" : "Member"}</td>
-                  <td className="num">{user.passkeyCount}</td>
-                  <td className="num">{user.connectedAppCount}</td>
-                  <td className={user.lastSignInAt ? undefined : "muted"}>
-                    {user.lastSignInAt ? formatDate(user.lastSignInAt) : "Never"}
+                  <td className="num">{user.passkeys}</td>
+                  <td className="num">{user.connected_apps ?? <Unknown />}</td>
+                  <td>
+                    <LastSignIn user={user} />
                   </td>
                   <td>
-                    <StatusLabel status={user.status} />
+                    <StatusLabel user={user} />
                   </td>
-                  <RowActions user={user} onReset={setResetUser} />
+                  <RowActions
+                    user={user}
+                    isSelf={user.user_id === account.data?.user_id}
+                    onReset={setResetUser}
+                    onToggleDisabled={(target) => toggle.mutate(target)}
+                  />
                 </tr>
               ))}
             </tbody>
@@ -354,7 +425,7 @@ export function AdminUsersPage() {
 
       <div className="panels">
         {resetUser && (
-          <ResetAccess key={resetUser.id} user={resetUser} onClose={() => setResetUser(undefined)} />
+          <ResetAccess key={resetUser.user_id} user={resetUser} onClose={() => setResetUser(undefined)} />
         )}
         <RecentActivity />
       </div>
@@ -378,7 +449,7 @@ export function AdminInvitesPage() {
         <CreateInvite />
       </div>
       {invites.isPending && <Loading />}
-      <ErrorMessage>{invites.isError && adminError(invites.error)}</ErrorMessage>
+      <ErrorMessage>{invites.isError && adminLoadError(invites.error)}</ErrorMessage>
       {invites.data && list.length === 0 && <p className="muted">No invites in the last 30 days.</p>}
       {list.length > 0 && (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll the table at phone width.
@@ -398,9 +469,9 @@ export function AdminInvitesPage() {
               {list.map((invite) => (
                 <tr key={invite.id}>
                   <th scope="row">{invite.name}</th>
-                  <td>{invite.issuerName ?? "Host"}</td>
-                  <td>{formatDate(invite.createdAt)}</td>
-                  <td>{formatDate(invite.expiresAt)}</td>
+                  <td>{invite.issuer_name ?? "Host"}</td>
+                  <td>{formatDate(invite.created_at)}</td>
+                  <td>{formatDate(invite.expires_at)}</td>
                   <td>{INVITE_STATUS[invite.status]}</td>
                 </tr>
               ))}
@@ -412,7 +483,7 @@ export function AdminInvitesPage() {
   );
 }
 
-const AUDIT_PAGE_SIZE = 50;
+const AUDIT_PAGE_SIZE = 100;
 
 export function AdminAuditPage() {
   usePageTitle("Audit log");
@@ -420,7 +491,7 @@ export function AdminAuditPage() {
     queryKey: ["admin", "audit", "log"],
     queryFn: ({ pageParam }) => api.audit(AUDIT_PAGE_SIZE, pageParam),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextBefore ?? undefined,
+    getNextPageParam: (page) => page.next_before ?? undefined,
   });
   const events = audit.data?.pages.flatMap((page) => page.events) ?? [];
   return (
@@ -432,18 +503,11 @@ export function AdminAuditPage() {
         </span>
       </div>
       {audit.isPending && <Loading />}
-      <ErrorMessage>{audit.isError && adminError(audit.error)}</ErrorMessage>
+      <ErrorMessage>{audit.isError && adminLoadError(audit.error)}</ErrorMessage>
       {audit.data && (
         <section className="panel" aria-label="Events">
           {events.length === 0 && <p className="muted text-14">No activity yet.</p>}
-          <ul className="activity">
-            {events.map((event) => (
-              <li key={event.id}>
-                <time dateTime={event.at}>{formatShortDateTime(event.at)}</time>
-                <span>{describeEvent(event)}</span>
-              </li>
-            ))}
-          </ul>
+          <ActivityList events={events} />
           {audit.hasNextPage && (
             <div className="button-row">
               <button

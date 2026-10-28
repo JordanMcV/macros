@@ -93,22 +93,11 @@ const consentRoute = createRoute({
   },
 });
 
-const inviteRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/invite",
-  component: () => <RedeemPage kind="invite" />,
-});
-
-const deviceLinkRoute = createRoute({
+// Invite, device link, recovery, and bootstrap links all open here; the server says which kind.
+const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/link",
-  component: () => <RedeemPage kind="device" />,
-});
-
-const recoveryRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/recover",
-  component: () => <RedeemPage kind="recovery" />,
+  component: RedeemPage,
 });
 
 const accountRoute = createRoute({
@@ -144,9 +133,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   signInRoute,
   consentRoute,
-  inviteRoute,
-  deviceLinkRoute,
-  recoveryRoute,
+  linkRoute,
   accountRoute,
   adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),
 ]);

@@ -1,25 +1,22 @@
 import type {
-  AddPasskeyOptionsResponse,
-  AddPasskeyVerifyResponse,
+  Account,
   AdminInviteList,
   AdminUserList,
   AuditPage,
-  ConnectedAppList,
   ConsentRequest,
   ExportFormat,
+  GrantList,
   IssuedLink,
-  LinkKind,
   LinkOptionsResponse,
   LinkStartResponse,
-  Me,
+  LinkVerifyResponse,
   PasskeyList,
   StepUpAction,
   StepUpOptionsResponse,
-  StepUpVerifyResponse,
 } from "./contract.ts";
 import { request, send } from "./http.ts";
 
-// Better Auth endpoints that exist today (server/src/auth/auth.ts, basePath "/").
+// Better Auth endpoints (server/src/auth/auth.ts, basePath "/").
 export interface Session {
   session: { id: string; userId: string; expiresAt: string };
   user: { id: string; name: string };
@@ -52,30 +49,24 @@ export const api = {
 
   consentRequest: (oauthQuery: string) => request<ConsentRequest>("GET", `/api/consent?${oauthQuery}`),
 
-  startLink: (kind: LinkKind, code: string) =>
-    request<LinkStartResponse>("POST", "/api/links/start", { kind, code }),
+  startLink: (code: string) => request<LinkStartResponse>("POST", "/api/links/start", { code }),
   linkOptions: (token: string) => request<LinkOptionsResponse>("POST", "/api/links/options", { token }),
   verifyLink: (token: string, response: RegistrationResponseJSON) =>
-    request<{ ok: true }>("POST", "/api/links/verify", { token, response }),
+    request<LinkVerifyResponse>("POST", "/api/links/verify", { token, response }),
 
-  me: () => request<Me>("GET", "/api/account/me"),
+  account: () => request<Account>("GET", "/api/account"),
   passkeys: () => request<PasskeyList>("GET", "/api/account/passkeys"),
+  grants: () => request<GrantList>("GET", "/api/account/grants"),
   stepUpOptions: (action: StepUpAction, target?: string) =>
-    request<StepUpOptionsResponse>("POST", "/api/account/step-up/options", { action, target }),
-  stepUpVerify: (token: string, response: AuthenticationResponseJSON) =>
-    request<StepUpVerifyResponse>("POST", "/api/account/step-up/verify", { token, response }),
-  addPasskeyOptions: (stepUp: string) =>
-    request<AddPasskeyOptionsResponse>("POST", "/api/account/passkeys/options", { stepUp }),
-  addPasskeyVerify: (token: string, response: RegistrationResponseJSON) =>
-    request<AddPasskeyVerifyResponse>("POST", "/api/account/passkeys/verify", { token, response }),
-  removePasskey: (id: string, stepUp: string) =>
-    request<void>("POST", `/api/account/passkeys/${enc(id)}/remove`, { stepUp }),
-  createDeviceLink: (stepUp: string) => request<IssuedLink>("POST", "/api/account/device-links", { stepUp }),
-  connectedApps: () => request<ConnectedAppList>("GET", "/api/account/connected-apps"),
-  revokeApp: (grantId: string, stepUp: string) =>
-    request<void>("POST", `/api/account/connected-apps/${enc(grantId)}/revoke`, { stepUp }),
-  exportData: async (format: ExportFormat, stepUp: string) => {
-    const response = await send("POST", "/api/account/export", { stepUp, format });
+    request<StepUpOptionsResponse>("POST", "/api/account/step-up", target ? { action, target } : { action }),
+  createDeviceLink: (stepUp: AuthenticationResponseJSON) =>
+    request<IssuedLink>("POST", "/api/account/device-links", { step_up: stepUp }),
+  removePasskey: (id: string, stepUp: AuthenticationResponseJSON) =>
+    request<{ removed: true }>("POST", `/api/account/passkeys/${enc(id)}/remove`, { step_up: stepUp }),
+  revokeGrant: (id: string, stepUp: AuthenticationResponseJSON) =>
+    request<{ revoked: true }>("POST", `/api/account/grants/${enc(id)}/revoke`, { step_up: stepUp }),
+  exportData: async (format: ExportFormat, stepUp: AuthenticationResponseJSON) => {
+    const response = await send("POST", "/api/account/export", { format, step_up: stepUp });
     const disposition = response.headers.get("content-disposition") ?? "";
     const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1];
     return { blob: await response.blob(), filename };
@@ -86,6 +77,10 @@ export const api = {
   createInvite: (name: string) => request<IssuedLink>("POST", "/api/admin/invites", { name }),
   createRecoveryLink: (userId: string, reason: string) =>
     request<IssuedLink>("POST", `/api/admin/users/${enc(userId)}/recovery-links`, { reason }),
+  disableUser: (userId: string) =>
+    request<{ disabled: true }>("POST", `/api/admin/users/${enc(userId)}/disable`, {}),
+  enableUser: (userId: string) =>
+    request<{ enabled: true }>("POST", `/api/admin/users/${enc(userId)}/enable`, {}),
   audit: (limit: number, before?: string) => {
     const query = new URLSearchParams({ limit: String(limit) });
     if (before) query.set("before", before);

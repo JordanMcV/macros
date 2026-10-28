@@ -75,7 +75,7 @@ export function ConsentPage({ search }: { search: string }) {
     );
   }
 
-  const { client, redirectUri, scopes, user } = request.data;
+  const { client, redirect_uri: redirectUri, scopes, user, provider } = request.data;
   const name = clientLabel(client.id, client.name);
   // A redirect URL means the decision is made, even while the browser is still leaving the page.
   const busy = decide.isPending || decide.isSuccess;
@@ -118,8 +118,8 @@ export function ConsentPage({ search }: { search: string }) {
       </section>
 
       <WarningNotice>
-        Diary data that macros returns to {name} goes to {hostOf(client.id) ?? "its provider"}, under your{" "}
-        {name} account terms.
+        Diary data that macros returns to {name} goes to {provider ?? hostOf(client.id) ?? "its provider"},
+        under your {name} account terms.
       </WarningNotice>
 
       <div className="consent-actions">

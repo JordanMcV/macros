@@ -2,16 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../api/client.ts";
-import type { ConnectedApp, ExportFormat, Passkey } from "../api/contract.ts";
+import type { ExportFormat, Grant, Passkey } from "../api/contract.ts";
 import { LockIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading, SuccessMessage } from "../components/ui.tsx";
+import { browser } from "../lib/browser.ts";
 import { describeError } from "../lib/errors.ts";
 import { formatDate, timeAgo } from "../lib/format.ts";
 import { canWrite, clientLabel } from "../lib/oauth.ts";
 import { queries } from "../lib/queries.ts";
-import { stepUp } from "../lib/stepUp.ts";
+import { withStepUp } from "../lib/stepUp.ts";
 import { usePageTitle } from "../lib/title.ts";
-import { createCredential } from "../lib/webauthn.ts";
 
 const STEP_UP_CANCELLED = "The passkey prompt closed, so nothing changed. Try again.";
 
@@ -30,47 +30,45 @@ function FeedbackMessage({ feedback }: { feedback: Feedback }) {
   );
 }
 
+const passkeyName = (passkey: Passkey) =>
+  passkey.name ?? (passkey.device_type === "multiDevice" ? "Synced passkey" : "Passkey on one device");
+
 function passkeyLine(passkey: Passkey) {
-  const added = `Added ${formatDate(passkey.createdAt)}`;
-  return passkey.lastUsedAt ? `${added} · used ${timeAgo(passkey.lastUsedAt)}` : `${added} · not used yet`;
+  const added = `Added ${formatDate(passkey.created_at)}`;
+  return passkey.last_used_at ? `${added} · used ${timeAgo(passkey.last_used_at)}` : added;
 }
 
 function PasskeysSection() {
   const queryClient = useQueryClient();
   const passkeys = useQuery(queries.passkeys);
   const [feedback, setFeedback] = useState<Feedback>();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: queries.passkeys.queryKey });
   const clear = () => setFeedback(undefined);
 
   const remove = useMutation({
-    mutationFn: async (passkey: Passkey) =>
-      api.removePasskey(passkey.id, await stepUp("passkey.remove", passkey.id)),
+    mutationFn: (passkey: Passkey) =>
+      withStepUp("passkey.remove", passkey.id, (stepUp) => api.removePasskey(passkey.id, stepUp)),
     onMutate: clear,
     onError: (error) => setFeedback(failed(error)),
     onSuccess: async (_, passkey) => {
-      setFeedback({ ok: `Removed ${passkey.name ?? "the passkey"}.` });
-      await refresh();
+      setFeedback({ ok: `Removed ${passkeyName(passkey)}.` });
+      await queryClient.invalidateQueries({ queryKey: queries.passkeys.queryKey });
     },
   });
+  // Adding a passkey on this device is a device link that this tab redeems at once.
   const add = useMutation({
-    mutationFn: async () => {
-      const { token, options } = await api.addPasskeyOptions(await stepUp("passkey.add"));
-      return api.addPasskeyVerify(token, await createCredential(options));
-    },
+    mutationFn: () => withStepUp("device_link.create", undefined, api.createDeviceLink),
     onMutate: clear,
     onError: (error) => setFeedback(failed(error)),
-    onSuccess: async () => {
-      setFeedback({ ok: "Passkey added." });
-      await refresh();
-    },
+    onSuccess: (link) => browser.assign(link.url),
   });
   const deviceLink = useMutation({
-    mutationFn: async () => api.createDeviceLink(await stepUp("device_link.create")),
+    mutationFn: () => withStepUp("device_link.create", undefined, api.createDeviceLink),
     onMutate: clear,
     onError: (error) => setFeedback(failed(error)),
   });
 
   const list = passkeys.data?.passkeys ?? [];
+  const linkBusy = add.isPending || add.isSuccess || deviceLink.isPending;
 
   return (
     <section aria-labelledby="passkeys-title" className="card">
@@ -91,13 +89,13 @@ function PasskeysSection() {
         {list.map((passkey) => (
           <li key={passkey.id} className="passkey-row">
             <span className="passkey-row__text">
-              <span>{passkey.name ?? "Passkey"}</span>
+              <span>{passkeyName(passkey)}</span>
               <span className="small muted">{passkeyLine(passkey)}</span>
             </span>
             <button
               type="button"
               className="btn btn--danger-text"
-              aria-label={`Remove ${passkey.name ?? "passkey"}, added ${formatDate(passkey.createdAt)}`}
+              aria-label={`Remove ${passkeyName(passkey)}, added ${formatDate(passkey.created_at)}`}
               disabled={remove.isPending || list.length < 2}
               aria-busy={remove.isPending && remove.variables?.id === passkey.id}
               onClick={() => remove.mutate(passkey)}
@@ -113,7 +111,7 @@ function PasskeysSection() {
           <button
             type="button"
             className="btn btn--small"
-            disabled={add.isPending}
+            disabled={linkBusy}
             aria-busy={add.isPending}
             onClick={() => add.mutate()}
           >
@@ -122,7 +120,7 @@ function PasskeysSection() {
           <button
             type="button"
             className="btn btn--small"
-            disabled={deviceLink.isPending}
+            disabled={linkBusy}
             aria-busy={deviceLink.isPending}
             onClick={() => deviceLink.mutate()}
           >
@@ -135,7 +133,7 @@ function PasskeysSection() {
             <IssuedLinkBox
               label="Device link"
               url={deviceLink.data.url}
-              expiresAt={deviceLink.data.expiresAt}
+              expiresAt={deviceLink.data.expires_at}
             />
           </>
         )}
@@ -145,68 +143,66 @@ function PasskeysSection() {
   );
 }
 
-function appLine(app: ConnectedApp) {
-  const connected = `Connected ${formatDate(app.connectedAt)}`;
-  return app.lastUsedAt
-    ? `${connected} · last used ${timeAgo(app.lastUsedAt)}`
-    : `${connected} · not used yet`;
+function grantLine(grant: Grant) {
+  const connected = `Connected ${formatDate(grant.created_at)}`;
+  return grant.last_used_at ? `${connected} · last used ${timeAgo(grant.last_used_at)}` : connected;
 }
 
 function ConnectedAppsSection() {
   const queryClient = useQueryClient();
-  const apps = useQuery(queries.connectedApps);
+  const grants = useQuery(queries.grants);
   const [feedback, setFeedback] = useState<Feedback>();
   const revoke = useMutation({
-    mutationFn: async (app: ConnectedApp) =>
-      api.revokeApp(app.grantId, await stepUp("grant.revoke", app.grantId)),
+    mutationFn: (grant: Grant) =>
+      withStepUp("grant.revoke", grant.id, (stepUp) => api.revokeGrant(grant.id, stepUp)),
     onMutate: () => setFeedback(undefined),
     onError: (error) => setFeedback(failed(error)),
-    onSuccess: async (_, app) => {
-      setFeedback({ ok: `Disconnected ${clientLabel(app.clientId, app.name)}.` });
-      await queryClient.invalidateQueries({ queryKey: queries.connectedApps.queryKey });
+    onSuccess: async (_, grant) => {
+      setFeedback({ ok: `Disconnected ${clientLabel(grant.client_id, grant.client_name)}.` });
+      await queryClient.invalidateQueries({ queryKey: queries.grants.queryKey });
     },
   });
-  const list = apps.data?.apps ?? [];
+  const list = grants.data?.grants ?? [];
 
   return (
     <section aria-labelledby="apps-title" className="card">
       <h2 id="apps-title" className="card__title">
         Connected apps
       </h2>
-      {apps.isPending && (
+      {grants.isPending && (
         <div className="card__empty">
           <Loading />
         </div>
       )}
-      {apps.isError && (
+      {grants.isError && (
         <div className="card__empty">
-          <ErrorMessage>{describeError(apps.error)}</ErrorMessage>
+          <ErrorMessage>{describeError(grants.error)}</ErrorMessage>
         </div>
       )}
-      {apps.isSuccess && list.length === 0 && (
+      {grants.isSuccess && list.length === 0 && (
         <p className="card__empty">No apps are connected. Connect one from Claude or ChatGPT.</p>
       )}
       <ul className="list">
-        {list.map((app) => {
-          const name = clientLabel(app.clientId, app.name);
+        {list.map((grant) => {
+          const name = clientLabel(grant.client_id, grant.client_name);
           return (
-            <li key={app.grantId} className="app-row">
+            <li key={grant.id} className="app-row">
               <div className="app-row__head">
                 <span className="app-row__name">{name}</span>
-                {canWrite(app.scopes) ? (
+                {canWrite(grant.scopes) ? (
                   <span className="pill pill--primary">Read and write</span>
                 ) : (
                   <span className="pill pill--neutral">Read only</span>
                 )}
               </div>
-              <span className="small muted">{appLine(app)}</span>
+              <span className="small muted">{grantLine(grant)}</span>
               <button
                 type="button"
                 className="btn btn--danger-outline"
-                aria-label={`Disconnect ${name}, connected ${formatDate(app.connectedAt)}`}
+                aria-label={`Disconnect ${name}, connected ${formatDate(grant.created_at)}`}
                 disabled={revoke.isPending}
-                aria-busy={revoke.isPending && revoke.variables?.grantId === app.grantId}
-                onClick={() => revoke.mutate(app)}
+                aria-busy={revoke.isPending && revoke.variables?.id === grant.id}
+                onClick={() => revoke.mutate(grant)}
               >
                 Disconnect
               </button>
@@ -236,7 +232,8 @@ function download(blob: Blob, filename: string) {
 
 function ExportSection() {
   const exportData = useMutation({
-    mutationFn: async (format: ExportFormat) => api.exportData(format, await stepUp("export")),
+    mutationFn: (format: ExportFormat) =>
+      withStepUp("export", undefined, (stepUp) => api.exportData(format, stepUp)),
     onSuccess: ({ blob, filename }, format) =>
       download(blob, filename ?? `macros-export-${new Date().toISOString().slice(0, 10)}.${format}`),
   });
@@ -268,7 +265,7 @@ function ExportSection() {
 
 export function AccountPage() {
   usePageTitle("Account");
-  const me = useQuery(queries.me);
+  const account = useQuery(queries.account);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const signOut = useMutation({
@@ -284,9 +281,10 @@ export function AccountPage() {
       <header className="app-header">
         <div className="app-header__inner">
           <h1>Account</h1>
-          {me.data && (
+          {account.data && (
             <span className="muted text-14">
-              {me.data.name} · Time zone {me.data.timeZone}
+              {account.data.display_name}
+              {account.data.time_zone && ` · Time zone ${account.data.time_zone}`}
             </span>
           )}
         </div>

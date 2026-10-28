@@ -71,26 +71,35 @@ describe("formatting", () => {
 });
 
 describe("audit lines", () => {
-  const event = (kind: string, meta: Record<string, string> = {}): AuditEvent => ({
+  const names = new Map([
+    ["a", "Jordan"],
+    ["m", "Sam"],
+  ]);
+  const event = (kind: string, meta: Record<string, unknown> = {}): AuditEvent => ({
     id: "e",
     at: "2026-10-28T09:14:00Z",
     kind,
-    actor: { id: "a", name: "Jordan" },
-    user: { id: "m", name: "Sam" },
+    actor_id: "a",
+    user_id: "m",
     meta,
   });
 
   it("writes one sentence per known kind and keeps unknown kinds visible", () => {
-    expect(describeEvent(event("oauth.connected", { clientName: "ChatGPT" }))).toBe(
-      "Jordan connected ChatGPT",
-    );
-    expect(describeEvent(event("invite.created", { inviteeName: "Sam" }))).toBe(
-      "Jordan created an invite for Sam",
-    );
-    expect(describeEvent(event("recovery.created", { reason: "Lost phone" }))).toBe(
+    expect(
+      describeEvent(event("oauth.grant_created", { client: "https://chatgpt.com/oauth/client.json" }), names),
+    ).toBe("Jordan connected ChatGPT");
+    expect(describeEvent(event("account.recovery_issued", { reason: "Lost phone" }), names)).toBe(
       "Jordan created a recovery link for Sam (Lost phone)",
     );
-    expect(describeEvent({ ...event("recovery.redeemed"), actor: null })).toBe("Sam reset their access");
-    expect(describeEvent(event("sync.failed"))).toBe("Jordan: sync.failed");
+    expect(describeEvent({ ...event("account.recovered"), actor_id: null }, names)).toBe(
+      "Sam reset their access",
+    );
+    expect(describeEvent({ ...event("oauth.grant_revoked"), actor_id: null }, names)).toBe(
+      "macros disconnected an app for Sam",
+    );
+    expect(describeEvent({ ...event("auth.sign_in"), actor_id: "gone" }, names)).toBe(
+      "A removed user signed in",
+    );
+    expect(describeEvent(event("sync.failed"), names)).toBe("Jordan: sync.failed");
   });
 });

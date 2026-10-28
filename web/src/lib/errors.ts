@@ -13,7 +13,9 @@ const RATE_LIMITED = "Too many attempts. Wait a minute and try again.";
 const API_MESSAGES: Record<string, string> = {
   network_error: "macros did not answer. Check your connection and try again.",
   rate_limited: RATE_LIMITED,
-  step_up_required: "The confirmation expired. Try again and confirm with your passkey.",
+  step_up_required: "Confirm with your passkey, then try again.",
+  step_up_failed: "macros did not accept the passkey confirmation, or it took too long. Try again.",
+  not_found: "This item no longer exists. Reload the page.",
   verification_failed: "macros did not accept this passkey. Try again.",
   last_passkey: "You cannot remove your last passkey. Add another passkey first.",
   credential_exists: "This passkey is already registered.",

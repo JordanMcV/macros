@@ -10,7 +10,7 @@ const QUERY = "client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fmcp-oauth-client-meta
 const CLAUDE: ConsentRequest = {
   user: { name: "Jordan" },
   client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude" },
-  redirectUri: "https://claude.ai/api/mcp/auth_callback",
+  redirect_uri: "https://claude.ai/api/mcp/auth_callback",
   scopes: ["macros:read", "macros:write", "offline_access"],
 };
 
@@ -42,12 +42,21 @@ describe("consent page", () => {
     expect(screen.queryByText(/program on your own computer/)).not.toBeInTheDocument();
   });
 
+  it("names the provider in the data notice when the server sends one", async () => {
+    mockFetch({ "GET /api/consent": json({ ...CLAUDE, provider: "Anthropic" }) });
+    renderApp(`/consent?${QUERY}`);
+
+    expect(
+      await screen.findByText(/Diary data that macros returns to Claude goes to Anthropic/),
+    ).toBeInTheDocument();
+  });
+
   it("warns about a loopback redirect", async () => {
     mockFetch({
       "GET /api/consent": json({
         ...CLAUDE,
         client: { id: "https://claude.ai/oauth/claude-code-client-metadata", name: "Claude Code" },
-        redirectUri: "http://localhost:53682/callback",
+        redirect_uri: "http://localhost:53682/callback",
         scopes: ["macros:read"],
       }),
     });

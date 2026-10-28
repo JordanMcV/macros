@@ -1,226 +1,201 @@
-// Endpoints the SPA needs that the server does not have yet. The server implements these shapes;
-// change them here and in the server together. Every POST takes application/json. Errors use
-// { error: "<code>" } with the status given below. Timestamps are ISO 8601 strings.
+// The app's own /api endpoints, as the SPA uses them. JSON fields are snake_case, as on the server.
+// Every POST under /api takes application/json. Errors use { error: "<code>" }. Timestamps are
+// ISO 8601 strings.
+//
+// "Server" marks an endpoint that m1/foundation implements; the shapes match server/src. "Missing"
+// marks an endpoint or a field that the server does not have yet. The SPA treats missing fields as
+// optional, so it works against the server as it is today.
 
 export type Role = "admin" | "member";
 export type IsoDateTime = string;
 
-// --- Consent (public and admin listener) ---
+// --- Consent ---
 
-// GET /api/consent?<oauth_query>
+// Missing. GET /api/consent?<oauth_query>
 // Verifies the signed query, and that it belongs to this session (plan step 1.11).
-// 401 no session. 400 invalid_request when the signature, expiry, or session binding fails.
+// 401 unauthenticated. 400 invalid_request when the signature, expiry, or session binding fails.
 export interface ConsentRequest {
   user: { name: string };
   client: { id: string; name: string | null };
-  redirectUri: string;
+  redirect_uri: string;
   scopes: string[];
+  // The company behind an allowlisted client, for example "Anthropic". The notice falls back to the
+  // client's host without it.
+  provider?: string | null;
 }
 
-// --- Link redemption: invite, device link, recovery (SDD 9.1) ---
+// --- Link redemption: bootstrap, invite, device link, recovery (server/src/accounts/registration.ts) ---
 
-export type LinkKind = "invite" | "device" | "recovery";
+export type LinkKind = "bootstrap" | "invite" | "device" | "recovery";
 
-// POST /api/links/start { kind, code }
-// Checks the code. Consumes nothing. 404 invalid_link when the code is unknown, used, expired, or
-// of another kind.
-export interface LinkStartRequest {
-  kind: LinkKind;
-  code: string;
-}
+// Server. POST /api/links/start { code }. Consumes nothing. 404 invalid_link.
 export interface LinkStartResponse {
   token: string;
-  // The invitee name for an invite, or the account name for a device or recovery link.
+  kind: LinkKind;
+  // The invitee name for an invite, the account name for a device or recovery link.
   name: string;
-  // The admin who issued it. Null for a device link and for host recovery.
-  issuerName: string | null;
-  expiresAt: IsoDateTime;
+  // Missing: the admin who issued the link. Null for a device link and for host recovery.
+  issuer_name?: string | null;
+  // Missing: when the link expires.
+  expires_at?: IsoDateTime;
 }
 
-// POST /api/links/options { token } -> registration options, and a token bound to the challenge.
-// 400 invalid_token.
+// Server. POST /api/links/options { token } -> { options, token }. 400 invalid_token.
 export interface LinkOptionsResponse {
   token: string;
   options: PublicKeyCredentialCreationOptionsJSON;
 }
 
-// POST /api/links/verify { token, response } -> { ok: true }
-// 400 invalid_token or verification_failed. 409 invalid_link (consumed meanwhile) or
-// credential_exists.
-export interface LinkVerifyRequest {
-  token: string;
-  response: RegistrationResponseJSON;
+// Server. POST /api/links/verify { token, response } -> { ok, kind }.
+// 400 invalid_token or verification_failed. 409 invalid_link, credential_exists, or bootstrap_closed.
+export interface LinkVerifyResponse {
+  ok: true;
+  kind: LinkKind;
 }
 
-// --- Account (public and admin listener) ---
+// --- Account (server/src/accounts/account.ts and step-up.ts) ---
 
-// GET /api/account/me. 401 without a session.
-export interface Me {
-  id: string;
-  name: string;
+// Server. GET /api/account. 401 unauthenticated.
+export interface Account {
+  user_id: string;
+  display_name: string;
   role: Role;
-  timeZone: string;
+  // Missing: the user's time zone, shown in the account header.
+  time_zone?: string;
 }
 
 export interface Passkey {
   id: string;
-  // Provider name from the AAGUID, for example "iCloud Keychain". Null when unknown.
+  // Missing: the server should fill this from the AAGUID, for example "iCloud Keychain".
   name: string | null;
-  createdAt: IsoDateTime;
-  lastUsedAt: IsoDateTime | null;
+  created_at: IsoDateTime;
+  device_type: string;
+  aaguid: string | null;
+  // Missing.
+  last_used_at?: IsoDateTime | null;
 }
 
-// GET /api/account/passkeys
+// Server. GET /api/account/passkeys
 export interface PasskeyList {
   passkeys: Passkey[];
 }
 
-// Step-up (SDD 9.1): a fresh assertion with user verification, bound to the session, the action,
-// and the target when there is one. The verify call returns a single-use grant that the action
-// call consumes. Grants expire after 2 minutes.
-export type StepUpAction =
-  | "passkey.add"
-  | "passkey.remove"
-  | "device_link.create"
-  | "grant.revoke"
-  | "export";
-
-// POST /api/account/step-up/options { action, target? } -> { token, options }
-export interface StepUpOptionsRequest {
-  action: StepUpAction;
-  // Passkey id for passkey.remove, grant id for grant.revoke.
-  target?: string;
+export interface Grant {
+  id: string;
+  client_id: string;
+  client_name: string | null;
+  scopes: string[];
+  created_at: IsoDateTime;
+  // Missing.
+  last_used_at?: IsoDateTime | null;
 }
+
+// Server. GET /api/account/grants. Active grants only, newest first.
+export interface GrantList {
+  grants: Grant[];
+}
+
+// Server. Step-up (SDD 9.1). POST /api/account/step-up { action, target? } -> { options }.
+// The server stores a single-use challenge bound to the user, the session, and "<action>:<target>"
+// for 2 minutes. The protected request then carries the assertion itself as step_up, and the server
+// consumes the challenge in the same transaction as the action. Protected requests answer
+// 403 step_up_required without an assertion and 403 step_up_failed when it does not verify.
+export type StepUpAction = "device_link.create" | "passkey.remove" | "grant.revoke" | "export";
+
 export interface StepUpOptionsResponse {
-  token: string;
   options: PublicKeyCredentialRequestOptionsJSON;
 }
 
-// POST /api/account/step-up/verify { token, response } -> { stepUp }
-// 400 verification_failed when the assertion fails or the credential is not this user's.
-export interface StepUpVerifyRequest {
-  token: string;
-  response: AuthenticationResponseJSON;
-}
-export interface StepUpVerifyResponse {
-  stepUp: string;
-}
-
-// Every action below answers 403 step_up_required when the grant is missing, used, expired, or
-// bound to another action or target.
-
-// POST /api/account/passkeys/options { stepUp } -> { token, options }
-// POST /api/account/passkeys/verify { token, response } -> { passkey }
-export interface AddPasskeyOptionsResponse {
-  token: string;
-  options: PublicKeyCredentialCreationOptionsJSON;
-}
-export interface AddPasskeyVerifyResponse {
-  passkey: Passkey;
-}
-
-// POST /api/account/passkeys/:id/remove { stepUp } -> 204. 409 last_passkey.
-
-// POST /api/account/device-links { stepUp } -> { url, expiresAt }
-// The URL carries the code in its fragment: <origin>/link#code=<code>.
+// Server. POST /api/account/device-links { step_up } -> 201 IssuedLink, URL <origin>/link#code=<code>.
 export interface IssuedLink {
   url: string;
-  expiresAt: IsoDateTime;
+  expires_at: IsoDateTime;
 }
 
-export interface ConnectedApp {
-  grantId: string;
-  clientId: string;
-  // client_name from the cached CIMD document. Null when the document has none.
-  name: string | null;
-  scopes: string[];
-  connectedAt: IsoDateTime;
-  lastUsedAt: IsoDateTime | null;
-}
+// Server. POST /api/account/passkeys/:id/remove { step_up } -> { removed: true }.
+// Target: the passkey id. 404 not_found. 409 last_passkey.
 
-// GET /api/account/connected-apps. Active grants only.
-export interface ConnectedAppList {
-  apps: ConnectedApp[];
-}
+// Server. POST /api/account/grants/:id/revoke { step_up } -> { revoked: true }.
+// Target: the grant id. 404 not_found.
 
-// POST /api/account/connected-apps/:grantId/revoke { stepUp } -> 204
-
-// POST /api/account/export { stepUp, format } -> the file, with Content-Disposition: attachment.
+// Missing. POST /api/account/export { format, step_up } -> the file, with Content-Disposition:
+// attachment. Action "export", no target.
 export type ExportFormat = "json" | "csv";
 
-// --- Admin (admin listener only, admin role) ---
-
-export type UserStatus = "active" | "disabled" | "recovery_pending";
+// --- Admin (server/src/accounts/admin.ts; admin listener only, admin role) ---
 
 export interface AdminUser {
-  id: string;
-  name: string;
+  user_id: string;
+  display_name: string;
   role: Role;
-  passkeyCount: number;
-  connectedAppCount: number;
-  lastSignInAt: IsoDateTime | null;
-  status: UserStatus;
+  disabled_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+  passkeys: number;
+  // Missing: active grants.
+  connected_apps?: number;
+  // Missing.
+  last_sign_in_at?: IsoDateTime | null;
+  // Missing: true while an unused, unexpired recovery link exists for the user.
+  recovery_pending?: boolean;
 }
 
-// GET /api/admin/users
+// Server. GET /api/admin/users
 export interface AdminUserList {
   users: AdminUser[];
 }
 
-// POST /api/admin/invites { name } -> 201 IssuedLink, URL <origin>/invite#code=<code>.
-export interface CreateInviteRequest {
-  name: string;
-}
+// Server. POST /api/admin/invites { name } -> 201 IssuedLink.
+// Server. POST /api/admin/users/:id/recovery-links { reason } -> 201 IssuedLink. The reason has 3 to
+// 500 characters, or 400 invalid_request. 404 not_found.
+// Server. POST /api/admin/users/:id/disable {} -> { disabled: true }. 409 cannot_disable_self.
+// Server. POST /api/admin/users/:id/enable {} -> { enabled: true }.
 
 export type InviteStatus = "open" | "used" | "expired";
 
 export interface AdminInvite {
   id: string;
   name: string;
-  issuerName: string | null;
-  createdAt: IsoDateTime;
-  expiresAt: IsoDateTime;
+  issuer_name: string | null;
+  created_at: IsoDateTime;
+  expires_at: IsoDateTime;
   status: InviteStatus;
 }
 
-// GET /api/admin/invites. Newest first, last 30 days.
+// Missing. GET /api/admin/invites. Newest first, last 30 days.
 export interface AdminInviteList {
   invites: AdminInvite[];
 }
 
-// POST /api/admin/users/:userId/recovery-links { reason } -> 201 IssuedLink,
-// URL <origin>/recover#code=<code>. 400 invalid_request when the reason is empty.
-export interface CreateRecoveryLinkRequest {
-  reason: string;
-}
-
+// The kinds in server/src/audit.ts.
 export type AuditKind =
-  | "user.signed_in"
-  | "invite.created"
-  | "invite.redeemed"
-  | "passkey.added"
-  | "passkey.removed"
-  | "device_link.created"
-  | "device_link.redeemed"
-  | "recovery.created"
-  | "recovery.redeemed"
-  | "oauth.connected"
-  | "oauth.revoked"
-  | "data.exported";
+  | "oauth.grant_created"
+  | "oauth.grant_revoked"
+  | "account.bootstrapped"
+  | "account.invite_issued"
+  | "account.invite_redeemed"
+  | "account.device_link_issued"
+  | "account.device_link_redeemed"
+  | "account.recovery_issued"
+  | "account.recovered"
+  | "account.passkey_removed"
+  | "account.step_up"
+  | "account.disabled"
+  | "account.enabled"
+  | "auth.sign_in";
 
 export interface AuditEvent {
   id: string;
-  at: IsoDateTime;
+  user_id: string | null;
+  actor_id: string | null;
   // Unknown kinds render as their raw value, so the server can add kinds first.
   kind: AuditKind | (string & {});
-  actor: { id: string; name: string } | null;
-  user: { id: string; name: string } | null;
-  // Display fields only, for example { clientName: "ChatGPT" } or { inviteeName: "Sam" }.
-  meta: Record<string, string>;
+  meta: Record<string, unknown>;
+  at: IsoDateTime;
 }
 
-// GET /api/admin/audit?limit=<1..200>&before=<cursor>. Newest first.
+// Server. GET /api/admin/audit?limit=<1..500>. Newest first.
+// Missing: a before=<cursor> parameter and next_before in the response, for "Show older events".
 export interface AuditPage {
   events: AuditEvent[];
-  nextBefore: string | null;
+  next_before?: string | null;
 }

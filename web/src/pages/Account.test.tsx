@@ -1,46 +1,52 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConnectedApp, Passkey } from "../api/contract.ts";
+import type { Grant, Passkey } from "../api/contract.ts";
+import { browser } from "../lib/browser.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp, SESSION } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
 
 const PASSKEYS: Passkey[] = [
-  { id: "p1", name: "iCloud Keychain", createdAt: "2026-10-26T10:00:00Z", lastUsedAt: null },
-  { id: "p2", name: "1Password", createdAt: "2026-10-27T10:00:00Z", lastUsedAt: null },
+  { id: "p1", name: null, created_at: "2026-10-26T10:00:00Z", device_type: "multiDevice", aaguid: null },
+  {
+    id: "p2",
+    name: "1Password",
+    created_at: "2026-10-27T10:00:00Z",
+    device_type: "multiDevice",
+    aaguid: null,
+  },
 ];
 
-const APPS: ConnectedApp[] = [
+const GRANTS: Grant[] = [
   {
-    grantId: "g1",
-    clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
-    name: "Claude",
+    id: "g1",
+    client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    client_name: "Claude",
     scopes: ["macros:read", "macros:write"],
-    connectedAt: "2026-10-26T10:00:00Z",
-    lastUsedAt: null,
+    created_at: "2026-10-26T10:00:00Z",
   },
   {
-    grantId: "g2",
-    clientId: "https://claude.ai/oauth/claude-code-client-metadata",
-    name: null,
+    id: "g2",
+    client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+    client_name: null,
     scopes: ["macros:read"],
-    connectedAt: "2026-10-27T10:00:00Z",
-    lastUsedAt: null,
+    created_at: "2026-10-27T10:00:00Z",
   },
 ];
 
-const stepUpRoutes = {
-  "POST /api/account/step-up/options": json({ token: "step-token", options: { challenge: "s1" } }),
-  "POST /api/account/step-up/verify": json({ stepUp: "grant-1" }),
+const ASSERTION = { id: "assertion", type: "public-key" };
+const DEVICE_LINK = {
+  url: "https://macros.test/link#code=device-code",
+  expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
 };
 
 function accountRoutes(overrides = {}) {
   return mockFetch({
     "GET /get-session": json(SESSION),
-    "GET /api/account/me": json({ id: "u1", name: "Jordan", role: "admin", timeZone: "Europe/Dublin" }),
+    "GET /api/account": json({ user_id: "u1", display_name: "Jordan", role: "admin" }),
     "GET /api/account/passkeys": json({ passkeys: PASSKEYS }),
-    "GET /api/account/connected-apps": json({ apps: APPS }),
-    ...stepUpRoutes,
+    "GET /api/account/grants": json({ grants: GRANTS }),
+    "POST /api/account/step-up": json({ options: { challenge: "s1" } }),
     ...overrides,
   });
 }
@@ -55,22 +61,40 @@ describe("account page", () => {
     accountRoutes();
     renderApp("/account");
 
-    expect(await screen.findByText("Jordan · Time zone Europe/Dublin")).toBeInTheDocument();
-    expect(await screen.findByText("iCloud Keychain")).toBeInTheDocument();
-    expect(screen.getByText("Added 26 October 2026 · not used yet")).toBeInTheDocument();
+    expect(await screen.findByText("Jordan")).toBeInTheDocument();
+    expect(await screen.findByText("Synced passkey")).toBeInTheDocument();
+    expect(screen.getByText("Added 26 October 2026")).toBeInTheDocument();
     const apps = within(screen.getByRole("region", { name: "Connected apps" }));
     expect(apps.getByText("Read and write")).toBeInTheDocument();
     expect(apps.getByText("Claude Code")).toBeInTheDocument();
     expect(apps.getByText("Read only")).toBeInTheDocument();
   });
 
-  it("removes a passkey after a step-up bound to that passkey", async () => {
+  it("shows the time zone and last use when the server sends them", async () => {
+    accountRoutes({
+      "GET /api/account": json({
+        user_id: "u1",
+        display_name: "Jordan",
+        role: "admin",
+        time_zone: "Europe/Dublin",
+      }),
+      "GET /api/account/passkeys": json({
+        passkeys: [{ ...PASSKEYS[1], last_used_at: new Date().toISOString() }],
+      }),
+    });
+    renderApp("/account");
+
+    expect(await screen.findByText("Jordan · Time zone Europe/Dublin")).toBeInTheDocument();
+    expect(await screen.findByText(/Added 27 October 2026 · used/)).toBeInTheDocument();
+  });
+
+  it("removes a passkey with the assertion as step_up, bound to that passkey", async () => {
     let passkeys = PASSKEYS;
     const fetch = accountRoutes({
       "GET /api/account/passkeys": () => json({ passkeys }),
       "POST /api/account/passkeys/p2/remove": () => {
         passkeys = PASSKEYS.slice(0, 1);
-        return { status: 204 };
+        return json({ removed: true });
       },
     });
     const { user } = renderApp("/account");
@@ -78,20 +102,16 @@ describe("account page", () => {
     await user.click(await screen.findByRole("button", { name: "Remove 1Password, added 27 October 2026" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Removed 1Password.");
-    expect(fetch.find("POST", "/api/account/step-up/options")[0]?.body).toEqual({
+    expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({
       action: "passkey.remove",
       target: "p2",
     });
     expect(webauthn.get).toHaveBeenCalledWith({
       publicKey: { parsed: "request", options: { challenge: "s1" } },
     });
-    expect(fetch.find("POST", "/api/account/step-up/verify")[0]?.body).toEqual({
-      token: "step-token",
-      response: { id: "assertion", type: "public-key" },
-    });
-    expect(fetch.find("POST", "/api/account/passkeys/p2/remove")[0]?.body).toEqual({ stepUp: "grant-1" });
+    expect(fetch.find("POST", "/api/account/passkeys/p2/remove")[0]?.body).toEqual({ step_up: ASSERTION });
     await waitFor(() => expect(screen.queryByText("1Password")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: /Remove iCloud Keychain/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Remove Synced passkey/ })).toBeDisabled();
   });
 
   it("changes nothing when the step-up prompt closes", async () => {
@@ -107,41 +127,42 @@ describe("account page", () => {
     expect(fetch.find("POST", "/api/account/passkeys/p2/remove")).toHaveLength(0);
   });
 
-  it("adds a passkey with a step-up first", async () => {
-    const fetch = accountRoutes({
-      "POST /api/account/passkeys/options": json({ token: "reg-token", options: { challenge: "r1" } }),
-      "POST /api/account/passkeys/verify": json({ passkey: PASSKEYS[0] }),
-    });
+  it("explains a step-up that the server refuses", async () => {
+    accountRoutes({ "POST /api/account/passkeys/p2/remove": json({ error: "step_up_failed" }, 403) });
+    const { user } = renderApp("/account");
+
+    await user.click(await screen.findByRole("button", { name: /Remove 1Password/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "macros did not accept the passkey confirmation",
+    );
+  });
+
+  it("adds a passkey by creating a device link and opening it in this tab", async () => {
+    const assign = vi.spyOn(browser, "assign").mockImplementation(() => {});
+    const fetch = accountRoutes({ "POST /api/account/device-links": json(DEVICE_LINK, 201) });
     const { user } = renderApp("/account");
 
     await user.click(await screen.findByRole("button", { name: "Add a passkey" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Passkey added.");
-    expect(fetch.find("POST", "/api/account/step-up/options")[0]?.body).toEqual({ action: "passkey.add" });
-    expect(fetch.find("POST", "/api/account/passkeys/options")[0]?.body).toEqual({ stepUp: "grant-1" });
-    expect(fetch.find("POST", "/api/account/passkeys/verify")[0]?.body).toEqual({
-      token: "reg-token",
-      response: { id: "attestation", type: "public-key" },
-    });
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(DEVICE_LINK.url));
+    expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({ action: "device_link.create" });
+    expect(fetch.find("POST", "/api/account/device-links")[0]?.body).toEqual({ step_up: ASSERTION });
+    expect(screen.queryByText(DEVICE_LINK.url)).not.toBeInTheDocument();
   });
 
-  it("shows a device link once", async () => {
-    accountRoutes({
-      "POST /api/account/device-links": json({
-        url: "https://macros.test/link#code=device-code",
-        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-      }),
-    });
+  it("shows a device link for another device once", async () => {
+    accountRoutes({ "POST /api/account/device-links": json(DEVICE_LINK, 201) });
     const { user } = renderApp("/account");
 
     await user.click(await screen.findByRole("button", { name: "Link a device" }));
 
-    expect(await screen.findByText("https://macros.test/link#code=device-code")).toBeInTheDocument();
+    expect(await screen.findByText(DEVICE_LINK.url)).toBeInTheDocument();
     expect(screen.getByText(/Device link, expires in 10 minutes/)).toBeInTheDocument();
   });
 
   it("disconnects an app with a step-up bound to its grant", async () => {
-    const fetch = accountRoutes({ "POST /api/account/connected-apps/g1/revoke": { status: 204 } });
+    const fetch = accountRoutes({ "POST /api/account/grants/g1/revoke": json({ revoked: true }) });
     const { user } = renderApp("/account");
 
     await user.click(
@@ -149,19 +170,16 @@ describe("account page", () => {
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent("Disconnected Claude.");
-    expect(fetch.find("POST", "/api/account/step-up/options")[0]?.body).toEqual({
+    expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({
       action: "grant.revoke",
       target: "g1",
     });
-    expect(fetch.find("POST", "/api/account/connected-apps/g1/revoke")[0]?.body).toEqual({
-      stepUp: "grant-1",
-    });
+    expect(fetch.find("POST", "/api/account/grants/g1/revoke")[0]?.body).toEqual({ step_up: ASSERTION });
   });
 
   it("exports after a step-up and downloads the file", async () => {
-    const createObjectURL = vi.fn(() => "blob:export");
     // jsdom has no object URLs.
-    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:export"), revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const fetch = accountRoutes({
       "POST /api/account/export": new Response("{}", {
@@ -173,8 +191,11 @@ describe("account page", () => {
     await user.click(await screen.findByRole("button", { name: "Export JSON" }));
 
     expect(await screen.findByText("Export downloaded.")).toBeInTheDocument();
-    expect(fetch.find("POST", "/api/account/step-up/options")[0]?.body).toEqual({ action: "export" });
-    expect(fetch.find("POST", "/api/account/export")[0]?.body).toEqual({ stepUp: "grant-1", format: "json" });
+    expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({ action: "export" });
+    expect(fetch.find("POST", "/api/account/export")[0]?.body).toEqual({
+      format: "json",
+      step_up: ASSERTION,
+    });
     expect(click).toHaveBeenCalledOnce();
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("macros.json");
   });
