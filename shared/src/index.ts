@@ -4,6 +4,7 @@ export * from "./dates.ts";
 export * from "./goals.ts";
 export * from "./nutrients.ts";
 export * from "./quantity.ts";
+export * from "./ranking.ts";
 export type * from "./result.ts";
 export * from "./rounding.ts";
 export * from "./scaling.ts";
