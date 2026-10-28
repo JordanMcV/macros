@@ -57,6 +57,13 @@
       "when": 1793230259489,
       "tag": "0007_consent_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1793230978304,
+      "tag": "0008_auth_epoch",
+      "breakpoints": true
     }
   ]
 }

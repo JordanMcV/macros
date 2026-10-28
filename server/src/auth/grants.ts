@@ -9,9 +9,11 @@ import {
   oauthConsent,
   oauthGrants,
   oauthRefreshToken,
+  session,
   userProfiles,
 } from "../db/schema.ts";
 import { log } from "../log.ts";
+import { refuseIfExchangeTooSlow } from "./exchange-clock.ts";
 import { type HookContext, rawForm } from "./oauth-guard.ts";
 
 const TOMBSTONE_RETENTION = "1 hour";
@@ -31,7 +33,31 @@ function hashFromHook(ctx: HookContext, token: string, type: "authorization_code
   return getOAuthProviderApi(ctx as unknown as ProviderContext, plugin.options).hashToken(token, type);
 }
 
-const activeUser = and(isNull(oauthGrants.revokedAt), isNull(userProfiles.disabledAt));
+// Active: not revoked, user not suspended, and made under the user's current auth epoch.
+const activeUser = and(
+  isNull(oauthGrants.revokedAt),
+  isNull(userProfiles.disabledAt),
+  eq(oauthGrants.authEpoch, userProfiles.authEpoch),
+);
+
+async function authorizingEpoch(
+  db: Db,
+  userId: string,
+  sessionId: string | undefined,
+): Promise<number | undefined> {
+  if (!sessionId) return undefined;
+  const [row] = await db
+    .select({
+      sessionEpoch: session.authEpoch,
+      profileEpoch: userProfiles.authEpoch,
+      disabledAt: userProfiles.disabledAt,
+    })
+    .from(session)
+    .innerJoin(userProfiles, eq(userProfiles.userId, session.userId))
+    .where(and(eq(session.id, sessionId), eq(session.userId, userId)));
+  if (!row || row.disabledAt || row.sessionEpoch !== row.profileEpoch) return undefined;
+  return row.profileEpoch;
+}
 
 // Rotated rows stay in oauth_refresh_token, so this also resolves a token inside the reuse window.
 async function activeGrantForRefreshToken(db: Db, tokenHash: string) {
@@ -56,19 +82,24 @@ function revokeByCode(db: Pick<Db, "update">, authorizationCodeId: string, reaso
 export function grantBinding(db: Db, pause?: GrantPause): OAuthProviderExtension {
   return {
     claims: {
-      async accessToken({ ctx, opts, user, client, scopes, grantType }) {
+      async accessToken({ ctx, opts, user, client, scopes, grantType, sessionId }) {
         const body = ctx.body as Record<string, unknown>;
         const { hashToken } = getOAuthProviderApi(ctx, opts);
 
         if (grantType === "authorization_code" && user && typeof body.code === "string") {
           const authorizationCodeId = await hashToken(body.code, "authorization_code");
+          refuseIfExchangeTooSlow();
+          // The grant inherits the auth epoch of the session that approved the code. A recovery or
+          // suspension since then deletes that session or moves the epoch, and the grant is born dead.
+          const authEpoch = await authorizingEpoch(db, user.id, sessionId);
+          if (authEpoch === undefined) throw invalidGrant("The authorizing session is no longer valid.");
           await pause?.("before-insert");
           // Insert first, then look for a tombstone. recordCodeReplay writes the tombstone first,
           // then revokes. Under READ COMMITTED with autocommit statements, either its UPDATE sees
           // this grant or this SELECT sees its tombstone; no interleaving escapes both.
           const [grant] = await db
             .insert(oauthGrants)
-            .values({ authorizationCodeId, userId: user.id, clientId: client.clientId, scopes })
+            .values({ authorizationCodeId, userId: user.id, clientId: client.clientId, scopes, authEpoch })
             .returning({ id: oauthGrants.id });
           if (!grant) throw new Error("grant insert returned no row");
           const [replayed] = await db

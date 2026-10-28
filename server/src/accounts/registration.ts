@@ -8,6 +8,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
+import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
 import { revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -132,10 +133,15 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
           const [admin] = await tx.select().from(userProfiles).where(eq(userProfiles.role, "admin")).limit(1);
           if (admin) throw new RedemptionError(409, "bootstrap_closed");
         }
+        // An existing account's profile row is locked before its link or passkeys are touched.
+        const profile =
+          kind === "device" || kind === "recovery" ? await lockProfile(tx, token.sub) : undefined;
+        if ((kind === "device" || kind === "recovery") && !profile)
+          throw new RedemptionError(409, "invalid_link");
         const link = await consumeLink(tx, token.lnk, kind, token.sub);
         if (!link || (link.targetUserId && link.targetUserId !== token.sub))
           throw new RedemptionError(409, "invalid_link");
-        await applyLink(tx, config, token, link);
+        await applyLink(tx, config, token, link, profile);
         // Same encoding as @better-auth/passkey verify-registration, so its sign-in reads this row.
         await tx
           .insert(passkey)
@@ -183,6 +189,7 @@ const AUDIT_KIND = {
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Link = typeof accountLinks.$inferSelect;
+type Profile = typeof userProfiles.$inferSelect;
 
 async function subjectName(db: Db, link: Link): Promise<string> {
   if (link.kind === "bootstrap") return "Administrator";
@@ -199,7 +206,7 @@ async function issuerName(db: Db, link: Link): Promise<string | null> {
   return profile?.displayName ?? null;
 }
 
-async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link) {
+async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link, profile?: Profile) {
   if (link.kind === "bootstrap" || link.kind === "invite") {
     const name = link.kind === "bootstrap" ? "Administrator" : (link.inviteeName ?? "New user");
     await tx.insert(user).values({ id: token.sub, name, email: `${token.sub}@users.macros.invalid` });
@@ -211,15 +218,16 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     });
     return;
   }
-  const [profile] = await tx
-    .select()
-    .from(userProfiles)
-    .where(eq(userProfiles.userId, token.sub))
-    .for("update");
   if (!profile) throw new RedemptionError(409, "invalid_link");
-  if (link.kind === "device" && profile.disabledAt) throw new RedemptionError(409, "invalid_link");
+  // A device link is good only under the auth epoch it was issued in: a recovery or suspension since
+  // then makes it useless, even if it was issued while the recovery ran.
+  if (link.kind === "device" && (profile.disabledAt || link.authEpoch !== profile.authEpoch)) {
+    throw new RedemptionError(409, "invalid_link");
+  }
   if (link.kind === "recovery") {
-    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, and open device links all go.
+    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, and open device links all go,
+    // and the new epoch makes anything already in flight for this account useless.
+    await bumpEpoch(tx, token.sub);
     await tx.delete(passkey).where(eq(passkey.userId, token.sub));
     await tx.delete(session).where(eq(session.userId, token.sub));
     await revokeAllGrants(tx, token.sub, "recovery");

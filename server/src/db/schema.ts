@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -25,6 +25,9 @@ export const userProfiles = pgTable(
       .notNull()
       .default("member"),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    // Recovery and suspension increment it. Sessions, grants, device links, and step-up challenges
+    // carry the value they were made under, and are valid only while it still matches.
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull().default(0),
     ...timestamps,
   },
   (table) => [check("user_profiles_role_check", sql`${table.role} in ('admin', 'member')`)],
@@ -46,6 +49,8 @@ export const accountLinks = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     consumedUserId: text("consumed_user_id"),
+    // The target's auth epoch when a device link was issued.
+    authEpoch: bigint("auth_epoch", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -87,6 +92,8 @@ export const oauthGrants = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull(),
     scopes: text("scopes").array().notNull(),
+    // The auth epoch of the session that authorized the code.
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     revokedReason: text("revoked_reason"),
@@ -115,6 +122,7 @@ export const stepUpChallenges = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     sessionId: text("session_id").notNull(),
     scope: text("scope").notNull(),
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
   },

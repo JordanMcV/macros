@@ -75,12 +75,18 @@ export function accountRoutes(deps: Deps) {
   return app;
 }
 
-export async function issueDeviceLink(db: Pick<Db, "transaction">, config: Config, userId: string) {
+export async function issueDeviceLink(
+  db: Pick<Db, "transaction">,
+  config: Config,
+  userId: string,
+  authEpoch: number,
+) {
   const link = await db.transaction(async (tx) => {
     const issued = await issueLink(tx, config.PUBLIC_ORIGIN, {
       kind: "device",
       targetUserId: userId,
       issuedBy: userId,
+      authEpoch,
     });
     await audit(tx, {
       kind: "account.device_link_issued",

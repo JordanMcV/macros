@@ -8,10 +8,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
 import type { Auth } from "../auth/auth.ts";
+import { lockProfile } from "../auth/epoch.ts";
 import { revokeGrant } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { passkey, stepUpChallenges, userProfiles } from "../db/schema.ts";
+import { passkey, stepUpChallenges, type userProfiles } from "../db/schema.ts";
 import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
 import { describeError, log } from "../log.ts";
@@ -27,8 +28,9 @@ export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 export const stepUpScope = (action: StepUpAction, target?: string) => `${action}:${target ?? ""}`;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Profile = typeof userProfiles.$inferSelect;
 
-class StepUpError extends Error {
+export class StepUpError extends Error {
   readonly status: 403 | 404 | 409;
   readonly code: string;
   constructor(status: 403 | 404 | 409, code: string) {
@@ -55,12 +57,12 @@ const challengeOf = (response: AuthenticationResponseJSON) => {
 
 // Verifies the assertion against an open challenge for this session and scope, then runs the
 // action. Consuming the challenge and the action share one transaction, so a step-up is used once.
-async function withStepUp<T>(
+export async function withStepUp<T>(
   deps: Deps,
   user: SessionUser,
   scope: string,
   response: unknown,
-  action: (tx: Tx) => Promise<T>,
+  action: (tx: Tx, profile: Profile) => Promise<T>,
 ): Promise<T> {
   const parsed = response as AuthenticationResponseJSON | undefined;
   const challenge = parsed?.response?.clientDataJSON ? challengeOf(parsed) : undefined;
@@ -93,6 +95,11 @@ async function withStepUp<T>(
   if (!verification.verified) throw new StepUpError(403, "step_up_failed");
 
   return deps.db.transaction(async (tx) => {
+    // Profile first, then challenge and credential: one lock order for every account change.
+    const profile = await lockProfile(tx, user.id);
+    if (!profile || profile.disabledAt || profile.authEpoch !== user.authEpoch) {
+      throw new StepUpError(403, "step_up_failed");
+    }
     const [consumed] = await tx
       .update(stepUpChallenges)
       .set({ consumedAt: sql`now()` })
@@ -102,18 +109,22 @@ async function withStepUp<T>(
           eq(stepUpChallenges.userId, user.id),
           eq(stepUpChallenges.sessionId, user.sessionId),
           eq(stepUpChallenges.scope, scope),
+          eq(stepUpChallenges.authEpoch, profile.authEpoch),
           isNull(stepUpChallenges.consumedAt),
           gt(stepUpChallenges.expiresAt, sql`now()`),
         ),
       )
       .returning();
     if (!consumed) throw new StepUpError(403, "step_up_failed");
-    await tx
+    // Zero rows means the credential was removed after the assertion was read: fail closed.
+    const counted = await tx
       .update(passkey)
       .set({ counter: verification.authenticationInfo.newCounter })
-      .where(eq(passkey.id, credential.id));
+      .where(and(eq(passkey.id, credential.id), eq(passkey.userId, user.id)))
+      .returning({ id: passkey.id });
+    if (counted.length !== 1) throw new StepUpError(403, "step_up_failed");
     await audit(tx, { kind: "account.step_up", userId: user.id, actorId: user.id, meta: { scope } });
-    return action(tx);
+    return action(tx, profile);
   });
 }
 
@@ -144,6 +155,7 @@ export function stepUpRoutes(deps: Deps) {
       challenge: options.challenge,
       userId: user.id,
       sessionId: user.sessionId,
+      authEpoch: user.authEpoch,
       scope: stepUpScope(request.data.action, request.data.target),
       expiresAt: new Date(Date.now() + CHALLENGE_LIFETIME_MS),
     });
@@ -158,7 +170,7 @@ export function stepUpRoutes(deps: Deps) {
         user,
         stepUpScope("device_link.create"),
         (await body(c)).step_up,
-        (tx) => issueDeviceLink(tx, config, user.id),
+        (tx, profile) => issueDeviceLink(tx, config, user.id, profile.authEpoch),
       );
       return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
     } catch (error) {
@@ -172,8 +184,7 @@ export function stepUpRoutes(deps: Deps) {
     const id = c.req.param("id");
     try {
       await withStepUp(deps, user, stepUpScope("passkey.remove", id), (await body(c)).step_up, async (tx) => {
-        // The row lock on the user serializes removals, so two at once cannot both pass the count.
-        await tx.select().from(userProfiles).where(eq(userProfiles.userId, user.id)).for("update");
+        // withStepUp holds the profile row lock, so two removals cannot both pass the count.
         const [{ total } = { total: 0 }] = await tx
           .select({ total: count() })
           .from(passkey)

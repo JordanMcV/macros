@@ -37,8 +37,9 @@ const servers = [
   ),
 ];
 
-// A bounded request lifetime: oauth_code_replays keeps tombstones for one hour (grants.ts), which is
-// safe only while no token exchange can stay in flight longer than that.
+// Bounds how long a request may take to arrive. The one-hour tombstone retention (grants.ts) rests on
+// the exchange's own five-minute limit (auth/exchange-clock.ts), because this does not bound how
+// long a handler runs.
 const REQUEST_TIMEOUT_MS = 30_000;
 for (const server of servers) {
   if ("requestTimeout" in server) {

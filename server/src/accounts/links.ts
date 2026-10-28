@@ -28,6 +28,7 @@ export async function issueLink(
     issuedBy?: string | null;
     reason?: string | null;
     inviteeName?: string | null;
+    authEpoch?: number | null;
   },
 ) {
   // 128 bits. The code travels in the URL fragment, so it stays out of logs and Referer headers.
@@ -42,6 +43,7 @@ export async function issueLink(
       issuedBy: link.issuedBy ?? null,
       reason: link.reason ?? null,
       inviteeName: link.inviteeName ?? null,
+      authEpoch: link.authEpoch ?? null,
       expiresAt,
     })
     .returning({ id: accountLinks.id });

@@ -1,8 +1,10 @@
-import { and, desc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
 import type { Auth } from "../auth/auth.ts";
+import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
+import { revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { accountLinks, auditEvents, session, userProfiles } from "../db/schema.ts";
@@ -132,19 +134,20 @@ export function adminRoutes(deps: Deps) {
     return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
   });
 
-  // Suspension: sessions end now; grants are refused while it lasts and work again on re-enable.
+  // Suspension: sessions end, grants are revoked, and the epoch moves, so nothing authenticated
+  // before it (a sign-in or a code exchange in flight) survives. Re-enabling does not bring them
+  // back; the user signs in and reconnects apps again.
   app.post("/api/admin/users/:id/disable", async (c) => {
     const target = c.req.param("id");
     const actor = c.get("user").id;
     if (target === actor) return c.json({ error: "cannot_disable_self" }, 409);
     const done = await db.transaction(async (tx) => {
-      const [profile] = await tx
-        .update(userProfiles)
-        .set({ disabledAt: new Date() })
-        .where(and(eq(userProfiles.userId, target), isNull(userProfiles.disabledAt)))
-        .returning();
-      if (!profile) return false;
+      const profile = await lockProfile(tx, target);
+      if (!profile || profile.disabledAt) return false;
+      await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, target));
+      await bumpEpoch(tx, target);
       await tx.delete(session).where(eq(session.userId, target));
+      await revokeAllGrants(tx, target, "suspended");
       await audit(tx, { kind: "account.disabled", userId: target, actorId: actor });
       return true;
     });
@@ -154,20 +157,17 @@ export function adminRoutes(deps: Deps) {
   app.post("/api/admin/users/:id/enable", async (c) => {
     const target = c.req.param("id");
     const actor = c.get("user").id;
+    if (target === actor) return c.json({ error: "not_found" }, 404);
     const done = await db.transaction(async (tx) => {
-      const [profile] = await tx
-        .update(userProfiles)
-        .set({ disabledAt: null })
-        .where(and(eq(userProfiles.userId, target), ne(userProfiles.userId, actor)))
-        .returning();
-      if (!profile) return false;
+      const profile = await lockProfile(tx, target);
+      if (!profile?.disabledAt) return false;
+      await tx.update(userProfiles).set({ disabledAt: null }).where(eq(userProfiles.userId, target));
       await audit(tx, { kind: "account.enabled", userId: target, actorId: actor });
       return true;
     });
     return done ? c.json({ enabled: true }) : c.json({ error: "not_found" }, 404);
   });
 
-  // AuditPage, newest first. `before` is the opaque cursor from next_before; limit is 1..200.
   app.get("/api/admin/audit", async (c) => {
     const limit = Math.min(Math.max(Math.trunc(Number(c.req.query("limit"))) || 100, 1), 200);
     const cursor = decodeCursor(c.req.query("before"));

@@ -4,9 +4,8 @@ import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware } from "better-auth/api";
+import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
 import { audit } from "../audit.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -15,6 +14,7 @@ import { CLIENT_IP_HEADER } from "../http/edge.ts";
 import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
 import { consumeConsentRequest, recordConsentRequest } from "./consent-binding.ts";
+import { captureSignInEpoch, dropStaleSession, stampSession } from "./epoch.ts";
 import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
 import { checkOAuthClient } from "./oauth-guard.ts";
 
@@ -49,6 +49,8 @@ export interface AuthOverrides {
   // Tests only: the disabled-path controls build an instance without the list.
   disabledPaths?: string[];
   grantPause?: GrantPause;
+  // Test seam: runs as a session is about to be created, after the sign-in captured its epoch.
+  sessionPause?: () => Promise<void>;
 }
 
 export const mcpResource = (config: Config) => `${config.PUBLIC_ORIGIN}/mcp`;
@@ -79,21 +81,17 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
     // Only users with a profile that is not suspended get a session. Recovery and suspension delete
     // existing sessions in their own transactions.
+    // The auth epoch the session was created under (epoch.ts). Never set by a client.
+    session: {
+      additionalFields: { authEpoch: { type: "number", required: false, input: false } },
+    },
     databaseHooks: {
       session: {
         create: {
           before: async (session) => {
-            const [profile] = await db
-              .select()
-              .from(schema.userProfiles)
-              .where(eq(schema.userProfiles.userId, session.userId));
-            if (!profile || profile.disabledAt) {
-              log.warn("[Auth] Session refused", {
-                user_id: session.userId,
-                reason: profile ? "suspended" : "no_profile",
-              });
-              return false;
-            }
+            await overrides.sessionPause?.();
+            const stamp = await stampSession(db, session.userId);
+            return stamp ? { data: { ...session, ...stamp } } : false;
           },
           after: async (session) => {
             await audit(db, { kind: "auth.sign_in", userId: session.userId, actorId: session.userId });
@@ -103,6 +101,8 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        await dropStaleSession(ctx, db, getSessionFromCtx);
+        await captureSignInEpoch(ctx, db);
         await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
         await checkRefreshGrant(ctx, db);
         await consumeConsentRequest(ctx, db);

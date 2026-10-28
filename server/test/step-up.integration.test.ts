@@ -132,7 +132,28 @@ describe.skipIf(!testDatabaseKind)(`step-up (${testDatabaseKind})`, () => {
         browser.json(`/api/account/passkeys/${a}/remove`, { step_up: upA }),
         browser.json(`/api/account/passkeys/${b}/remove`, { step_up: upB }),
       ]);
-      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      // The loser fails closed: 409 if its target is now the last passkey, 403 if its own asserting
+      // credential was the one removed.
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses[0]).toBe(200);
+      expect([403, 409]).toContain(statuses[1]);
+      expect(await passkeyIds(userId)).toHaveLength(1);
+    });
+
+    it("handles two concurrent removals asserting with different credentials without deadlock", async () => {
+      const { userId, browser, authenticator: first } = await signedIn();
+      const second = await addPasskey(browser, first);
+      const [a, b] = await passkeyIds(userId);
+      // first asserts to remove b; second asserts to remove a.
+      const upFirst = await stepUp(browser, first, "passkey.remove", b);
+      const upSecond = await stepUp(browser, second, "passkey.remove", a);
+      const results = await Promise.all([
+        browser.json(`/api/account/passkeys/${b}/remove`, { step_up: upFirst }),
+        browser.json(`/api/account/passkeys/${a}/remove`, { step_up: upSecond }),
+      ]);
+      const statuses = results.map((r) => r.status).sort();
+      expect(statuses[0]).toBe(200);
+      expect([403, 409]).toContain(statuses[1]);
       expect(await passkeyIds(userId)).toHaveLength(1);
     });
   });
