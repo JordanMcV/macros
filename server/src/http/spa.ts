@@ -5,11 +5,30 @@ import { log } from "../log.ts";
 import type { Listener } from "./edge.ts";
 
 // Plan step 1.11: the SPA (web/, built by Vite) is served by this process. Only an explicit list of
-// paths returns index.html; everything else keeps the JSON 404.
+// paths returns index.html; everything else keeps the JSON 404. The diary pages (M4) are on both
+// listeners.
+const SHARED_PAGES = [
+  "/",
+  "/sign-in",
+  "/consent",
+  "/link",
+  "/account",
+  "/error",
+  "/diary",
+  "/foods",
+  "/foods/new",
+  "/goals",
+  "/reports",
+];
+
 export const SPA_PATHS: Record<Listener, readonly string[]> = {
-  public: ["/", "/sign-in", "/consent", "/link", "/account"],
-  admin: ["/", "/sign-in", "/consent", "/link", "/account", "/admin", "/admin/invites", "/admin/audit"],
+  public: SHARED_PAGES,
+  admin: [...SHARED_PAGES, "/admin", "/admin/invites", "/admin/audit"],
 };
+
+// Pages with a date segment. The pattern takes the YYYY-MM-DD shape only; the SPA checks the date.
+const ISO_DATE_SEGMENT = ":date{[0-9]{4}-[0-9]{2}-[0-9]{2}}";
+export const SPA_PATTERNS = [`/diary/${ISO_DATE_SEGMENT}`, `/diary/${ISO_DATE_SEGMENT}/add`];
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -71,7 +90,9 @@ export function mountSpa(app: Hono<any>, listener: Listener, distDir: string) {
     }
     return c.body(new Uint8Array(index), 200, HTML_HEADERS);
   };
-  for (const path of SPA_PATHS[listener]) app.get(path, serveIndex);
+  for (const path of [...SPA_PATHS[listener], ...SPA_PATTERNS]) app.get(path, serveIndex);
+  // The allowlist lets /diary/ through as a prefix; anything the patterns miss stops here.
+  app.get("/diary/*", notFound);
 
   // Vite names assets by content hash, so they never change under a name.
   app.get("/assets/*", async (c) => {

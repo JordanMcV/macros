@@ -16,8 +16,8 @@ export interface McpCallResult {
 export async function callTool(
   url: string,
   accessToken: string,
-  name = "whoami",
-  args: Record<string, unknown> = {},
+  name = "get_day",
+  args: Record<string, unknown> = { date: "today" },
   mode: Negotiation = MODERN,
 ): Promise<McpCallResult> {
   let failure: { status: number; challenge: string | null } | undefined;

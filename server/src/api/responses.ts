@@ -1,9 +1,11 @@
 import type { Context } from "hono";
+import { z } from "zod";
 import type { SessionUser } from "../http/session.ts";
 import { webScope } from "../repository/index.ts";
 
-// Service errors to the HTTP statuses of web/src/api/diary-contract.ts on m4/web. Any code not
-// listed (invalid_request, the date, zone, and quantity codes) answers 400.
+// Service errors to the HTTP statuses of web/src/api/diary-contract.ts, for every /api route of the
+// diary, foods, goals, and reports. Any code not listed (invalid_request, the date, zone, and
+// quantity codes, not_rescalable) answers 400.
 const STATUS: Record<string, 404 | 409> = {
   not_found: 404,
   food_not_found: 404,
@@ -15,10 +17,25 @@ const STATUS: Record<string, 404 | 409> = {
   idempotency_conflict: 409,
 };
 
-// The service's detail fields (food_ids, operation_id, ...) pass through.
+// The service's detail fields (current_version, food_ids, operation_id, ...) pass through.
 export function serviceError(c: Context, error: { code: string } & Record<string, unknown>) {
   const { code, ...detail } = error;
-  return c.json({ error: code, ...detail }, STATUS[code] ?? 400);
+  return c.json(
+    { error: code === "invalid_input" ? "invalid_request" : code, ...detail },
+    STATUS[code] ?? 400,
+  );
+}
+
+// A body or parameter that fails its zod schema, with the issues for the form.
+export function invalidRequest(c: Context, error: z.ZodError) {
+  return c.json(
+    {
+      error: "invalid_request",
+      message: z.prettifyError(error),
+      issues: error.issues.map((issue) => ({ path: issue.path.map(String), message: issue.message })),
+    },
+    400,
+  );
 }
 
 export function invalidQuery(c: Context, message: string) {

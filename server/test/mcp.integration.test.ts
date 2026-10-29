@@ -32,17 +32,51 @@ describe.skipIf(!testDatabaseKind)(`MCP over Streamable HTTP (${testDatabaseKind
     return tokens.body.access_token as string;
   }
 
-  it("serves the placeholder tool to a read-only token over the 2026-07-28 protocol", async () => {
+  it("serves the diary tools to a read-only token over the 2026-07-28 protocol", async () => {
     const res = await callTool(stack.mcpUrl, await token("macros:read offline_access"));
     expect(res.status, String(res.error)).toBe(200);
-    expect(res.tools).toEqual(["whoami"]);
-    expect(res.result?.structuredContent).toMatchObject({ scopes: ["macros:read", "offline_access"] });
+    expect(res.tools?.sort()).toEqual([
+      "copy_meal",
+      "delete_entries",
+      "get_day",
+      "log_foods",
+      "quick_add",
+      "set_day",
+      "undo",
+      "update_entry",
+    ]);
+    expect(res.result?.structuredContent).toMatchObject({
+      time_zone: "Europe/London",
+      totals: { entries: 0 },
+    });
   });
 
   it("rejects a 2025-era client when MCP_LEGACY is reject, and serves it when stateless", async () => {
     const accessToken = await token();
-    expect((await callTool(stack.mcpUrl, accessToken, "whoami", {}, "legacy")).status).not.toBe(200);
-    expect((await callTool(legacy.mcpUrl, accessToken, "whoami", {}, "legacy")).status).toBe(200);
+    expect(
+      (await callTool(stack.mcpUrl, accessToken, "get_day", { date: "today" }, "legacy")).status,
+    ).not.toBe(200);
+    expect((await callTool(legacy.mcpUrl, accessToken, "get_day", { date: "today" }, "legacy")).status).toBe(
+      200,
+    );
+  });
+
+  it("refuses a write to a read-only token over the 2025 protocol too", async () => {
+    const res = await callTool(
+      legacy.mcpUrl,
+      await token("macros:read offline_access"),
+      "quick_add",
+      {
+        idempotency_key: "legacy-scope-0001",
+        date: "2026-10-26",
+        meal: "snacks",
+        label: "Tea",
+        energy_kcal: 20,
+      },
+      "legacy",
+    );
+    expect(res.status).toBe(403);
+    expect(res.challenge).toContain('error="insufficient_scope"');
   });
 
   it("answers GET and DELETE on /mcp with 405", async () => {
