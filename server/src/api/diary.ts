@@ -10,7 +10,7 @@ import {
   updateEntry,
 } from "@macros/shared";
 import { type Context, Hono } from "hono";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/client.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
@@ -25,8 +25,8 @@ interface Deps {
 
 type Tool = { inputSchema: z.ZodType; outputSchema: z.ZodType };
 
-// Contract: web/src/api/diary-contract.ts on m4/web. Codes not listed answer 400 with the code itself
-// (the QuantityError codes, invalid_date, invalid_time_zone, not_rescalable).
+// Contract: web/src/api/diary-contract.ts on m4/web. Codes not listed answer 400 (invalid_date,
+// invalid_time_zone, the QuantityError codes, not_rescalable).
 const STATUS: Record<string, 404 | 409> = {
   not_found: 404,
   food_not_found: 404,
@@ -38,13 +38,12 @@ const STATUS: Record<string, 404 | 409> = {
   idempotency_conflict: 409,
 };
 
-// The contract names one 404 code for anything the user cannot see.
-const PUBLIC_CODE: Record<string, string> = { food_not_found: "not_found", invalid_input: "invalid_request" };
-
+// The service's detail fields (current_version, entry_ids, food_id, ...) pass through.
 export function diaryErrorResponse(c: Context, error: DiaryError) {
+  const { code, ...detail } = error;
   return c.json(
-    { error: PUBLIC_CODE[error.code] ?? error.code, message: error.message },
-    STATUS[error.code] ?? 400,
+    { error: code === "invalid_input" ? "invalid_request" : code, ...detail },
+    STATUS[code] ?? 400,
   );
 }
 
@@ -52,6 +51,7 @@ export function invalidRequest(c: Context, error: z.ZodError) {
   return c.json(
     {
       error: "invalid_request",
+      message: z.prettifyError(error),
       issues: error.issues.map((issue) => ({ path: issue.path.map(String), message: issue.message })),
     },
     400,

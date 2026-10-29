@@ -93,6 +93,7 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("invalid_request");
+    expect(res.body.message).toContain("date");
     expect(res.body.issues.map((issue: { path: string[] }) => issue.path[0]).sort()).toEqual([
       "date",
       "items",
@@ -186,7 +187,10 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
       version: entry.version,
       meal: "dinner",
     });
-    expect(stale).toMatchObject({ status: 409, body: { error: "version_conflict" } });
+    expect(stale).toMatchObject({
+      status: 409,
+      body: { error: "version_conflict", current_version: updated.items[0]?.version },
+    });
 
     const copied = await write(browser, copyMeal, "copy-meal", {
       idempotency_key: idempotencyKey(),
@@ -317,7 +321,7 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
         meal: "lunch",
         items: [{ food_id: custom, grams: 50 }],
       });
-      expect(res).toMatchObject({ status: 404, body: { error: "not_found" } });
+      expect(res).toMatchObject({ status: 404, body: { error: "food_not_found", food_id: custom } });
     });
 
     it("cannot update, delete, or undo another user's entries and operations", async () => {
