@@ -1,8 +1,8 @@
 import type { Result } from "@macros/shared";
 import { and, asc, between, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { dayRecords, diaryEntries, goals } from "../db/schema.ts";
+import { dayRecords, diaryEntries, foods, goals } from "../db/schema.ts";
 import { foodsFor } from "./foods.ts";
-import type { Executor, UserScope } from "./scope.ts";
+import { type Executor, foodVisible, type UserScope } from "./scope.ts";
 
 export type Entry = typeof diaryEntries.$inferSelect;
 export type EntryInput = Omit<
@@ -186,7 +186,9 @@ export interface FoodHistory {
 export const HISTORY_DAYS = 90;
 
 export function historyFor(executor: Executor, scope: UserScope) {
-  const base = and(owned(scope), live, isNotNull(diaryEntries.foodId));
+  // Only foods the user can still see count, filtered before grouping and limiting, so a hidden food
+  // never takes a place in recent or frequent.
+  const base = and(owned(scope), live, isNotNull(diaryEntries.foodId), foodVisible(scope));
   const windowed = sql<number>`count(*) filter (where ${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS}))`;
   const lastAt = sql<Date>`max(${diaryEntries.recordedAt})`;
   // The newest entry per food breaks ties by id, so the last quantity is deterministic.
@@ -225,6 +227,7 @@ export function historyFor(executor: Executor, scope: UserScope) {
         executor
           .select(select)
           .from(diaryEntries)
+          .innerJoin(foods, eq(foods.id, diaryEntries.foodId))
           .where(and(base, inArray(diaryEntries.foodId, [...foodIds])))
           .groupBy(diaryEntries.foodId),
       );
@@ -237,6 +240,7 @@ export function historyFor(executor: Executor, scope: UserScope) {
         executor
           .select(select)
           .from(diaryEntries)
+          .innerJoin(foods, eq(foods.id, diaryEntries.foodId))
           .where(base)
           .groupBy(diaryEntries.foodId)
           .orderBy(desc(lastAt), asc(diaryEntries.foodId))
@@ -250,6 +254,7 @@ export function historyFor(executor: Executor, scope: UserScope) {
         executor
           .select(select)
           .from(diaryEntries)
+          .innerJoin(foods, eq(foods.id, diaryEntries.foodId))
           .where(and(base, sql`${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS})`))
           .groupBy(diaryEntries.foodId)
           .orderBy(desc(windowed), desc(lastAt), asc(diaryEntries.foodId))

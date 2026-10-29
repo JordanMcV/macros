@@ -705,6 +705,12 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         await a.undo({ idempotency_key: key(), operation_id: copied.operation_id }),
       );
       expect(undone).toMatchObject({ date: "2026-09-30", items: [] });
+      // The undo of the undo keeps the copy's date: each operation's result carries it.
+      const redone = output(
+        undo,
+        await a.undo({ idempotency_key: key(), operation_id: undone.operation_id }),
+      );
+      expect(redone).toMatchObject({ date: "2026-09-30", items: [], days: [{ date: "2026-09-30" }] });
     });
   });
 

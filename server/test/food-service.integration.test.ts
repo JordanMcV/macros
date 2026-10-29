@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { createFood, normaliseSearchText, searchFoods, unknownNutrients } from "@macros/shared";
+import {
+  createFood,
+  HISTORY_BOOST_MAX,
+  MAX_TOTAL_BOOST,
+  normaliseSearchText,
+  searchFoods,
+  unknownNutrients,
+} from "@macros/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { diaryEntries, foodServings, foods, user } from "../src/db/schema.ts";
@@ -7,7 +14,7 @@ import { foodFingerprint } from "../src/diary/fingerprint.ts";
 import { nutrientsOf } from "../src/diary/present.ts";
 import { type DiaryService, diaryService } from "../src/diary/service.ts";
 import { type FoodService, foodService } from "../src/foods/service.ts";
-import type { UserScope } from "../src/repository/index.ts";
+import { dataFor, type UserScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 let keyCounter = 0;
@@ -40,7 +47,18 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
   let b: FoodService;
   let aliceDiary: DiaryService;
   const now = () => new Date("2026-10-26T12:00:00Z");
-  const ids = { sweet: "", unsweet: "", bread: "", slice: "", cofid: "", coke: "", retired: "", france: "" };
+  const ids = {
+    sweet: "",
+    unsweet: "",
+    bread: "",
+    slice: "",
+    cofid: "",
+    coke: "",
+    retired: "",
+    france: "",
+    milkLitre: "",
+    milkJug: "",
+  };
 
   const synced = (name: string, extra: Partial<typeof foods.$inferInsert> = {}) => ({
     kind: "synced" as const,
@@ -67,10 +85,15 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     }
     const insert = async (row: ReturnType<typeof synced>) =>
       (await db.insert(foods).values(row).returning())[0]?.id ?? "";
-    ids.sweet = await insert(synced("Greek Style Yogurt Sweetened", { brand: "Glenisk", energyKcal: 120 }));
+    ids.sweet = await insert(synced("Greek Yogurt Sweetened", { brand: "Glenisk", energyKcal: 120 }));
     ids.unsweet = await insert(
-      synced("Greek Style Yogurt Unsweetened", { brand: "Glenisk", energyKcal: 95 }),
+      synced("Greek Style Natural Yogurt with Live Cultures, Unsweetened", {
+        brand: "Glenisk",
+        energyKcal: 95,
+      }),
     );
+    ids.milkLitre = await insert(synced("Avonmore Milk 1L", { brand: "Avonmore", basis: "volume" }));
+    ids.milkJug = await insert(synced("Avonmore Milk Jug", { brand: "Avonmore", basis: "volume" }));
     ids.bread = await insert(synced("Wholemeal Bread", { brand: "Brennans", barcode: "5099349001102" }));
     ids.cofid = await insert(
       synced("Yogurt, Greek style, plain", { source: "cofid", sourceId: "12-001", inScope: true }),
@@ -92,6 +115,17 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     b = foodService({ db, scope: bob, now });
     aliceDiary = diaryService({ db, scope: alice, timeZone: "Europe/Dublin", now });
     // Alice often logs the sweetened yogurt.
+    // Alice often logs the milk jug too.
+    for (let count = 0; count < 11; count += 1) {
+      ok(
+        await aliceDiary.logFoods({
+          idempotency_key: key(),
+          date: "2026-10-26",
+          meal: "breakfast",
+          items: [{ food_id: ids.milkJug, millilitres: 200 }],
+        }),
+      );
+    }
     for (let count = 0; count < 12; count += 1) {
       ok(
         await aliceDiary.logFoods({
@@ -107,6 +141,11 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
 
   describe("search", () => {
     it('puts the unsweetened yogurt first for "unsweetened", over the often-logged sweetened one', async () => {
+      // Without the tiers the sweetened one would win: its similarity alone beats the unsweetened
+      // one by more than any boost.
+      const candidates = await dataFor(database.db, alice).foods.search("unsweetened greek yogurt", 50);
+      const similarity = (id: string) => candidates.find((food) => food.id === id)?.similarity ?? 0;
+      expect(similarity(ids.sweet) - similarity(ids.unsweet)).toBeGreaterThan(MAX_TOTAL_BOOST);
       const result = validFoods(ok(await a.search({ query: "unsweetened greek yogurt" })));
       expect(result.foods[0]?.food_id).toBe(ids.unsweet);
       expect(result.foods.find((food) => food.food_id === ids.sweet)?.logged_before).toBe(true);
@@ -114,8 +153,14 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     });
 
     it("lets history order near-equal matches when the query names no variant", async () => {
-      const result = validFoods(ok(await a.search({ query: "greek yogurt glenisk" })));
-      expect(result.foods[0]?.food_id).toBe(ids.sweet);
+      // Without history the 1 L carton would win on similarity, by less than the history boost.
+      const candidates = await dataFor(database.db, alice).foods.search("avonmore milk", 50);
+      const similarity = (id: string) => candidates.find((food) => food.id === id)?.similarity ?? 0;
+      const gap = similarity(ids.milkLitre) - similarity(ids.milkJug);
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(HISTORY_BOOST_MAX);
+      const result = validFoods(ok(await a.search({ query: "avonmore milk" })));
+      expect(result.foods.slice(0, 2).map((food) => food.food_id)).toEqual([ids.milkJug, ids.milkLitre]);
     });
 
     it("returns the fingerprint, servings, basis, and distinguishing attributes", async () => {
@@ -232,6 +277,18 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       });
       expect(created.warnings).toEqual([{ code: "sugars_above_carbohydrate", value: 14, limit: 10 }]);
       expect(created.food.quality_notes.join(" ")).toContain("energy_kcal");
+      // A derived value keeps the declared field and unit it came from.
+      const [row] = await database.db.select().from(foods).where(eq(foods.id, created.food.food_id));
+      expect(row?.nutrientMeta).toMatchObject({
+        energy_kj: { source_field: "energy_kj (label per 100ml)", original_unit: "kJ", qualifier: null },
+        energy_kcal: {
+          source_field: "energy_kj (label per 100ml)",
+          original_unit: "kJ",
+          qualifier: "derived",
+        },
+        salt_g: { source_field: "sodium_mg (label per 100ml)", original_unit: "mg", qualifier: "derived" },
+        sugars_g: { source_field: "sugars_g (label per 100ml)", original_unit: "g", qualifier: null },
+      });
     });
 
     it("replays the same request and refuses invalid input", async () => {
@@ -295,7 +352,7 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
         }),
       );
       const recent = validFoods(ok(await a.recent(10)));
-      expect(recent.foods.map((row) => row.food.food_id)).toEqual([ids.bread, ids.sweet]);
+      expect(recent.foods.map((row) => row.food.food_id)).toEqual([ids.bread, ids.sweet, ids.milkJug]);
       expect(recent.foods[0]).toMatchObject({
         last_quantity: { serving_id: ids.slice, count: 2 },
         food: { logged_before: true },
@@ -332,10 +389,33 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       const frequent = validFoods(ok(await a.frequent(10)));
       expect(frequent.foods.map((row) => [row.food.food_id, row.times_logged])).toEqual([
         [ids.sweet, 12],
+        [ids.milkJug, 11],
         [ids.bread, 1],
       ]);
       // The old coke entries count for recent (any time), not for frequent.
       expect(ok(await a.recent(10)).foods.map((row) => row.food.food_id)).toContain(ids.coke);
+    });
+
+    it("filters hidden foods before the limit, so a retired food never takes a place", async () => {
+      const ghost = (await database.db.insert(foods).values(synced("Discontinued Snack Bar")).returning())[0]
+        ?.id;
+      for (let count = 0; count < 30; count += 1) {
+        ok(
+          await aliceDiary.logFoods({
+            idempotency_key: key(),
+            date: "2026-10-26",
+            meal: "snacks",
+            items: [{ food_id: ghost ?? "", grams: 30 }],
+          }),
+        );
+      }
+      await database.db
+        .update(foods)
+        .set({ retiredAt: new Date() })
+        .where(eq(foods.id, ghost ?? ""));
+      // The retired bar is both the newest and the most frequent; limit 1 must still return a food.
+      expect(validFoods(ok(await a.recent(1))).foods.map((row) => row.food.food_id)).toEqual([ids.bread]);
+      expect(validFoods(ok(await a.frequent(1))).foods.map((row) => row.food.food_id)).toEqual([ids.sweet]);
     });
 
     it.each([0, 51, 1.5, Number.NaN])("refuses a list limit of %d", async (limit) => {
