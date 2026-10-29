@@ -12,7 +12,7 @@ import { getAssertion } from "../lib/webauthn.ts";
 
 // Only same-origin paths, so a crafted link cannot send the user elsewhere after sign-in.
 export const safeNext = (next: unknown) =>
-  typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/account";
+  typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/diary";
 
 // Better Auth answers 400 or 401 when it does not know the credential or the assertion fails.
 function signInError(error: unknown) {

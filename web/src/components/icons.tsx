@@ -118,3 +118,49 @@ export function MoreIcon({ size = 20 }: IconProps) {
     </svg>
   );
 }
+
+export const ChevronLeftIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M15 6l-6 6 6 6" />
+  </Stroke>
+);
+
+export const ChevronRightIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M9 6l6 6-6 6" />
+  </Stroke>
+);
+
+export const CalendarIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M3 10h18M8 3v4M16 3v4" />
+  </Stroke>
+);
+
+export const SearchIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="11" cy="11" r="6" />
+    <path d="M20 20l-4.5-4.5" />
+  </Stroke>
+);
+
+export const DiaryIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4z" />
+    <path d="M9 9h6M9 13h6" />
+  </Stroke>
+);
+
+export const ReportsIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+  </Stroke>
+);
+
+export const PersonIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0116 0" />
+  </Stroke>
+);

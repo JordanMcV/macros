@@ -1,0 +1,822 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { diaryApi } from "../api/diary.ts";
+import type {
+  CopyMealResult,
+  Day,
+  DeleteEntriesResult,
+  Entry,
+  Meal,
+  QuickAddResult,
+  SetDayRequest,
+  SetDayResult,
+  UpdateEntryResult,
+} from "../api/diary-contract.ts";
+import { AppShell } from "../components/AppShell.tsx";
+import {
+  AlertIcon,
+  CalendarIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MoreIcon,
+  PlusIcon,
+} from "../components/icons.tsx";
+import { UndoToast } from "../components/UndoToast.tsx";
+import { ErrorMessage, Loading } from "../components/ui.tsx";
+import {
+  addDays,
+  describeClient,
+  describeQuantity,
+  describeTotal,
+  entriesText,
+  entryUnknowns,
+  formatDay,
+  formatKcal,
+  formatMonth,
+  formatNutrient,
+  formatShortDay,
+  MACROS,
+  MEAL_LABEL,
+  MEAL_ORDER,
+  NUTRIENT_LABEL,
+  quantityParts,
+  todayIn,
+  unknownNote,
+} from "../lib/diary.ts";
+import { describeError } from "../lib/errors.ts";
+import { focusElement } from "../lib/focus.ts";
+import { queries } from "../lib/queries.ts";
+import { usePageTitle } from "../lib/title.ts";
+import { useDiaryWrite, writeError } from "../lib/writes.tsx";
+
+const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
+
+function useToday() {
+  const account = useQuery(queries.account);
+  return account.data ? todayIn(account.data.time_zone) : undefined;
+}
+
+// --- Date bar and calendar ---
+
+function Calendar({ date, onClose }: { date: string; onClose: () => void }) {
+  const [month, setMonth] = useState(date.slice(0, 7));
+  const calendar = useQuery(queries.calendar(month));
+  const navigate = useNavigate();
+  const today = useToday();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => focusElement(heading.current), []);
+
+  const first = `${month}-01`;
+  // Weeks start on Monday. getUTCDay is 0 for Sunday.
+  const lead = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const days: string[] = [];
+  for (let day = first; day.startsWith(month); day = addDays(day, 1)) days.push(day);
+  const marks = new Map((calendar.data?.days ?? []).map((day) => [day.date, day]));
+  const shift = (months: number) => {
+    const [year, monthNumber] = month.split("-").map(Number) as [number, number];
+    const next = new Date(Date.UTC(year, monthNumber - 1 + months, 1));
+    setMonth(next.toISOString().slice(0, 7));
+  };
+
+  return (
+    <section
+      className="calendar"
+      aria-labelledby="calendar-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
+      <div className="calendar__head">
+        <button
+          type="button"
+          className="btn btn--ghost btn--icon"
+          aria-label="Previous month"
+          onClick={() => shift(-1)}
+        >
+          <ChevronLeftIcon />
+        </button>
+        <h2 id="calendar-title" ref={heading} tabIndex={-1}>
+          {formatMonth(month)}
+        </h2>
+        <button
+          type="button"
+          className="btn btn--ghost btn--icon"
+          aria-label="Next month"
+          onClick={() => shift(1)}
+        >
+          <ChevronRightIcon />
+        </button>
+      </div>
+      <div className="calendar__grid">
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => (
+          <span key={name} className="calendar__weekday" aria-hidden="true">
+            {name}
+          </span>
+        ))}
+        {Array.from({ length: lead }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed blank cells before the first day.
+          <span key={`blank-${index}`} aria-hidden="true" />
+        ))}
+        {days.map((day) => {
+          const mark = marks.get(day);
+          const status = [
+            mark?.entries ? entriesText(mark.entries) : null,
+            mark?.completed ? "complete" : null,
+            day === today ? "today" : null,
+          ].filter(Boolean);
+          return (
+            <button
+              key={day}
+              type="button"
+              className="calendar__day"
+              aria-current={day === date ? "date" : undefined}
+              aria-label={[formatShortDay(day), ...status].join(", ")}
+              onClick={() => {
+                onClose();
+                void navigate({ to: "/diary/$date", params: { date: day } });
+              }}
+            >
+              <span>{Number(day.slice(8))}</span>
+              {mark?.completed ? (
+                <span className="calendar__mark calendar__mark--complete" aria-hidden="true">
+                  ✓
+                </span>
+              ) : mark?.entries ? (
+                <span className="calendar__mark" aria-hidden="true">
+                  •
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      <p className="small muted">• has entries · ✓ complete</p>
+      {calendar.isError && <ErrorMessage>{describeError(calendar.error)}</ErrorMessage>}
+      <button type="button" className="btn btn--small" onClick={onClose}>
+        Close
+      </button>
+    </section>
+  );
+}
+
+function DateBar({ date, today }: { date: string; today: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    toggle.current?.focus();
+  };
+  return (
+    <header className="date-bar">
+      <div className="date-bar__row">
+        <Link
+          to="/diary/$date"
+          params={{ date: addDays(date, -1) }}
+          className="icon-link"
+          aria-label="Previous day"
+        >
+          <ChevronLeftIcon />
+        </Link>
+        <button
+          type="button"
+          ref={toggle}
+          className="date-bar__date"
+          aria-expanded={open}
+          aria-label={`${formatDay(date)}, choose a date`}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <CalendarIcon size={18} />
+          {formatDay(date)}
+        </button>
+        <Link
+          to="/diary/$date"
+          params={{ date: addDays(date, 1) }}
+          className="icon-link"
+          aria-label="Next day"
+        >
+          <ChevronRightIcon />
+        </Link>
+        {today && (
+          <Link
+            to="/diary/$date"
+            params={{ date: today }}
+            className="btn btn--small date-bar__today"
+            aria-current={date === today ? "date" : undefined}
+          >
+            Today
+          </Link>
+        )}
+      </div>
+      {open && <Calendar date={date} onClose={close} />}
+    </header>
+  );
+}
+
+// --- Summary ---
+
+function Summary({ day }: { day: Day }) {
+  const energy = day.remaining?.energy_kcal ?? null;
+  const note = unknownNote(
+    (["energy_kcal", ...MACROS] as const).map((key) => [key, day.totals.nutrients[key]]),
+  );
+
+  return (
+    <section aria-label="Day summary" className="card summary">
+      {energy ? (
+        <div className="summary__energy">
+          <div className="summary__remaining">
+            <span className="small muted">{energy.remaining < 0 ? "Over by" : "Remaining"}</span>
+            <span className={energy.remaining < 0 ? "summary__big summary__big--over" : "summary__big"}>
+              {energy.unknown_entries > 0 && <span className="visually-hidden">at most </span>}
+              {formatKcal(Math.abs(energy.remaining))}
+            </span>
+            <span className="small muted">{energy.unknown_entries > 0 ? "kcal, at most" : "kcal"}</span>
+          </div>
+          <dl className="summary__sum">
+            <dt>Goal</dt>
+            <dd>{formatKcal(energy.goal)}</dd>
+            <dt>Food</dt>
+            <dd>
+              − {energy.unknown_entries > 0 && "at least "}
+              {formatKcal(energy.food)}
+            </dd>
+            <dt>Exercise</dt>
+            <dd>+ {formatKcal(energy.exercise)}</dd>
+          </dl>
+        </div>
+      ) : (
+        <div className="stack">
+          <p>
+            <strong>{describeTotal("energy_kcal", day.totals.nutrients.energy_kcal)}</strong> eaten
+          </p>
+          <p className="small muted">
+            No goal for this date. <Link to="/goals">Set a goal</Link> to see what remains.
+          </p>
+        </div>
+      )}
+      <div className="summary__macros">
+        {MACROS.map((key) => {
+          const total = day.totals.nutrients[key];
+          const goal = day.goal?.[key] ?? null;
+          const food = total.kind === "unknown" ? 0 : total.value;
+          const percent = goal ? Math.min(100, (food / goal) * 100) : 0;
+          return (
+            <div key={key} className="macro">
+              <div className="macro__label">
+                <span className="macro__name">{NUTRIENT_LABEL[key]}</span>
+                <span>
+                  {describeTotal(key, total)}
+                  {goal !== null && ` / ${formatNutrient(key, goal)} g`}
+                </span>
+              </div>
+              {goal !== null && (
+                <div className="bar" aria-hidden="true">
+                  <div className={`bar__fill ${MACRO_CLASS[key]}`} style={{ width: `${percent}%` }} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {note && (
+        <p className="notice notice--warning notice--small">
+          <AlertIcon size={16} />
+          <span>{note}</span>
+        </p>
+      )}
+    </section>
+  );
+}
+
+// --- Entries ---
+
+function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
+  const parts = entry.quantity ? quantityParts(entry.quantity) : null;
+  const initialAmount = !parts ? "" : String(parts.kind === "serving" ? parts.count : parts.value);
+  const [amount, setAmount] = useState(initialAmount);
+  const [meal, setMeal] = useState<Meal>(entry.meal);
+  const amountId = useId();
+  const mealId = useId();
+
+  const update = useDiaryWrite<void, UpdateEntryResult>({
+    send: (_, key) => {
+      const value = Number(amount);
+      const next =
+        !parts || amount === initialAmount
+          ? undefined
+          : parts.kind === "serving"
+            ? { serving_id: parts.servingId, count: value }
+            : parts.kind === "grams"
+              ? { grams: value }
+              : { millilitres: value };
+      return diaryApi.updateEntry({
+        idempotency_key: key,
+        entry_id: entry.entry_id,
+        version: entry.version,
+        ...(next ? { quantity: next } : {}),
+        ...(meal !== entry.meal ? { meal } : {}),
+      });
+    },
+    describe: () => `Updated ${entry.food_label}.`,
+    onSuccess: onDone,
+  });
+  const remove = useDiaryWrite<void, DeleteEntriesResult>({
+    send: (_, key) => diaryApi.deleteEntries({ idempotency_key: key, entry_ids: [entry.entry_id] }),
+    describe: () => `Deleted ${entry.food_label}.`,
+    onSuccess: onDone,
+  });
+
+  const unchanged = amount === initialAmount && meal === entry.meal;
+  const invalid = parts !== null && !(Number(amount) > 0);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!unchanged && !invalid) update.run();
+  };
+  const error = update.error ?? remove.error;
+
+  return (
+    <form className="entry-editor" onSubmit={submit} aria-label={`Edit ${entry.food_label}`}>
+      <div className="entry-editor__fields">
+        {parts && (
+          <div className="field">
+            <label htmlFor={amountId}>
+              {parts.kind === "serving"
+                ? `Count of ${entry.serving_label ?? "servings"}`
+                : parts.kind === "grams"
+                  ? "Grams"
+                  : "Millilitres"}
+            </label>
+            <input
+              id={amountId}
+              className="input"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={amount}
+              aria-invalid={invalid}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor={mealId}>Meal</label>
+          <select
+            id={mealId}
+            className="input"
+            value={meal}
+            onChange={(event) => setMeal(event.target.value as Meal)}
+          >
+            {MEAL_ORDER.map((option) => (
+              <option key={option} value={option}>
+                {MEAL_LABEL[option]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="button-row">
+        <button
+          type="submit"
+          className="btn btn--primary btn--small"
+          disabled={unchanged || invalid || update.isPending}
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          className="btn btn--danger-outline"
+          disabled={remove.isPending}
+          aria-busy={remove.isPending}
+          onClick={() => remove.run()}
+        >
+          Delete
+        </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      <ErrorMessage>{error ? writeError(error) : null}</ErrorMessage>
+    </form>
+  );
+}
+
+function EntryRow({ entry }: { entry: Entry }) {
+  const [editing, setEditing] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const energy = entry.nutrients.energy_kcal;
+  const details = [describeQuantity(entry), describeClient(entry.client), entryUnknowns(entry)]
+    .filter(Boolean)
+    .join(" · ");
+  const close = () => {
+    setEditing(false);
+    button.current?.focus();
+  };
+  return (
+    <li className="entry">
+      <button
+        type="button"
+        ref={button}
+        className="entry__button"
+        aria-expanded={editing}
+        onClick={() => setEditing((value) => !value)}
+      >
+        <span className="entry__text">
+          <span className="entry__name">{entry.food_label}</span>
+          <span className="small muted">{details}</span>
+        </span>
+        <span className="entry__kcal">
+          {energy === null ? "?" : formatKcal(energy)}
+          <span className="visually-hidden"> kcal</span>
+        </span>
+      </button>
+      {editing && <EntryEditor entry={entry} onDone={close} />}
+    </li>
+  );
+}
+
+// --- Meal menu ---
+
+type MealAction = "quick-add" | "copy-from" | "copy-to" | "remove-all";
+
+function QuickAddForm({ date, meal, onDone }: { date: string; meal: Meal; onDone: () => void }) {
+  const [values, setValues] = useState({ label: "", energy: "", protein: "", carbs: "", fat: "" });
+  const prefix = useId();
+  const quickAdd = useDiaryWrite<void, QuickAddResult>({
+    send: (_, key) => {
+      const optional = (value: string) => (value.trim() === "" ? undefined : Number(value));
+      return diaryApi.quickAdd({
+        idempotency_key: key,
+        date,
+        meal,
+        label: values.label.trim(),
+        energy_kcal: Number(values.energy),
+        protein_g: optional(values.protein),
+        carbohydrate_g: optional(values.carbs),
+        fat_g: optional(values.fat),
+      });
+    },
+    describe: () => `Quick added ${values.label.trim()} to ${MEAL_LABEL[meal].toLowerCase()}.`,
+    onSuccess: onDone,
+  });
+  const valid = values.label.trim() !== "" && values.energy.trim() !== "" && Number(values.energy) >= 0;
+  const field = (name: keyof typeof values, label: string, numeric = true) => (
+    <div className="field">
+      <label htmlFor={`${prefix}-${name}`}>{label}</label>
+      <input
+        id={`${prefix}-${name}`}
+        className="input"
+        type={numeric ? "number" : "text"}
+        inputMode={numeric ? "decimal" : undefined}
+        min={numeric ? 0 : undefined}
+        step={numeric ? "any" : undefined}
+        maxLength={numeric ? undefined : 100}
+        value={values[name]}
+        onChange={(event) => setValues((current) => ({ ...current, [name]: event.target.value }))}
+      />
+    </div>
+  );
+  return (
+    <form
+      className="meal-panel"
+      aria-label={`Quick add to ${MEAL_LABEL[meal].toLowerCase()}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) quickAdd.run();
+      }}
+    >
+      {field("label", "Label *", false)}
+      <div className="field-grid">
+        {field("energy", "Energy, kcal *")}
+        {field("protein", "Protein, g")}
+        {field("carbs", "Carbs, g")}
+        {field("fat", "Fat, g")}
+      </div>
+      <div className="button-row">
+        <button type="submit" className="btn btn--primary btn--small" disabled={!valid || quickAdd.isPending}>
+          Quick add
+        </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      <ErrorMessage>{quickAdd.isError && writeError(quickAdd.error)}</ErrorMessage>
+    </form>
+  );
+}
+
+function CopyForm({
+  date,
+  meal,
+  direction,
+  onDone,
+}: {
+  date: string;
+  meal: Meal;
+  direction: "from" | "to";
+  onDone: () => void;
+}) {
+  const [other, setOther] = useState(addDays(date, direction === "from" ? -1 : 1));
+  const id = useId();
+  const mealName = MEAL_LABEL[meal].toLowerCase();
+  const copy = useDiaryWrite<void, CopyMealResult>({
+    send: (_, key) =>
+      diaryApi.copyMeal({
+        idempotency_key: key,
+        from_date: direction === "from" ? other : date,
+        to_date: direction === "from" ? date : other,
+        meal,
+        to_meal: meal,
+      }),
+    describe: (result) =>
+      result.items.length === 0
+        ? `There was nothing to copy in ${mealName} on ${formatShortDay(direction === "from" ? other : date)}.`
+        : `Copied ${entriesText(result.items.length)} to ${mealName} on ${formatShortDay(direction === "from" ? date : other)}.`,
+    onSuccess: onDone,
+  });
+  return (
+    <form
+      className="meal-panel"
+      aria-label={direction === "from" ? `Copy ${mealName} from a date` : `Copy ${mealName} to a date`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (other && other !== date) copy.run();
+      }}
+    >
+      <div className="field">
+        <label htmlFor={id}>{direction === "from" ? `Copy ${mealName} from` : `Copy ${mealName} to`}</label>
+        <input
+          id={id}
+          className="input"
+          type="date"
+          value={other}
+          required
+          onChange={(event) => setOther(event.target.value)}
+        />
+      </div>
+      <div className="button-row">
+        <button
+          type="submit"
+          className="btn btn--primary btn--small"
+          disabled={!other || other === date || copy.isPending}
+        >
+          Copy
+        </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      <ErrorMessage>{copy.isError && writeError(copy.error)}</ErrorMessage>
+    </form>
+  );
+}
+
+function RemoveAll({ meal, entries, onDone }: { meal: Meal; entries: Entry[]; onDone: () => void }) {
+  const mealName = MEAL_LABEL[meal].toLowerCase();
+  const remove = useDiaryWrite<void, DeleteEntriesResult>({
+    send: (_, key) =>
+      diaryApi.deleteEntries({ idempotency_key: key, entry_ids: entries.map((entry) => entry.entry_id) }),
+    describe: () => `Removed ${entriesText(entries.length)} from ${mealName}.`,
+    onSuccess: onDone,
+  });
+  return (
+    <div className="meal-panel">
+      <p className="text-14">
+        Remove all {entriesText(entries.length)} from {mealName}? You can undo this afterwards.
+      </p>
+      <div className="button-row">
+        <button
+          type="button"
+          className="btn btn--danger"
+          disabled={remove.isPending}
+          onClick={() => remove.run()}
+        >
+          Remove all
+        </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+      <ErrorMessage>{remove.isError && writeError(remove.error)}</ErrorMessage>
+    </div>
+  );
+}
+
+function MealSection({ day, meal }: { day: Day; meal: Meal }) {
+  const section = day.meals[meal];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [action, setAction] = useState<MealAction>();
+  const menuId = useId();
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const headingId = `meal-${meal}`;
+  const energy = section.totals.nutrients.energy_kcal;
+  const empty = section.entries.length === 0;
+  const choose = (next: MealAction) => {
+    setMenuOpen(false);
+    setAction(next);
+  };
+  const done = () => {
+    setAction(undefined);
+    menuButton.current?.focus();
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="card meal">
+      <div className="meal__head">
+        <h2 id={headingId}>{MEAL_LABEL[meal]}</h2>
+        <span className={empty ? "meal__kcal muted" : "meal__kcal"}>
+          {energy.kind === "unknown"
+            ? "kcal unknown"
+            : `${energy.kind === "at_least" ? "at least " : ""}${formatKcal(energy.value)} kcal`}
+        </span>
+        <button
+          type="button"
+          ref={menuButton}
+          className="btn btn--ghost btn--icon"
+          aria-label={`${MEAL_LABEL[meal]} options`}
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          onClick={() => setMenuOpen((value) => !value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setMenuOpen(false);
+          }}
+        >
+          <MoreIcon />
+        </button>
+        {menuOpen && (
+          <div className="row-menu meal__menu" id={menuId}>
+            <button type="button" onClick={() => choose("quick-add")}>
+              Quick add
+            </button>
+            <button type="button" onClick={() => choose("copy-from")}>
+              Copy from a date
+            </button>
+            <button type="button" onClick={() => choose("copy-to")} disabled={empty}>
+              Copy to a date
+            </button>
+            <button type="button" onClick={() => choose("remove-all")} disabled={empty}>
+              Remove all
+            </button>
+          </div>
+        )}
+      </div>
+      {action === "quick-add" && <QuickAddForm date={day.date} meal={meal} onDone={done} />}
+      {action === "copy-from" && <CopyForm date={day.date} meal={meal} direction="from" onDone={done} />}
+      {action === "copy-to" && <CopyForm date={day.date} meal={meal} direction="to" onDone={done} />}
+      {action === "remove-all" && <RemoveAll meal={meal} entries={section.entries} onDone={done} />}
+      {!empty && (
+        <ul className="list entries">
+          {section.entries.map((entry) => (
+            <EntryRow key={entry.entry_id} entry={entry} />
+          ))}
+        </ul>
+      )}
+      <Link to="/diary/$date/add" params={{ date: day.date }} search={{ meal }} className="meal__add">
+        <PlusIcon size={18} />
+        Add food<span className="visually-hidden"> to {MEAL_LABEL[meal].toLowerCase()}</span>
+      </Link>
+    </section>
+  );
+}
+
+// --- Water, exercise, notes, completion ---
+
+const WATER_STEP_ML = 250;
+
+function DayFooter({ day }: { day: Day }) {
+  const [exercise, setExercise] = useState(String(day.exercise_kcal ?? 0));
+  const [notes, setNotes] = useState(day.notes ?? "");
+  const exerciseId = useId();
+  const notesId = useId();
+  const water = day.water_ml ?? 0;
+  const setDay = useDiaryWrite<Omit<SetDayRequest, "idempotency_key" | "date">, SetDayResult>({
+    send: (values, key) => diaryApi.setDay({ idempotency_key: key, date: day.date, ...values }),
+    describe: (result, values) => {
+      if (values.completed !== undefined) {
+        return result.completed ? `Diary complete for ${formatShortDay(day.date)}.` : "Diary reopened.";
+      }
+      if (values.water_ml !== undefined)
+        return `Water ${new Intl.NumberFormat("en-GB").format(result.water_ml ?? 0)} ml.`;
+      if (values.exercise_kcal !== undefined) return "Exercise saved.";
+      return "Notes saved.";
+    },
+    undoable: false,
+  });
+
+  const saveExercise = () => {
+    const value = Number(exercise);
+    if (exercise.trim() !== "" && value >= 0 && value !== (day.exercise_kcal ?? 0))
+      setDay.run({ exercise_kcal: value });
+  };
+  const saveNotes = () => {
+    const value = notes.trim() === "" ? null : notes;
+    if (value !== (day.notes ?? null)) setDay.run({ notes: value });
+  };
+
+  return (
+    <>
+      <section aria-label="Water, exercise and notes" className="card card--padded day-footer">
+        <div className="day-footer__row">
+          <span className="day-footer__label">Water</span>
+          <span className="day-footer__value">{new Intl.NumberFormat("en-GB").format(water)} ml</span>
+          <button
+            type="button"
+            className="btn btn--small"
+            disabled={setDay.isPending}
+            onClick={() => setDay.run({ water_ml: water + WATER_STEP_ML })}
+          >
+            + {WATER_STEP_ML} ml<span className="visually-hidden"> water</span>
+          </button>
+        </div>
+        <div className="day-footer__row">
+          <label htmlFor={exerciseId} className="day-footer__label">
+            Exercise
+          </label>
+          <input
+            id={exerciseId}
+            className="input input--compact"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={10000}
+            value={exercise}
+            onChange={(event) => setExercise(event.target.value)}
+            onBlur={saveExercise}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") saveExercise();
+            }}
+          />
+          <span className="small muted">kcal</span>
+        </div>
+        <div className="field">
+          <label htmlFor={notesId}>Notes</label>
+          <textarea
+            id={notesId}
+            className="input textarea"
+            rows={2}
+            maxLength={2000}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            onBlur={saveNotes}
+          />
+        </div>
+        <ErrorMessage>{setDay.isError && writeError(setDay.error)}</ErrorMessage>
+      </section>
+      {day.completed ? (
+        <div className="complete-state">
+          <p className="message message--success">
+            Diary complete
+            {day.edited_after_completion && <span className="muted"> · edited after completion</span>}
+          </p>
+          <button
+            type="button"
+            className="btn btn--medium"
+            disabled={setDay.isPending}
+            onClick={() => setDay.run({ completed: false })}
+          >
+            Reopen diary
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="btn btn--primary btn--medium btn--block"
+          disabled={setDay.isPending}
+          onClick={() => setDay.run({ completed: true })}
+        >
+          Complete diary
+        </button>
+      )}
+    </>
+  );
+}
+
+// --- Page ---
+
+export function DiaryPage({ date }: { date: string }) {
+  usePageTitle(`Diary, ${formatDay(date)}`);
+  const today = useToday();
+  const day = useQuery(queries.day(date));
+
+  return (
+    <AppShell>
+      <DateBar date={date} today={today} />
+      <main className="diary">
+        <h1 className="visually-hidden">Diary, {formatDay(date)}</h1>
+        {day.isPending && <Loading />}
+        {day.isError && <ErrorMessage>{describeError(day.error)}</ErrorMessage>}
+        {day.data && (
+          <>
+            <Summary day={day.data} />
+            {MEAL_ORDER.map((meal) => (
+              <MealSection key={meal} day={day.data} meal={meal} />
+            ))}
+            <DayFooter key={day.data.date} day={day.data} />
+          </>
+        )}
+      </main>
+      <UndoToast />
+    </AppShell>
+  );
+}

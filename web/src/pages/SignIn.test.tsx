@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { browser } from "../lib/browser.ts";
+import { GOALS, makeDay, TODAY } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { ACCOUNT, renderApp, SESSION } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
@@ -23,6 +24,7 @@ const accountRoutes = {
     ],
   }),
   "GET /api/account/grants": json({ grants: [] }),
+  "GET /api/goals": json(GOALS),
 };
 
 describe("sign-in page", () => {
@@ -119,12 +121,14 @@ describe("sign-in page", () => {
       "GET /passkey/generate-authenticate-options": json({ challenge: "c1" }),
       "POST /passkey/verify-authentication": json(SESSION),
       ...accountRoutes,
+      "GET /api/diary/days/*": json(makeDay(TODAY)),
     });
     const { user, router } = renderApp("/sign-in?next=%2F%2Fevil.example");
 
     await user.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
 
-    expect(await screen.findByText("1Password")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/account");
+    // The default destination: the diary for today.
+    expect(await screen.findByRole("region", { name: "Day summary" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toMatch(/^\/diary\/\d{4}-\d{2}-\d{2}$/);
   });
 });

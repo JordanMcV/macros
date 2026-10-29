@@ -1,0 +1,67 @@
+import type {
+  CalendarMonth,
+  CopyMealRequest,
+  CopyMealResult,
+  CreateFoodRequest,
+  CreateFoodResult,
+  Day,
+  DeleteEntriesRequest,
+  DeleteEntriesResult,
+  FoodSearchResult,
+  FrequentFoods,
+  GoalImpact,
+  Goals,
+  LogFoodsRequest,
+  LogFoodsResult,
+  MyFoods,
+  QuickAddRequest,
+  QuickAddResult,
+  RecentFoods,
+  Report,
+  SetDayRequest,
+  SetDayResult,
+  SetGoalRequest,
+  UndoRequest,
+  UndoResult,
+  UpdateEntryRequest,
+  UpdateEntryResult,
+} from "./diary-contract.ts";
+import { request } from "./http.ts";
+
+const enc = encodeURIComponent;
+const query = (values: Record<string, string | number>) =>
+  new URLSearchParams(Object.entries(values).map(([key, value]) => [key, String(value)])).toString();
+
+// The diary API (diary-contract.ts). Writes post the MCP tool input as it is.
+export const diaryApi = {
+  day: (date: string) => request<Day>("GET", `/api/diary/days/${enc(date)}`),
+  calendar: (month: string) => request<CalendarMonth>("GET", `/api/diary/calendar?${query({ month })}`),
+
+  logFoods: (body: LogFoodsRequest) => request<LogFoodsResult>("POST", "/api/diary/log-foods", body),
+  quickAdd: (body: QuickAddRequest) => request<QuickAddResult>("POST", "/api/diary/quick-add", body),
+  updateEntry: (body: UpdateEntryRequest) =>
+    request<UpdateEntryResult>("POST", "/api/diary/update-entry", body),
+  deleteEntries: (body: DeleteEntriesRequest) =>
+    request<DeleteEntriesResult>("POST", "/api/diary/delete-entries", body),
+  copyMeal: (body: CopyMealRequest) => request<CopyMealResult>("POST", "/api/diary/copy-meal", body),
+  setDay: (body: SetDayRequest) => request<SetDayResult>("POST", "/api/diary/set-day", body),
+  undo: (body: UndoRequest) => request<UndoResult>("POST", "/api/diary/undo", body),
+
+  searchFoods: (text: string) => {
+    const params: Record<string, string | number> = /^\d{8,14}$/.test(text)
+      ? { barcode: text, limit: 20 }
+      : { q: text, limit: 20 };
+    return request<FoodSearchResult>("GET", `/api/foods/search?${query(params)}`);
+  },
+  recentFoods: () => request<RecentFoods>("GET", `/api/foods/recent?${query({ limit: 30 })}`),
+  frequentFoods: () => request<FrequentFoods>("GET", `/api/foods/frequent?${query({ limit: 30 })}`),
+  myFoods: () => request<MyFoods>("GET", "/api/foods/mine"),
+  createFood: (body: CreateFoodRequest) => request<CreateFoodResult>("POST", "/api/foods", body),
+
+  goals: () => request<Goals>("GET", "/api/goals"),
+  goalImpact: (effectiveFrom: string) =>
+    request<GoalImpact>("GET", `/api/goals/impact?${query({ effective_from: effectiveFrom })}`),
+  setGoal: (body: SetGoalRequest) => request<Goals>("POST", "/api/goals", body),
+
+  report: (from: string, to: string) => request<Report>("GET", `/api/reports?${query({ from, to })}`),
+};

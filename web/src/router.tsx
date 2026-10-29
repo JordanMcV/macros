@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   type ErrorComponentProps,
+  notFound,
   Outlet,
   type RouterHistory,
   redirect,
@@ -12,14 +13,21 @@ import {
 import { isApiError } from "./api/http.ts";
 import { Brand, ErrorMessage } from "./components/ui.tsx";
 import { bootSearchFor } from "./lib/boot.ts";
+import { isDiaryDate, isMeal, todayIn } from "./lib/diary.ts";
 import { describeError } from "./lib/errors.ts";
 import { focusPageHeading, useOnChange } from "./lib/focus.ts";
 import { queries } from "./lib/queries.ts";
 import { parseSearch, stringifySearch } from "./lib/search.ts";
+import { ToastProvider } from "./lib/writes.tsx";
 import { AccountPage } from "./pages/Account.tsx";
+import { AddFoodPage } from "./pages/AddFood.tsx";
 import { AdminAuditPage, AdminInvitesPage, AdminUsersPage } from "./pages/Admin.tsx";
 import { ConsentPage } from "./pages/Consent.tsx";
+import { DiaryPage } from "./pages/Diary.tsx";
+import { CreateFoodPage, FoodsPage } from "./pages/Foods.tsx";
+import { GoalsPage } from "./pages/Goals.tsx";
 import { RedeemPage } from "./pages/Redeem.tsx";
+import { PERIODS, type Period, ReportsPage } from "./pages/Reports.tsx";
 import { SignInPage } from "./pages/SignIn.tsx";
 
 interface RouterContext {
@@ -64,7 +72,11 @@ function RootLayout() {
   useOnChange(href, (previous) => {
     if (previous) focusPageHeading();
   });
-  return <Outlet />;
+  return (
+    <ToastProvider>
+      <Outlet />
+    </ToastProvider>
+  );
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -93,7 +105,7 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: async ({ context }) => {
-    throw redirect({ to: (await signedIn(context)) ? "/account" : "/sign-in", replace: true });
+    throw redirect({ to: (await signedIn(context)) ? "/diary" : "/sign-in", replace: true });
   },
 });
 
@@ -129,6 +141,100 @@ const accountRoute = createRoute({
   component: AccountPage,
 });
 
+const signedInRoute = ({ context, location }: { context: RouterContext; location: { href: string } }) =>
+  requireSession(context, location.href);
+
+const searchValue = (search: Record<string, unknown>, key: string) =>
+  typeof search[key] === "string" ? (search[key] as string) : undefined;
+
+// /diary opens today in the user's profile time zone.
+const diaryTodayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary",
+  beforeLoad: async ({ context, location }) => {
+    const account = await signedIn(context);
+    if (!account) throw redirect({ to: "/sign-in", search: { next: location.href } });
+    throw redirect({ to: "/diary/$date", params: { date: todayIn(account.time_zone) }, replace: true });
+  },
+});
+
+const diaryDayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary/$date",
+  beforeLoad: (options) => {
+    if (!isDiaryDate(options.params.date)) throw notFound();
+    return signedInRoute(options);
+  },
+  component: function DiaryRoute() {
+    return <DiaryPage date={diaryDayRoute.useParams().date} />;
+  },
+});
+
+const addFoodRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/diary/$date/add",
+  beforeLoad: (options) => {
+    if (!isDiaryDate(options.params.date)) throw notFound();
+    return signedInRoute(options);
+  },
+  component: function AddFoodRoute() {
+    const { date } = addFoodRoute.useParams();
+    const search = addFoodRoute.useSearch() as Record<string, unknown>;
+    const meal = searchValue(search, "meal");
+    const tab = searchValue(search, "tab");
+    return (
+      <AddFoodPage
+        key={`${date}-${meal}`}
+        date={date}
+        meal={isMeal(meal) ? meal : "breakfast"}
+        tab={tab === "recent" || tab === "frequent" || tab === "mine" ? tab : "search"}
+        foodId={searchValue(search, "food")}
+      />
+    );
+  },
+});
+
+const foodsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/foods",
+  beforeLoad: signedInRoute,
+  component: FoodsPage,
+});
+
+const createFoodRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/foods/new",
+  beforeLoad: signedInRoute,
+  component: function CreateFoodRoute() {
+    const search = createFoodRoute.useSearch() as Record<string, unknown>;
+    const date = searchValue(search, "date");
+    const meal = searchValue(search, "meal");
+    return (
+      <CreateFoodPage
+        date={date && isDiaryDate(date) ? date : undefined}
+        meal={isMeal(meal) ? meal : undefined}
+      />
+    );
+  },
+});
+
+const goalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/goals",
+  beforeLoad: signedInRoute,
+  component: GoalsPage,
+});
+
+const reportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reports",
+  beforeLoad: signedInRoute,
+  component: function ReportsRoute() {
+    const days = Number(searchValue(reportsRoute.useSearch() as Record<string, unknown>, "days"));
+    return <ReportsPage period={PERIODS.includes(days as Period) ? (days as Period) : 7} />;
+  },
+});
+
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
@@ -157,6 +263,13 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   linkRoute,
   accountRoute,
+  diaryTodayRoute,
+  diaryDayRoute,
+  addFoodRoute,
+  foodsRoute,
+  createFoodRoute,
+  goalsRoute,
+  reportsRoute,
   adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),
 ]);
 
