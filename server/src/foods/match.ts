@@ -32,8 +32,20 @@ const VARIANT_WORDS = new Set([
 // skimmed product, and "reduced sugar" does not match "sugar free".
 const QUALIFIERS = new Set(["semi", "reduced", "low", "half", "extra"]);
 const PACK_TEXT_MAX = 200;
-// A size in the raw text, before punctuation is normalised away: "1.5 l", "1,5l", "330ml", "6 x 330 ml".
-const PACK_SIZE = /(?<![\p{L}\p{N}.,])(\d{1,5}(?:[.,]\d{1,3})?) ?(kg|g|ml|cl|l)(?![\p{L}\p{N}])/giu;
+const NUMBER = "\\d{1,5}(?:[.,]\\d{1,3})?";
+const UNIT = "kg|g|ml|cl|l";
+const DASH = "\\p{Pd}\\u2212~";
+// A range ("330-500 ml", "330 ml - 500 ml", "1–5 l") names no single size: both ends are removed.
+const RANGE = new RegExp(
+  `${NUMBER} ?(?:${UNIT})? ?[${DASH}] ?${NUMBER} ?(?:${UNIT})(?![\\p{L}\\p{N}])`,
+  "giu",
+);
+// A size in the raw text, before punctuation is normalised away: "1.5 l", "1,5l", "330ml", with an
+// optional count in front ("6 x 330 ml", "6x330ml", "6 × 330 ml").
+const PACK_SIZE = new RegExp(
+  `(?<![\\p{L}\\p{N}.,])(?:(\\d{1,3}) ?[x\u00d7] ?)?(${NUMBER}) ?(${UNIT})(?![\\p{L}\\p{N}])`,
+  "giu",
+);
 const TO_BASE: Record<string, [unit: "g" | "ml", factor: number]> = {
   g: ["g", 1],
   kg: ["g", 1000],
@@ -45,7 +57,13 @@ const TO_BASE: Record<string, [unit: "g" | "ml", factor: number]> = {
 export interface QueryTerms {
   tokens: Set<string>;
   variants: string[];
-  packSizes: Set<string>;
+  packSizes: PackSize[];
+}
+
+// A size in grams or millilitres, with the pack count when the text states one.
+export interface PackSize {
+  count: number | null;
+  size: string;
 }
 
 export interface MatchFlags {
@@ -62,19 +80,25 @@ export function queryTerms(query: string): QueryTerms {
 // Conservative: a flag is true only when the query asks for the attribute and the candidate has it.
 // Brand: every word of the candidate's brand is in the query. Variant: every variant phrase in the
 // query is a variant phrase of the candidate. Pack size: a size in the query equals one in the
-// candidate's name or brand, in grams or millilitres ("1.5 l" equals "1500 ml", never "5 l").
+// candidate's name or brand, in grams or millilitres ("1.5 l" equals "1500 ml", never "5 l"), with the
+// same count when the query states one. Ranges match nothing.
 export function matchFlags(
   terms: QueryTerms,
   candidate: { searchText: string; name: string; brand: string | null },
 ): MatchFlags {
   const candidateVariants = variantPhrases(candidate.searchText.split(" ").filter(Boolean));
   const brandTokens = candidate.brand ? normaliseSearchText(candidate.brand).split(" ").filter(Boolean) : [];
-  const candidateSizes = packSizes(`${candidate.name} ${candidate.brand ?? ""}`);
+  // Name and brand are read separately, so their join cannot make a size ("Bar 5" + "Lindt").
+  const candidateSizes = [...packSizes(candidate.name), ...packSizes(candidate.brand ?? "")];
   return {
     brand_match: brandTokens.length > 0 && brandTokens.every((token) => terms.tokens.has(token)),
     variant_match:
       terms.variants.length > 0 && terms.variants.every((phrase) => candidateVariants.has(phrase)),
-    pack_size_match: [...terms.packSizes].some((size) => candidateSizes.has(size)),
+    pack_size_match: terms.packSizes.some((wanted) =>
+      candidateSizes.some(
+        (size) => size.size === wanted.size && (wanted.count === null || size.count === wanted.count),
+      ),
+    ),
   };
 }
 
@@ -96,13 +120,19 @@ function variantPhrases(tokens: readonly string[]): Set<string> {
   return phrases;
 }
 
-function packSizes(text: string): Set<string> {
-  const sizes = new Set<string>();
-  for (const match of text.slice(0, PACK_TEXT_MAX).matchAll(PACK_SIZE)) {
-    const [unit, factor] = TO_BASE[(match[2] ?? "").toLowerCase()] ?? [];
-    const value = Number((match[1] ?? "").replace(",", ".")) * (factor ?? Number.NaN);
+// A query that states a count ("6 x 330 ml") matches only that count; one with only a size matches
+// any count.
+function packSizes(text: string): PackSize[] {
+  const sizes: PackSize[] = [];
+  const bounded = text.slice(0, PACK_TEXT_MAX).replace(RANGE, " ");
+  for (const match of bounded.matchAll(PACK_SIZE)) {
+    const [unit, factor] = TO_BASE[(match[3] ?? "").toLowerCase()] ?? [];
+    const value = Number((match[2] ?? "").replace(",", ".")) * (factor ?? Number.NaN);
     if (unit && Number.isFinite(value) && value > 0) {
-      sizes.add(`${Math.round(value * 1000) / 1000}${unit}`);
+      sizes.push({
+        count: match[1] ? Number(match[1]) : null,
+        size: `${Math.round(value * 1000) / 1000}${unit}`,
+      });
     }
   }
   return sizes;

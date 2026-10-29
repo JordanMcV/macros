@@ -60,7 +60,6 @@ describe("matchFlags", () => {
     expect(matchFlags(queryTerms("coke 1.5 l"), candidate("Coke 5 l")).pack_size_match).toBe(false);
     expect(matchFlags(queryTerms("coke 1.5 l"), candidate("Coke 1.5L")).pack_size_match).toBe(true);
     expect(matchFlags(queryTerms("coke 1,5l"), candidate("Coke 1500 ml")).pack_size_match).toBe(true);
-    expect(matchFlags(queryTerms("6 x 330 ml"), candidate("Coke 330ml can")).pack_size_match).toBe(true);
     expect(matchFlags(queryTerms("oats 1kg"), candidate("Oats 1000 g")).pack_size_match).toBe(true);
     expect(matchFlags(queryTerms("cola 50cl"), candidate("Cola 500ml")).pack_size_match).toBe(true);
   });
@@ -79,5 +78,43 @@ describe("matchFlags", () => {
       true,
     );
     expect(matchFlags(queryTerms("low fat yogurt"), candidate("Fat Free Yogurt")).variant_match).toBe(false);
+  });
+
+  it("matches a stated count exactly, and a bare size against any count", () => {
+    expect(matchFlags(queryTerms("6 x 330 ml"), candidate("Coke Zero 6 x 330ml")).pack_size_match).toBe(true);
+    expect(matchFlags(queryTerms("6x330ml"), candidate("Coke Zero 6 × 330 ml")).pack_size_match).toBe(true);
+    expect(matchFlags(queryTerms("6 x 330 ml"), candidate("Coke Zero 12 x 330ml")).pack_size_match).toBe(
+      false,
+    );
+    expect(matchFlags(queryTerms("6 x 330 ml"), candidate("Coke Zero 330ml can")).pack_size_match).toBe(
+      false,
+    );
+    expect(matchFlags(queryTerms("coke 330 ml"), candidate("Coke Zero 12 x 330ml")).pack_size_match).toBe(
+      true,
+    );
+    expect(matchFlags(queryTerms("coke 330 ml"), candidate("Coke Zero 330ml can")).pack_size_match).toBe(
+      true,
+    );
+  });
+
+  it.each(["330\u2013500 ml", "330-500 ml", "330 ml - 500 ml", "330 \u2014 500ml", "1-5 l", "1 \u2212 5 l"])(
+    "never matches either end of the range %j",
+    (range) => {
+      for (const query of ["330 ml", "500 ml", "1 l", "5 l"]) {
+        expect(matchFlags(queryTerms(query), candidate(`Juice ${range}`)).pack_size_match).toBe(false);
+      }
+      expect(matchFlags(queryTerms(`juice ${range}`), candidate("Juice 330 ml")).pack_size_match).toBe(false);
+    },
+  );
+
+  it("parses name and brand separately, so their join makes no size", () => {
+    expect(
+      matchFlags(queryTerms("chocolate 5 l"), candidate("Chocolate Bar 5", "Lindt")).pack_size_match,
+    ).toBe(false);
+    expect(
+      matchFlags(queryTerms("chocolate 100 g"), candidate("Chocolate Bar 100g", "Lindt")).pack_size_match,
+    ).toBe(true);
+    const long = `${"Very long product description ".repeat(10)}100g`;
+    expect(matchFlags(queryTerms("100 g"), candidate(long, "Brand 100g")).pack_size_match).toBe(true);
   });
 });

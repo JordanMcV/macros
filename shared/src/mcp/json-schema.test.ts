@@ -52,7 +52,10 @@ const invalidInputs: Record<string, Array<Record<string, unknown>>> = {
   ],
   copy_meal: [{ idempotency_key: key, from_date: "tomorrow", to_date: "today" }],
   set_day: [{ idempotency_key: key, date: "today" }],
-  undo: [{ idempotency_key: key }],
+  undo: [
+    { idempotency_key: key },
+    { idempotency_key: key, operation_id: "00000000-0000-4000-8000-0000000000A1" },
+  ],
   get_day: [{ date: "2026-10-26", time_zone: "europe dublin" }, { date: "26-10-2026" }],
   get_summary: [{ from: "tomorrow", to: "today" }],
 };

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dayRecords, foods, user } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
@@ -36,6 +36,20 @@ describe.skipIf(testDatabaseKind !== "postgres")("day locks under contention (po
       await released;
     });
     return { holdingLocks, release, done };
+  };
+
+  // Waits until another session is blocked on a lock in this database, so the release is never early.
+  const competitorWaiting = async () => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const result = await database.db.execute(
+        sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`,
+      );
+      if (((result as unknown as { rows: Array<{ waiting: number }> }).rows[0]?.waiting ?? 0) > 0) {
+        return;
+      }
+      await pause(25);
+    }
+    throw new Error("The competing write never waited on the day lock");
   };
 
   beforeAll(async () => {
@@ -83,7 +97,7 @@ describe.skipIf(testDatabaseKind !== "postgres")("day locks under contention (po
     });
     await move.holdingLocks;
     const deleting = diary().deleteEntries({ idempotency_key: key(), entry_ids: [id] });
-    await pause(300);
+    await competitorWaiting();
     move.release();
     await move.done;
     const deleted = await deleting;
@@ -103,7 +117,7 @@ describe.skipIf(testDatabaseKind !== "postgres")("day locks under contention (po
     });
     await reopen.holdingLocks;
     const editing = diary().setDay({ idempotency_key: key(), date, water_ml: 500 });
-    await pause(300);
+    await competitorWaiting();
     reopen.release();
     await reopen.done;
     expect(await editing).toMatchObject({
