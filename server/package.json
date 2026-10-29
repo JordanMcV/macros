@@ -2,6 +2,9 @@
   "name": "@macros/server",
   "private": true,
   "type": "module",
+  "exports": {
+    "./sync": "./src/sync/index.ts"
+  },
   "dependencies": {
     "@better-auth/cimd": "1.7.14",
     "@better-auth/mcp": "1.7.14",

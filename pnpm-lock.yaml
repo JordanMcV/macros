@@ -301,6 +301,9 @@ importers:
 
   worker:
     dependencies:
+      '@macros/server':
+        specifier: workspace:*
+        version: link:../server
       '@macros/shared':
         specifier: workspace:*
         version: link:../shared
