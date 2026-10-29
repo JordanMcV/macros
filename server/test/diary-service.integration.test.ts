@@ -601,6 +601,34 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       expect(await entryRow(id)).toMatchObject({ deletedAt: null, version: 3 });
     });
 
+    it("refuses to restore an entry whose food the user can no longer use", async () => {
+      const custom = await dataFor(database.db, alice).foods.createCustom({
+        name: "Alice's granola",
+        basis: "mass",
+        energyKcal: 450,
+      });
+      const logged = output(
+        logFoods,
+        await a.logFoods({
+          idempotency_key: key(),
+          date: "2026-10-04",
+          meal: "breakfast",
+          items: [{ food_id: custom.food.id, grams: 50 }],
+        }),
+      );
+      const id = logged.items[0]?.entry_id ?? "";
+      const deleted = output(
+        deleteEntries,
+        await a.deleteEntries({ idempotency_key: key(), entry_ids: [id] }),
+      );
+      await database.db.update(foods).set({ ownerUserId: bob.userId }).where(eq(foods.id, custom.food.id));
+      expect(await a.undo({ idempotency_key: key(), operation_id: deleted.operation_id })).toMatchObject({
+        ok: false,
+        error: { code: "food_not_found", food_ids: [custom.food.id] },
+      });
+      expect((await entryRow(id))?.deletedAt).not.toBeNull();
+    });
+
     it("refuses with undo_conflict and changes nothing when an entry moved on", async () => {
       const logged = output(
         logFoods,
@@ -677,6 +705,43 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         await a.undo({ idempotency_key: key(), operation_id: copied.operation_id }),
       );
       expect(undone).toMatchObject({ date: "2026-09-30", items: [] });
+    });
+  });
+
+  describe("per-day write lock", () => {
+    it("creates and locks the day record of every date a write touches", async () => {
+      const logged = output(logFoods, await logBread("2026-09-20"));
+      output(
+        updateEntry,
+        await a.updateEntry({
+          idempotency_key: key(),
+          entry_id: logged.items[0]?.entry_id ?? "",
+          version: 1,
+          date: "2026-09-21",
+        }),
+      );
+      const days = await database.db.select().from(dayRecords).where(eq(dayRecords.userId, alice.userId));
+      const dates = days.map((day) => day.localDate);
+      expect(dates).toEqual(expect.arrayContaining(["2026-09-20", "2026-09-21"]));
+      expect(days.find((day) => day.localDate === "2026-09-21")).toMatchObject({
+        waterMl: null,
+        completedAt: null,
+        editedAfterCompletion: false,
+      });
+    });
+
+    it("locks in sorted, unique date order and is idempotent", async () => {
+      const data = dataFor(database.db, alice);
+      await database.db.transaction(async (tx) => {
+        expect(await dataFor(tx, alice).days.lock(["2026-09-03", "2026-09-01", "2026-09-03"])).toEqual([
+          "2026-09-01",
+          "2026-09-03",
+        ]);
+      });
+      expect(await data.days.lock(["2026-09-01"])).toEqual(["2026-09-01"]);
+      expect(await data.days.lock([])).toEqual([]);
+      expect(await data.days.get("2026-09-03")).toMatchObject({ userId: alice.userId });
+      expect(await dataFor(database.db, bob).days.get("2026-09-03")).toBeNull();
     });
   });
 

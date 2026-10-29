@@ -367,16 +367,57 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
         );
       });
 
+      const undoOperation = async (owner = userId) => {
+        const [row] = await database.db
+          .insert(operations)
+          .values({ ...operation(`undo-${randomUUID()}`), userId: owner, kind: "undo" })
+          .returning();
+        return row?.id ?? "";
+      };
+
       it("sets undone_by once, and only on an applied operation", async () => {
         const id = await completed("guard-key-undo");
-        await update(id, { undoneBy: randomUUID() });
-        await violates(update(id, { undoneBy: randomUUID() }), "undone_by is set once");
+        await update(id, { undoneBy: await undoOperation() });
+        await violates(update(id, { undoneBy: await undoOperation() }), "undone_by is set once");
         await violates(update(id, { undoneBy: null }), "undone_by is set once");
         const [rejected] = await database.db
           .insert(operations)
           .values({ ...operation(`rejected-${randomUUID()}`), status: "rejected" })
           .returning();
-        await violates(update(rejected?.id ?? "", { undoneBy: randomUUID() }), "undone_by is set once");
+        await violates(
+          update(rejected?.id ?? "", { undoneBy: await undoOperation() }),
+          "undone_by is set once",
+        );
+      });
+
+      it("needs undone_by to name an undo operation of the same user", async () => {
+        const otherUser = randomUUID();
+        await database.db
+          .insert(user)
+          .values({ id: otherUser, name: "Other", email: `${otherUser}@users.macros.invalid` });
+        const message = "undone_by must name an undo operation of the same user";
+        await violates(update(await completed(`ref-${randomUUID()}`), { undoneBy: randomUUID() }), message);
+        await violates(
+          update(await completed(`ref-${randomUUID()}`), {
+            undoneBy: await completed(`ref-${randomUUID()}`),
+          }),
+          message,
+        );
+        await violates(
+          update(await completed(`ref-${randomUUID()}`), { undoneBy: await undoOperation(otherUser) }),
+          message,
+        );
+      });
+
+      it("checks undone_by at commit, so the undo can be recorded in the same transaction", async () => {
+        const id = await completed(`deferred-${randomUUID()}`);
+        const undoId = randomUUID();
+        await database.db.transaction(async (tx) => {
+          await tx.update(operations).set({ undoneBy: undoId }).where(eq(operations.id, id));
+          await tx.insert(operations).values({ ...operation(`undo-${undoId}`), id: undoId, kind: "undo" });
+        });
+        const [row] = await database.db.select().from(operations).where(eq(operations.id, id));
+        expect(row?.undoneBy).toBe(undoId);
       });
     });
 

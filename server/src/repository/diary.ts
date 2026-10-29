@@ -305,6 +305,28 @@ export function daysFor(executor: Executor, scope: UserScope) {
       return row ?? null;
     },
 
+    // Serialises writes per (user, date). Creates any missing day record, then locks the rows FOR
+    // UPDATE in date order. Diary writes take this first: before reading completion, entries, or
+    // totals, and before entry locks (days, then entries by id, then foods), so lock order is the
+    // same everywhere. Returns the locked dates, sorted and unique.
+    async lock(dates: readonly string[]): Promise<string[]> {
+      const sorted = [...new Set(dates)].sort();
+      if (sorted.length === 0) {
+        return [];
+      }
+      await executor
+        .insert(dayRecords)
+        .values(sorted.map((localDate) => ({ userId: scope.userId, localDate })))
+        .onConflictDoNothing({ target: [dayRecords.userId, dayRecords.localDate] });
+      await executor
+        .select({ localDate: dayRecords.localDate })
+        .from(dayRecords)
+        .where(and(ownedDay, inArray(dayRecords.localDate, sorted)))
+        .orderBy(asc(dayRecords.localDate))
+        .for("update");
+      return sorted;
+    },
+
     // Dates from `from` to `to` with at least one live entry or a completion (SDD 14: logged days).
     async loggedDates(from: string, to: string): Promise<string[]> {
       const result = await executor.execute(sql`

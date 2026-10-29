@@ -297,9 +297,13 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
       const { operation } = await a.operations.claim(op("private-key-0001"));
       expect(await b.operations.get(operation.id)).toBeNull();
       expect(await b.operations.findByKey("private-key-0001")).toBeNull();
-      expect(await b.operations.markUndone(operation.id, randomUUID())).toBe(false);
-      expect(await a.operations.markUndone(operation.id, randomUUID())).toBe(true);
-      expect(await a.operations.markUndone(operation.id, randomUUID())).toBe(false);
+      const aliceUndo = (await a.operations.claim({ ...op(`undo-${randomUUID()}`), kind: "undo" })).operation
+        .id;
+      const bobUndo = (await b.operations.claim({ ...op(`undo-${randomUUID()}`), kind: "undo" })).operation
+        .id;
+      expect(await b.operations.markUndone(operation.id, bobUndo)).toBe(false);
+      expect(await a.operations.markUndone(operation.id, aliceUndo)).toBe(true);
+      expect(await a.operations.markUndone(operation.id, aliceUndo)).toBe(false);
     });
 
     it("records the scope's grant", async () => {

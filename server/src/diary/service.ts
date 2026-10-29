@@ -135,6 +135,7 @@ export function diaryService(deps: DiaryServiceDeps) {
         (input) => ({ input: input.date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }) => {
           const date = resolved ?? required("resolved date");
+          await data.days.lock([date.date]);
           const rows: EntryInput[] = [];
           const revisionChanged: boolean[] = [];
           for (const [index, item] of input.items.entries()) {
@@ -211,6 +212,7 @@ export function diaryService(deps: DiaryServiceDeps) {
         (input) => ({ input: input.date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }) => {
           const date = resolved ?? required("resolved date");
+          await data.days.lock([date.date]);
           const { values } = deriveNutrients({
             energy_kcal: input.energy_kcal,
             protein_g: input.protein_g ?? null,
@@ -256,6 +258,10 @@ export function diaryService(deps: DiaryServiceDeps) {
         raw,
         (input) => (input.date === undefined ? undefined : { input: input.date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }) => {
+          const [peek] = await data.entries.getMany([input.entry_id]);
+          if (peek) {
+            await data.days.lock([peek.localDate, ...(resolved ? [resolved.date] : [])]);
+          }
           const [entry] = await data.entries.getMany([input.entry_id], { lock: true });
           if (!entry) {
             return reject({
@@ -329,6 +335,7 @@ export function diaryService(deps: DiaryServiceDeps) {
 
     deleteEntries: (raw: Input<typeof deleteEntriesTool>) =>
       execute(deleteEntriesTool, "delete_entries", raw, null, async (input, { data, operationId }) => {
+        await data.days.lock((await data.entries.getMany(input.entry_ids)).map((entry) => entry.localDate));
         const entries = await data.entries.getMany(input.entry_ids, { lock: true });
         if (entries.length !== input.entry_ids.length) {
           const found = new Set(entries.map((entry) => entry.id));
@@ -364,6 +371,7 @@ export function diaryService(deps: DiaryServiceDeps) {
         (input) => ({ input: input.to_date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }, now) => {
           const to = resolved ?? required("resolved date");
+          await data.days.lock([to.date]);
           const from = resolveDate(input.from_date, now, to.time_zone);
           if (!from.ok) {
             return reject({ ...from.error });
@@ -403,6 +411,7 @@ export function diaryService(deps: DiaryServiceDeps) {
         (input) => ({ input: input.date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }, now) => {
           const date = resolved ?? required("resolved date");
+          await data.days.lock([date.date]);
           const current = await data.days.get(date.date);
           const patch: DayPatch = {};
           if (input.water_ml !== undefined) {
@@ -468,6 +477,12 @@ export function diaryService(deps: DiaryServiceDeps) {
         const left = new Map(
           leftVersions.parse(target.result).items.map((item) => [item.entry_id, item.version]),
         );
+        const images = new Map((target.beforeImages as Entry[]).map((image) => [image.id, image]));
+        const peek = await data.entries.getMany(target.affected, { includeDeleted: true });
+        await data.days.lock([
+          ...peek.map((entry) => entry.localDate),
+          ...[...images.values()].map((image) => image.localDate),
+        ]);
         const current = await data.entries.getMany(target.affected, { includeDeleted: true, lock: true });
         const changed = target.affected.filter(
           (id) => current.find((entry) => entry.id === id)?.version !== left.get(id),
@@ -479,7 +494,21 @@ export function diaryService(deps: DiaryServiceDeps) {
             entry_ids: changed,
           });
         }
-        const images = new Map((target.beforeImages as Entry[]).map((image) => [image.id, image]));
+        // An entry that comes back live references its food again, so it needs the same access check
+        // as an insert, before anything changes.
+        const referenced = current.flatMap((entry) => {
+          const image = images.get(entry.id);
+          return image && !image.deletedAt && entry.foodId ? [entry.foodId] : [];
+        });
+        const accessible = await data.foods.lockAccessible([...new Set(referenced)]);
+        const lost = [...new Set(referenced)].filter((id) => !accessible.has(id));
+        if (lost.length > 0) {
+          return reject({
+            code: "food_not_found",
+            message: "An entry would refer to a food you can no longer use, so nothing was undone.",
+            food_ids: lost,
+          });
+        }
         const restored: Entry[] = [];
         for (const entry of current) {
           const image = images.get(entry.id);
