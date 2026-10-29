@@ -139,6 +139,29 @@ describe.skipIf(!testDatabaseKind)(`sync admin commands (${testDatabaseKind})`, 
     expect((await store().source("off"))?.openGaps).toHaveLength(1);
   });
 
+  it("shows a never-seeded source as not seeded, and a late unit's gap with its reason", async () => {
+    await store().ensureSource("cofid");
+    await store().plan("off", [spec(5), spec(4, false), spec(6)]);
+    const { out } = await run("status");
+    expect(out.slice(0, 4)).toEqual([
+      "cofid",
+      "  cursor: none (seq 0)",
+      "  last success: never",
+      "  newest upstream: never (not seeded)",
+    ]);
+    expect(out).toContain(
+      "  open gap 2026-10-05T00:00:00.000Z to 2026-10-06T00:00:00.000Z (u5: Discovered after a later unit; not applied)",
+    );
+  });
+
+  it("refuses a source that is not registered", async () => {
+    expect(await run("retry", "nope", "u1")).toEqual({
+      code: 1,
+      out: [],
+      err: ["nope is not a sync source. Sources: off, cofid."],
+    });
+  });
+
   it("prints usage for anything it does not understand", async () => {
     for (const args of [
       [],

@@ -1,6 +1,6 @@
 import { sync } from "@macros/shared";
 import { and, asc, eq, gt, notInArray, sql } from "drizzle-orm";
-import { syncRejects, syncSources, syncUnits } from "../db/schema.ts";
+import { type OpenGap, syncRejects, syncSources, syncUnits } from "../db/schema.ts";
 import type { Executor } from "../repository/index.ts";
 
 export type SyncSource = typeof syncSources.$inferSelect;
@@ -16,6 +16,47 @@ export interface UnitSpec {
   etag?: string | null;
   range_from?: Date | null;
   range_to?: Date | null;
+}
+
+export type { OpenGap };
+
+export const LATE_UNIT_REASON = "Discovered after a later unit; not applied";
+
+// The adapter listed one unit id twice with different contents. A plan is deterministic, so this is an
+// adapter fault, and nothing from that plan is stored.
+export class PlanConflict extends Error {}
+
+const specKey = (spec: UnitSpec) =>
+  JSON.stringify([
+    spec.cursor,
+    spec.url ?? null,
+    spec.size ?? null,
+    spec.etag ?? null,
+    spec.range_from?.toISOString() ?? null,
+    spec.range_to?.toISOString() ?? null,
+  ]);
+
+// Keeps the first of identical repeats, so each unit takes exactly one sequence number.
+export function dedupeSpecs(specs: readonly UnitSpec[]): UnitSpec[] {
+  const seen = new Map<string, string>();
+  const unique: UnitSpec[] = [];
+  for (const spec of specs) {
+    const key = specKey(spec);
+    const previous = seen.get(spec.unit_id);
+    if (previous === undefined) {
+      seen.set(spec.unit_id, key);
+      unique.push(spec);
+    } else if (previous !== key) {
+      throw new PlanConflict(`The plan lists unit ${spec.unit_id} twice with different contents`);
+    }
+  }
+  return unique;
+}
+
+export interface PlanResult {
+  added: number;
+  // Gaps recorded by this plan for units discovered after a later unit.
+  late: OpenGap[];
 }
 
 export interface RejectRow {
@@ -65,21 +106,51 @@ export function syncStoreFor(executor: Executor) {
       return row ?? null;
     },
 
-    // Appends units in the order given, after the highest seq. A unit already in the manifest is left
-    // alone (ON CONFLICT DO NOTHING), so planning is idempotent. Returns how many were added.
-    async plan(source: string, specs: readonly UnitSpec[]): Promise<number> {
-      if (specs.length === 0) {
-        return 0;
+    // Appends new units in the order given, after the highest seq. A unit already in the manifest is
+    // left alone, so planning is idempotent and assigned sequences never change. A new unit listed
+    // before a unit the manifest already has was discovered late: inserting it would put it after
+    // that unit and move the cursor out of order, so it is recorded as an open gap instead.
+    async plan(source: string, specs: readonly UnitSpec[]): Promise<PlanResult> {
+      const unique = dedupeSpecs(specs);
+      if (unique.length === 0) {
+        return { added: 0, late: [] };
       }
       return executor.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(syncSources)
+          .where(eq(syncSources.source, source))
+          .for("update");
+        if (!current) {
+          throw new Error(`Sync source ${source} is missing`);
+        }
         const existing = new Set(
           (
             await tx.select({ unitId: syncUnits.unitId }).from(syncUnits).where(eq(syncUnits.source, source))
           ).map((row) => row.unitId),
         );
-        const fresh = specs.filter((spec) => !existing.has(spec.unit_id));
+        const lastKnown = unique.findLastIndex((spec) => existing.has(spec.unit_id));
+        const fresh = unique.slice(lastKnown + 1);
+        const late = unique
+          .slice(0, lastKnown + 1)
+          .filter((spec) => !existing.has(spec.unit_id))
+          .filter((spec) => !current.openGaps.some((gap) => gap.unit_id === spec.unit_id))
+          .map(
+            (spec): OpenGap => ({
+              from: spec.range_from?.toISOString() ?? null,
+              to: spec.range_to?.toISOString() ?? null,
+              unit_id: spec.unit_id,
+              reason: LATE_UNIT_REASON,
+            }),
+          );
+        if (late.length > 0) {
+          await tx
+            .update(syncSources)
+            .set({ openGaps: [...current.openGaps, ...late], updatedAt: new Date() })
+            .where(eq(syncSources.source, source));
+        }
         if (fresh.length === 0) {
-          return 0;
+          return { added: 0, late };
         }
         const [{ max } = { max: 0 }] = await tx
           .select({ max: sql<number>`coalesce(max(${syncUnits.seq}), 0)` })
@@ -100,9 +171,8 @@ export function syncStoreFor(executor: Executor) {
               rangeTo: spec.range_to ?? null,
             })),
           )
-          .onConflictDoNothing()
           .returning({ id: syncUnits.id });
-        return rows.length;
+        return { added: rows.length, late };
       });
     },
 
@@ -136,12 +206,26 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncUnits.id, unit.id));
     },
 
-    // A new attempt starts from zero counts; a replay of the unit is safe (SDD N3).
-    async resetCounts(unit: Pick<SyncUnit, "id">): Promise<void> {
-      await executor
-        .update(syncUnits)
-        .set({ readCount: 0, insertedCount: 0, updatedCount: 0, unchangedCount: 0, rejectedCount: 0 })
-        .where(eq(syncUnits.id, unit.id));
+    // Marks the unit running for a new attempt, which starts from zero counts and no rejects. A
+    // replay rewrites both, so they describe the last attempt only (SDD N3).
+    async startAttempt(unit: Pick<SyncUnit, "id" | "source" | "unitId">): Promise<void> {
+      await executor.transaction(async (tx) => {
+        await tx
+          .update(syncUnits)
+          .set({
+            status: "running",
+            readCount: 0,
+            insertedCount: 0,
+            updatedCount: 0,
+            unchangedCount: 0,
+            rejectedCount: 0,
+            updatedAt: new Date(),
+          })
+          .where(eq(syncUnits.id, unit.id));
+        await tx
+          .delete(syncRejects)
+          .where(and(eq(syncRejects.source, unit.source), eq(syncRejects.unitId, unit.unitId)));
+      });
     },
 
     async addCounts(unit: Pick<SyncUnit, "id">, counts: UnitCounts): Promise<void> {
@@ -232,7 +316,7 @@ export function syncStoreFor(executor: Executor) {
         const position = sync.advanceCursor(later, { seq: current.cursorSeq, cursor: current.cursor });
         let openGaps = current.openGaps;
         if (status === "skipped" && finished.rangeFrom && finished.rangeTo) {
-          const gap = {
+          const gap: OpenGap = {
             from: finished.rangeFrom.toISOString(),
             to: finished.rangeTo.toISOString(),
             unit_id: finished.unitId,

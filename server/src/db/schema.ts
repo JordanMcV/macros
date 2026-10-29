@@ -459,6 +459,15 @@ export const dayRecords = pgTable(
 // One row per sync source (SDD 10.1, 11.4). The cursor moves only with contiguous terminal units;
 // cursor_seq is the seq of the last unit it covers. open_gaps lists skipped intervals that still need
 // a re-seed. The breaker uses consecutive_failures and next_allowed_at (SDD 11.5).
+// A time range the cursor passed without applying it: a skipped unit, or a unit discovered after a
+// later one. A unit without a time range has a gap with no range. Only a re-seed closes a gap.
+export interface OpenGap {
+  from: string | null;
+  to: string | null;
+  unit_id: string;
+  reason?: string;
+}
+
 export const syncSources = pgTable(
   "sync_sources",
   {
@@ -472,10 +481,7 @@ export const syncSources = pgTable(
     newestUpstreamAt: timestamp("newest_upstream_at", { withTimezone: true }),
     // Set when the source went stale and its alert went out; cleared when it is fresh again.
     staleSince: timestamp("stale_since", { withTimezone: true }),
-    openGaps: jsonb("open_gaps")
-      .$type<Array<{ from: string; to: string; unit_id: string }>>()
-      .notNull()
-      .default([]),
+    openGaps: jsonb("open_gaps").$type<OpenGap[]>().notNull().default([]),
     ...timestamps,
   },
   (table) => [

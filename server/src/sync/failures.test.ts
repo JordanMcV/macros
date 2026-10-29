@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { checkSize, failureFromError, httpFailure, SyncFailure } from "./failures.ts";
+import { checkSize, failureFromError, httpFailure, isConnectionLoss, SyncFailure } from "./failures.ts";
 
 const caught = (run: () => unknown) => {
   try {
@@ -57,5 +57,23 @@ describe("httpFailure and checkSize", () => {
     expect(() => checkSize(100, 100)).not.toThrow();
     expect(() => checkSize(null, 5)).not.toThrow();
     expect((caught(() => checkSize(100, 99)) as SyncFailure).failure).toEqual({ kind: "size_mismatch" });
+  });
+});
+
+describe("isConnectionLoss", () => {
+  it("recognises a terminated or broken session through Drizzle's wrapping", () => {
+    const terminated = Object.assign(new Error("terminating connection due to administrator command"), {
+      code: "57P01",
+    });
+    expect(isConnectionLoss(new Error("Failed query", { cause: terminated }))).toBe(true);
+    expect(isConnectionLoss(Object.assign(new Error("broken"), { code: "08006" }))).toBe(true);
+    expect(isConnectionLoss(new Error("Connection terminated unexpectedly"))).toBe(true);
+    expect(isConnectionLoss(new Error("Client was closed and is not queryable"))).toBe(true);
+  });
+
+  it("does not treat query errors as a lost session", () => {
+    expect(isConnectionLoss(Object.assign(new Error("timeout"), { code: "57014" }))).toBe(false);
+    expect(isConnectionLoss(Object.assign(new Error("unique"), { code: "23505" }))).toBe(false);
+    expect(isConnectionLoss(new Error("odd"))).toBe(false);
   });
 });

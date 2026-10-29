@@ -4,8 +4,16 @@ import type { Executor } from "../repository/index.ts";
 import { mergeSyncedFood } from "../repository/synced.ts";
 import type { Alerter } from "./alerts.ts";
 import type { SyncConnection } from "./connection.ts";
-import { failureFromError } from "./failures.ts";
-import { type SyncSource, type SyncUnit, syncStoreFor, type UnitCounts, type UnitSpec } from "./store.ts";
+import { failureFromError, isConnectionLoss } from "./failures.ts";
+import {
+  PlanConflict,
+  type PlanResult,
+  type SyncSource,
+  type SyncUnit,
+  syncStoreFor,
+  type UnitCounts,
+  type UnitSpec,
+} from "./store.ts";
 import type { SourceRunner } from "./tick.ts";
 
 export const BATCH_SIZE = 1_000;
@@ -57,24 +65,35 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
         return;
       }
 
-      let specs: UnitSpec[];
+      let planned: PlanResult;
       try {
-        specs = await adapter.plan(source.cursor, connection.signal);
+        planned = await store.plan(adapter.id, await adapter.plan(source.cursor, connection.signal));
       } catch (error) {
-        if (connection.signal.aborted) {
+        if (connection.signal.aborted || isConnectionLoss(error)) {
           throw new ConnectionLost("The pinned connection was lost while planning", { cause: error });
         }
-        const failure = failureFromError(error);
-        log.warn("[Sync] Planning failed", { ...logContext, failure: failure.kind, ...describeError(error) });
-        await recordAttempt(connection, deps, source, {
-          kind: "failed",
-          lastError: `Planning: ${failure.kind}`,
-        });
+        const detail =
+          error instanceof PlanConflict ? "conflicting unit specs" : failureFromError(error).kind;
+        log.warn("[Sync] Planning failed", { ...logContext, detail, ...describeError(error) });
+        await recordAttempt(connection, deps, source, { kind: "failed", lastError: `Planning: ${detail}` });
         return;
       }
-      const planned = await store.plan(adapter.id, specs);
-      if (planned > 0) {
-        log.info("[Sync] Planned new units", { ...logContext, units: planned });
+      if (planned.added > 0) {
+        log.info("[Sync] Planned new units", { ...logContext, units: planned.added });
+      }
+      for (const gap of planned.late) {
+        log.error("[Sync] Unit discovered after a later unit; recorded as an open gap", {
+          ...logContext,
+          unit_id: gap.unit_id,
+        });
+        await deps.alerter.send({
+          kind: "open_gap",
+          source: adapter.id,
+          unit_id: gap.unit_id,
+          from: gap.from,
+          to: gap.to,
+          detail: gap.reason ?? "not applied",
+        });
       }
       await checkFreshness(connection, adapter, deps, source);
 
@@ -114,7 +133,8 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
 
 // Stores the newest publication time the source reports, which never moves back, and alerts once
 // when the source goes stale (SDD 11.5). The stale period ends when the source is fresh again. A
-// failed check keeps the stored time, so a source that stops answering it still goes stale.
+// failed check keeps the stored time, so a source that stops answering it still goes stale. A source
+// that was never seeded (no cursor) is not stale yet: nothing has been applied to fall behind.
 async function checkFreshness<Raw>(
   connection: SyncConnection,
   adapter: SourceAdapter<Raw>,
@@ -136,7 +156,7 @@ async function checkFreshness<Raw>(
       ? reported
       : source.newestUpstreamAt;
   const now = deps.now();
-  const stale = sync.isStale(newestUpstreamAt, now);
+  const stale = source.cursor !== null && sync.isStale(newestUpstreamAt, now);
   const staleSince = stale ? (source.staleSince ?? now) : null;
   if (newestUpstreamAt === source.newestUpstreamAt && staleSince === source.staleSince) {
     return;
@@ -207,8 +227,7 @@ async function runUnit<Raw>(
 ): Promise<UnitOutcome> {
   const store = syncStoreFor(connection.db);
   const logContext = { source: adapter.id, unit_id: unit.unitId, seq: unit.seq };
-  await store.setStatus(unit, "running");
-  await store.resetCounts(unit);
+  await store.startAttempt(unit);
 
   const quarantine = async (attempts: number, lastError: string): Promise<UnitOutcome> => {
     await store.finish(unit, "quarantined", { attempts, lastError });
@@ -225,7 +244,7 @@ async function runUnit<Raw>(
   try {
     counts = await applyRecords(connection, adapter, unit, stopping);
   } catch (error) {
-    if (connection.signal.aborted || error instanceof ConnectionLost) {
+    if (connection.signal.aborted || error instanceof ConnectionLost || isConnectionLoss(error)) {
       throw new ConnectionLost("The pinned connection was lost during a unit", { cause: error });
     }
     if (error instanceof Stopping) {

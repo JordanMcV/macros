@@ -1,14 +1,16 @@
 import { normalisers } from "@macros/shared";
 import { and, eq, like, sql } from "drizzle-orm";
+import { migrate as migrateNode } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { foods, syncRejects, syncUnits } from "../src/db/schema.ts";
+import { createDb } from "../src/db/client.ts";
+import { foods, syncRejects, syncSources, syncUnits } from "../src/db/schema.ts";
 import type { Alert } from "../src/sync/alerts.ts";
-import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
+import { advisoryLocks, pinnedConnection, type SyncConnection } from "../src/sync/connection.ts";
 import { SyncFailure } from "../src/sync/failures.ts";
 import { type SourceAdapter, sourceRunner } from "../src/sync/runner.ts";
-import { type SyncUnit, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
+import { LATE_UNIT_REASON, type SyncUnit, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
 import { runTick } from "../src/sync/tick.ts";
-import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { migrationsFolder, startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 type Raw = normalisers.OffProduct;
 
@@ -89,12 +91,20 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
   // A pinned-connection double over the test database. destroy() aborts its signal, as a lost
   // Postgres session would; the runner must then write nothing more on it.
   const connections: SyncConnection[] = [];
+  // Each test uses its own source, so the doubles give every name a key of its own.
+  const lockKeys = new Map<string, number>();
+  const testLockKey = (name: string) => {
+    if (!lockKeys.has(name)) {
+      lockKeys.set(name, 9_000_000 + lockKeys.size);
+    }
+    return lockKeys.get(name);
+  };
   const connect = async (): Promise<SyncConnection> => {
     const controller = new AbortController();
     const connection: SyncConnection = {
       db: database.db,
       signal: controller.signal,
-      ...advisoryLocks(database.db),
+      ...advisoryLocks(database.db, testLockKey),
       destroy: async () => controller.abort(new Error("destroyed")),
     };
     connections.push(connection);
@@ -395,7 +405,7 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     const hour = 60 * 60 * 1000;
     let reported: Date | null = new Date(now.getTime() - 10 * hour);
     let throws = false;
-    const { adapter } = fakeAdapter("freshness", [], {
+    const { adapter } = fakeAdapter("freshness", [{ spec: spec(1), records: [] }], {
       freshness: () => {
         if (throws) {
           throw new Error("index unavailable");
@@ -437,12 +447,98 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     expect(alertsFor("freshness")).toHaveLength(2);
   });
 
-  it("alerts a source with no known publication as stale", async () => {
-    const { adapter } = fakeAdapter("never-published", [], { freshness: () => null });
-    await tick(adapter);
-    await tick(adapter);
+  it("does not call a source that was never seeded stale, but alerts once it is seeded", async () => {
+    const unseeded = fakeAdapter("never-published", [], { freshness: () => null });
+    await tick(unseeded.adapter);
+    await tick(unseeded.adapter);
+    expect(await source("never-published")).toMatchObject({ cursor: null, staleSince: null });
+    expect(alertsFor("never-published")).toEqual([]);
+
+    const seeded = fakeAdapter("never-published", [{ spec: spec(1), records: [] }], {
+      freshness: () => null,
+    });
+    await tick(seeded.adapter);
+    expect(await source("never-published")).toMatchObject({ cursor: "c1" });
+    await tick(seeded.adapter);
+    await tick(seeded.adapter);
     expect(alertsFor("never-published")).toEqual([
       { kind: "source_stale", source: "never-published", newest_upstream_at: null },
+    ]);
+  });
+
+  it("replays a unit's rejects without duplicating them", async () => {
+    const records = Array.from({ length: 1500 }, (_, index) =>
+      product(`22${String(index).padStart(5, "0")}`, 1, 1, index < 10 ? "" : undefined),
+    );
+    let destroyed = false;
+    const { adapter } = fakeAdapter("replay-rejects", [{ spec: spec(1), records }], {
+      onRecord: async (_unit, index) => {
+        if (index === 1200 && !destroyed) {
+          destroyed = true;
+          await connections.at(-1)?.destroy();
+        }
+      },
+    });
+    const rejects = () =>
+      database.db.select().from(syncRejects).where(eq(syncRejects.source, "replay-rejects"));
+    await tick(adapter);
+    expect((await units("replay-rejects"))[0]).toMatchObject({ status: "running", rejectedCount: 10 });
+    expect(await rejects()).toHaveLength(10);
+    await tick(adapter);
+    expect((await units("replay-rejects"))[0]).toMatchObject({
+      status: "applied",
+      readCount: 1500,
+      rejectedCount: 10,
+    });
+    expect(await rejects()).toHaveLength(10);
+  });
+
+  it("records a unit discovered after a later one as an open gap, with one alert", async () => {
+    const listed: FakeUnit[] = [
+      { spec: spec(1), records: [product("8201", 1, 1)] },
+      { spec: spec(3), records: [product("8203", 1, 1)] },
+    ];
+    let failU3 = true;
+    const { adapter, reads } = fakeAdapter("late", listed, {
+      onRecord: (unit) => {
+        if (unit.unitId === "u3" && failU3) {
+          failU3 = false;
+          throw new SyncFailure({ kind: "timeout" });
+        }
+      },
+    });
+    await tick(adapter);
+    expect(await source("late")).toMatchObject({ cursor: "c1" });
+
+    // u2 appears upstream between u1 and u3 while u3 waits for its retry.
+    listed.splice(1, 0, { spec: spec(2), records: [product("8202", 1, 1)] });
+    await tick(adapter);
+    await tick(adapter);
+    now = new Date(now.getTime() + 60 * 60 * 1000);
+    await tick(adapter);
+    await tick(adapter);
+
+    expect((await units("late")).map((unit) => [unit.unitId, unit.seq, unit.status])).toEqual([
+      ["u1", 1, "applied"],
+      ["u3", 2, "applied"],
+    ]);
+    expect(reads).not.toContain("u2");
+    expect(await source("late")).toMatchObject({
+      cursor: "c3",
+      openGaps: [
+        { from: day(2).toISOString(), to: day(3).toISOString(), unit_id: "u2", reason: LATE_UNIT_REASON },
+      ],
+    });
+    // The shared test clock is past the default freshness by now, so only gap alerts are compared.
+    expect(alertsFor("late").filter((alert) => alert.kind === "open_gap")).toEqual([
+      {
+        kind: "open_gap",
+        source: "late",
+        unit_id: "u2",
+        from: day(2).toISOString(),
+        to: day(3).toISOString(),
+        detail: LATE_UNIT_REASON,
+      },
     ]);
   });
 
@@ -454,6 +550,106 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     expect(reads).toEqual([]);
     expect(await units("disabled")).toEqual([]);
   });
+});
+
+// A real backend termination needs two real sessions, so this runs on Postgres only. A trigger holds
+// the worker inside its second batch's transaction until this test ends that session from another
+// one.
+describe.skipIf(testDatabaseKind !== "postgres")("sync runner on a terminated session (postgres)", () => {
+  it("rolls back the open batch, frees the lock, and replays the unit through a new session", async () => {
+    const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
+    const container = await new PostgreSqlContainer("postgres:17").start();
+    const uri = container.getConnectionUri();
+    const { pool, db } = createDb(uri);
+    const query = async <Row>(statement: ReturnType<typeof sql>) =>
+      ((await db.execute(statement)) as unknown as { rows: Row[] }).rows;
+    const waitFor = async <T>(probe: () => Promise<T | undefined>): Promise<T> => {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        const found = await probe();
+        if (found !== undefined) {
+          return found;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("Timed out waiting for the database");
+    };
+    try {
+      await migrateNode(db, { migrationsFolder });
+      await db.execute(
+        sql.raw(`create function test_pause_on_marker() returns trigger language plpgsql as $$
+          begin
+            if new.source_id = '2301200' then perform pg_sleep(20); end if;
+            return new;
+          end $$`),
+      );
+      await db.execute(
+        sql.raw(
+          "create trigger test_pause before insert on foods for each row execute function test_pause_on_marker()",
+        ),
+      );
+      const records = Array.from({ length: 1500 }, (_, index) =>
+        product(`23${String(index).padStart(5, "0")}`, 1, 100),
+      );
+      const { adapter, reads } = fakeAdapter("off", [{ spec: spec(1), records }]);
+      const deps = {
+        now: () => new Date("2026-10-29T12:00:00Z"),
+        random: () => 0.5,
+        alerter: { send: async () => {} },
+      };
+      const tickOnce = () =>
+        runTick({
+          connect: pinnedConnection(uri),
+          runners: [sourceRunner(adapter, deps)],
+          stopping: new AbortController().signal,
+        });
+      const offFoodCount = async () =>
+        (
+          await query<{ n: number }>(
+            sql`select count(*)::int as n from foods where source = 'off' and source_id like '23%'`,
+          )
+        )[0]?.n;
+      const advisoryLockCount = async () =>
+        (
+          await query<{ n: number }>(sql`select count(*)::int as n from pg_locks where locktype = 'advisory'`)
+        )[0]?.n;
+
+      const first = tickOnce();
+      const pid = await waitFor(async () => {
+        const [row] = await query<{ pid: number }>(
+          sql`select pid from pg_stat_activity where wait_event = 'PgSleep' and pid <> pg_backend_pid()`,
+        );
+        return row?.pid;
+      });
+      expect(await advisoryLockCount()).toBe(1);
+      await db.execute(sql`select pg_terminate_backend(${pid})`);
+      await first;
+
+      // The first batch committed; the open second batch rolled back with the session.
+      expect(await offFoodCount()).toBe(1000);
+      const [stopped] = await db.select().from(syncUnits).where(eq(syncUnits.source, "off"));
+      expect(stopped).toMatchObject({ status: "running", readCount: 1000, attempts: 0 });
+      await waitFor(async () => ((await advisoryLockCount()) === 0 ? true : undefined));
+
+      await db.execute(sql.raw("drop trigger test_pause on foods"));
+      await tickOnce();
+      expect(reads).toEqual(["u1", "u1"]);
+      const [replayed] = await db.select().from(syncUnits).where(eq(syncUnits.source, "off"));
+      expect(replayed).toMatchObject({
+        status: "applied",
+        readCount: 1500,
+        insertedCount: 500,
+        unchangedCount: 1000,
+        attempts: 0,
+      });
+      expect(await offFoodCount()).toBe(1500);
+      expect(await advisoryLockCount()).toBe(0);
+      const [breaker] = await db.select().from(syncSources).where(eq(syncSources.source, "off"));
+      expect(breaker).toMatchObject({ consecutiveFailures: 0, cursor: "c1" });
+    } finally {
+      await pool.end();
+      await container.stop();
+    }
+  }, 180_000);
 });
 
 function required(): never {

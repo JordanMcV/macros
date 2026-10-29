@@ -51,6 +51,25 @@ export function failureFromError(error: unknown): sync.Failure {
   return { kind: "network" };
 }
 
+// Postgres ended the session (class 57P: admin shutdown, crash shutdown, cannot connect now) or the
+// connection broke (class 08). Drizzle wraps driver errors, so the cause chain is followed.
+export function isConnectionLoss(error: unknown): boolean {
+  for (let current: unknown = error, depth = 0; current && depth < 5; depth += 1) {
+    const { code, message } = current as { code?: unknown; message?: unknown };
+    if (typeof code === "string" && (/^57P0[1-3]$/.test(code) || code.startsWith("08"))) {
+      return true;
+    }
+    if (
+      typeof message === "string" &&
+      (message.startsWith("Connection terminated") || message.endsWith("is not queryable"))
+    ) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 // A non-2xx response, with its Retry-After header for the backoff.
 export function httpFailure(response: Pick<Response, "status" | "headers">): SyncFailure {
   return new SyncFailure({

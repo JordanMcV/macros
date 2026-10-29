@@ -3,7 +3,15 @@ import { describeError, log } from "../log.ts";
 export type Alert =
   | { kind: "unit_quarantined"; source: string; unit_id: string; detail: string }
   | { kind: "breaker_open"; source: string; until: string; detail: string }
-  | { kind: "source_stale"; source: string; newest_upstream_at: string | null };
+  | { kind: "source_stale"; source: string; newest_upstream_at: string | null }
+  | {
+      kind: "open_gap";
+      source: string;
+      unit_id: string;
+      from: string | null;
+      to: string | null;
+      detail: string;
+    };
 
 export interface Alerter {
   send(alert: Alert): Promise<void>;
@@ -17,6 +25,8 @@ export function alertText(alert: Alert): string {
       return `[macros] ${alert.source} unit ${alert.unit_id} is quarantined: ${alert.detail}. Later units wait; retry or skip it with the macros CLI.`;
     case "breaker_open":
       return `[macros] ${alert.source} failed 3 times in a row; paused until ${alert.until}. Last error: ${alert.detail}.`;
+    case "open_gap":
+      return `[macros] ${alert.source} has an open gap at unit ${alert.unit_id} (${alert.from ?? "no range"} to ${alert.to ?? "no range"}): ${alert.detail}. Only a re-seed closes it.`;
     case "source_stale":
       return `[macros] ${alert.source} has published nothing new for over 72 hours (newest: ${alert.newest_upstream_at ?? "unknown"}).`;
   }

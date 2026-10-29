@@ -31,25 +31,49 @@ export interface SyncConnection {
 
 export type ConnectSync = () => Promise<SyncConnection>;
 
-// The lock key is derived from the source name, so each source has its own lock.
-const lockKey = (source: string) => sql`hashtextextended(${`macros-sync:${source}`}, 0)`;
+// A fixed advisory lock key per source. A registry rather than a hash of the name, so two sources can
+// never share a key; a source that is not listed cannot be locked, so it cannot run.
+export const SYNC_LOCK_KEYS: Readonly<Record<string, number>> = { off: 7_310_001, cofid: 7_310_002 };
 
-export function advisoryLocks(db: Executor) {
+export type LockKeys = (source: string) => number | undefined;
+
+export const registeredLockKey: LockKeys = (source) =>
+  Object.hasOwn(SYNC_LOCK_KEYS, source) ? SYNC_LOCK_KEYS[source] : undefined;
+
+export class UnknownSyncSource extends Error {}
+
+function lockKey(keys: LockKeys, source: string): number {
+  const key = keys(source);
+  if (key === undefined) {
+    throw new UnknownSyncSource(`${source} is not a registered sync source`);
+  }
+  return key;
+}
+
+export function advisoryLocks(db: Executor, keys: LockKeys = registeredLockKey) {
   return {
     async tryLock(source: string): Promise<boolean> {
-      const result = await db.execute(sql`select pg_try_advisory_lock(${lockKey(source)}) as locked`);
+      const result = await db.execute(
+        sql`select pg_try_advisory_lock(${lockKey(keys, source)}::bigint) as locked`,
+      );
       return (result as unknown as { rows: Array<{ locked: boolean }> }).rows[0]?.locked === true;
     },
     async unlock(source: string): Promise<void> {
-      await db.execute(sql`select pg_advisory_unlock(${lockKey(source)})`);
+      await db.execute(sql`select pg_advisory_unlock(${lockKey(keys, source)}::bigint)`);
     },
   };
 }
 
 // Takes the source's lock for the rest of the transaction, so an admin command cannot change the
 // manifest while the worker runs that source. It conflicts with the worker's session lock.
-export async function tryTransactionLock(tx: Executor, source: string): Promise<boolean> {
-  const result = await tx.execute(sql`select pg_try_advisory_xact_lock(${lockKey(source)}) as locked`);
+export async function tryTransactionLock(
+  tx: Executor,
+  source: string,
+  keys: LockKeys = registeredLockKey,
+): Promise<boolean> {
+  const result = await tx.execute(
+    sql`select pg_try_advisory_xact_lock(${lockKey(keys, source)}::bigint) as locked`,
+  );
   return (result as unknown as { rows: Array<{ locked: boolean }> }).rows[0]?.locked === true;
 }
 

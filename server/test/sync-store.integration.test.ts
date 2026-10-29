@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { syncRejects, syncUnits } from "../src/db/schema.ts";
-import { syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
+import { LATE_UNIT_REASON, PlanConflict, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 const unit = (n: number, extra: Partial<UnitSpec> = {}): UnitSpec => ({
@@ -48,8 +48,8 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
   });
 
   it("plans units in order and ignores units it already has", async () => {
-    expect(await store().plan("off", [unit(1), unit(2), unit(3)])).toBe(3);
-    expect(await store().plan("off", [unit(2), unit(3), unit(4)])).toBe(1);
+    expect(await store().plan("off", [unit(1), unit(2), unit(3)])).toEqual({ added: 3, late: [] });
+    expect(await store().plan("off", [unit(2), unit(3), unit(4)])).toEqual({ added: 1, late: [] });
     const rows = await database.db.select().from(syncUnits).orderBy(syncUnits.seq);
     expect(rows.map((row) => [row.unitId, row.seq, row.status])).toEqual([
       ["delta-1", 1, "pending"],
@@ -99,8 +99,65 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     expect(await database.db.select().from(syncRejects)).toMatchObject([
       { source: "off", unitId: "delta-4", sourceId: "123", reason: "no_name", payload: { a: 1 } },
     ]);
-    await store().resetCounts(four);
-    expect(await store().unit("off", "delta-4")).toMatchObject({ readCount: 0, rejectedCount: 0 });
+    // A new attempt starts with no counts and no rejects, so a replay cannot double either.
+    await store().startAttempt(four);
+    expect(await store().unit("off", "delta-4")).toMatchObject({
+      status: "running",
+      readCount: 0,
+      rejectedCount: 0,
+    });
+    expect(await database.db.select().from(syncRejects)).toEqual([]);
+  });
+
+  it("records a unit discovered after a later one as an open gap, and keeps every sequence", async () => {
+    await store().ensureSource("late");
+    expect(await store().plan("late", [unit(1), unit(3)])).toEqual({ added: 2, late: [] });
+    const gap = {
+      from: "2026-10-02T00:00:00.000Z",
+      to: "2026-10-03T00:00:00.000Z",
+      unit_id: "delta-2",
+      reason: LATE_UNIT_REASON,
+    };
+    expect(await store().plan("late", [unit(1), unit(2), unit(3), unit(4)])).toEqual({
+      added: 1,
+      late: [gap],
+    });
+    // A replan finds the same late unit, but records and reports it once.
+    expect(await store().plan("late", [unit(2), unit(3), unit(4)])).toEqual({ added: 0, late: [] });
+    const rows = await database.db
+      .select()
+      .from(syncUnits)
+      .where(sql`${syncUnits.source} = 'late'`)
+      .orderBy(syncUnits.seq);
+    expect(rows.map((row) => [row.unitId, row.seq])).toEqual([
+      ["delta-1", 1],
+      ["delta-3", 2],
+      ["delta-4", 3],
+    ]);
+    expect((await store().source("late"))?.openGaps).toEqual([gap]);
+
+    for (const row of rows) {
+      await store().finish(row, "applied");
+    }
+    expect(await store().source("late")).toMatchObject({ cursor: "c4", cursorSeq: 3 });
+  });
+
+  it("gives a unit listed twice one sequence, and refuses conflicting repeats", async () => {
+    await store().ensureSource("dupes");
+    expect(await store().plan("dupes", [unit(1), unit(1), unit(2)])).toEqual({ added: 2, late: [] });
+    const rows = await database.db
+      .select()
+      .from(syncUnits)
+      .where(sql`${syncUnits.source} = 'dupes'`)
+      .orderBy(syncUnits.seq);
+    expect(rows.map((row) => [row.unitId, row.seq])).toEqual([
+      ["delta-1", 1],
+      ["delta-2", 2],
+    ]);
+    await expect(store().plan("dupes", [unit(3), unit(3, { cursor: "other" })])).rejects.toBeInstanceOf(
+      PlanConflict,
+    );
+    expect(await store().unit("dupes", "delta-3")).toBeNull();
   });
 
   it.each([

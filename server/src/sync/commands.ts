@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { sync } from "@macros/shared";
 import { log } from "../log.ts";
 import type { Executor } from "../repository/index.ts";
-import { tryTransactionLock } from "./connection.ts";
+import { registeredLockKey, SYNC_LOCK_KEYS, tryTransactionLock } from "./connection.ts";
 import { type SyncSource, type SyncUnit, syncStoreFor, type UnitStatus } from "./store.ts";
 
 export const MAX_SKIP_REASON_LENGTH = 500;
@@ -19,8 +19,9 @@ export interface SourceStatus {
   counts: Record<UnitStatus, number>;
   // Units an admin may need to act on: quarantined, running, or pending after a failure.
   attention: SyncUnit[];
-  gaps: Array<{ from: string; to: string; unit_id: string; reason: string | null }>;
-  stale: boolean;
+  gaps: Array<{ from: string | null; to: string | null; unit_id: string; reason: string | null }>;
+  // A source with no cursor has never been seeded, so it cannot be stale yet.
+  freshness: "not seeded" | "stale" | "fresh";
 }
 
 export type CommandResult = { ok: true; message: string } | { ok: false; message: string };
@@ -51,9 +52,14 @@ export async function syncStatus(db: Executor, now: Date): Promise<SourceStatus[
       ),
       gaps: source.openGaps.map((gap) => ({
         ...gap,
-        reason: units.find((unit) => unit.unitId === gap.unit_id)?.lastError ?? null,
+        reason: gap.reason ?? units.find((unit) => unit.unitId === gap.unit_id)?.lastError ?? null,
       })),
-      stale: sync.isStale(source.newestUpstreamAt, now),
+      freshness:
+        source.cursor === null
+          ? "not seeded"
+          : sync.isStale(source.newestUpstreamAt, now)
+            ? "stale"
+            : "fresh",
     });
   }
   return statuses;
@@ -66,7 +72,7 @@ export function formatStatus(statuses: readonly SourceStatus[], now: Date): stri
     return ["No sync sources yet. The worker adds each source on its first run."];
   }
   const lines: string[] = [];
-  for (const { source, counts, attention, gaps, stale } of statuses) {
+  for (const { source, counts, attention, gaps, freshness } of statuses) {
     const breaker =
       source.nextAllowedAt && source.nextAllowedAt > now
         ? `open until ${iso(source.nextAllowedAt)}`
@@ -77,7 +83,13 @@ export function formatStatus(statuses: readonly SourceStatus[], now: Date): stri
       `${source.source}${source.enabled ? "" : " (disabled)"}`,
       `  cursor: ${source.cursor ?? "none"} (seq ${source.cursorSeq})`,
       `  last success: ${iso(source.lastSuccessAt)}`,
-      `  newest upstream: ${iso(source.newestUpstreamAt)}${stale ? ` (STALE${source.staleSince ? ` since ${iso(source.staleSince)}` : ""})` : ""}`,
+      `  newest upstream: ${iso(source.newestUpstreamAt)}${
+        freshness === "not seeded"
+          ? " (not seeded)"
+          : freshness === "stale"
+            ? ` (STALE${source.staleSince ? ` since ${iso(source.staleSince)}` : ""})`
+            : ""
+      }`,
       `  breaker: ${breaker}`,
       `  units: ${(Object.keys(counts) as UnitStatus[]).map((status) => `${counts[status]} ${status}`).join(", ")}`,
     );
@@ -89,7 +101,7 @@ export function formatStatus(statuses: readonly SourceStatus[], now: Date): stri
     }
     for (const gap of gaps) {
       lines.push(
-        `  open gap ${gap.from} to ${gap.to} (${gap.unit_id}${gap.reason ? `: ${gap.reason}` : ""})`,
+        `  open gap ${gap.from && gap.to ? `${gap.from} to ${gap.to}` : "with no time range"} (${gap.unit_id}${gap.reason ? `: ${gap.reason}` : ""})`,
       );
     }
   }
@@ -103,6 +115,12 @@ async function withUnit(
   unitId: string,
   change: (store: ReturnType<typeof syncStoreFor>, unit: SyncUnit) => Promise<CommandResult>,
 ): Promise<CommandResult> {
+  if (registeredLockKey(source) === undefined) {
+    return {
+      ok: false,
+      message: `${source} is not a sync source. Sources: ${Object.keys(SYNC_LOCK_KEYS).join(", ")}.`,
+    };
+  }
   return db.transaction(async (tx) => {
     if (!(await tryTransactionLock(tx, source))) {
       return { ok: false, message: `The worker is running ${source} now. Try again in a minute.` };
