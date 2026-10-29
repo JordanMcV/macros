@@ -29,14 +29,34 @@ describe("serving the web shell", () => {
     },
   );
 
-  it.each(["/anything", "/account/extra", "/index.html", "/sign-in.html"])(
-    "%s keeps the JSON 404",
+  it.each(["/diary/2026-10-26", "/diary/2026-10-26/add"])(
+    "%s returns index.html on both listeners",
     async (path) => {
-      const res = await publicApp.request(path);
-      expect(res.status).toBe(404);
-      expect(res.headers.get("content-type")).toContain("application/json");
+      for (const app of [publicApp, adminApp]) {
+        const res = await app.request(path);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain("macros fixture");
+        expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      }
     },
   );
+
+  it.each([
+    "/anything",
+    "/account/extra",
+    "/index.html",
+    "/sign-in.html",
+    "/diary/today",
+    "/diary/2026-10-26/edit",
+    "/diary/2026-10-26/add/more",
+    "/diary/20261026",
+    "/diary/2026-10-26x",
+    "/foods/old",
+  ])("%s keeps the JSON 404", async (path) => {
+    const res = await publicApp.request(path);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+  });
 
   it("serves hashed assets with an immutable cache, and nothing outside the assets directory", async () => {
     const asset = await publicApp.request("/assets/index-Fx1x2.js");

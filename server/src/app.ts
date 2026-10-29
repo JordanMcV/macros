@@ -5,6 +5,7 @@ import { adminRoutes } from "./accounts/admin.ts";
 import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
+import { diaryRoutes } from "./api/diary.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
   CLIENT_IP_HEADER,
@@ -48,6 +49,12 @@ export const PUBLIC_ROUTES = [
   "/consent",
   "/link",
   "/account",
+  "/diary",
+  "/diary/",
+  "/foods",
+  "/foods/new",
+  "/goals",
+  "/reports",
   "/assets/",
   "/favicon.svg",
   // The consent page's data (plan step 1.11).
@@ -57,6 +64,8 @@ export const PUBLIC_ROUTES = [
   // The signed-in user's own settings, behind step-up where SDD 9.1 asks for it.
   "/api/account",
   "/api/account/",
+  // The diary (plan M2), the web's view of the same operations the MCP tools run.
+  "/api/diary/",
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -103,6 +112,7 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", consentRoutes(deps));
   app.route("/", accountRoutes(deps));
   app.route("/", stepUpRoutes(deps));
+  app.route("/", diaryRoutes(deps));
   mountSpa(app, listener, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
