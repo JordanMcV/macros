@@ -3,14 +3,15 @@ import { and, eq } from "drizzle-orm";
 import type { Config } from "../config.ts";
 import { foods } from "../db/schema.ts";
 import { FixedWindowCounter } from "../http/rate.ts";
-import { log } from "../log.ts";
+import { describeError, log } from "../log.ts";
 import type { Executor } from "../repository/index.ts";
 import { mergeSyncedFood } from "../repository/synced.ts";
 import { createOffClient, type OffClient } from "./off-client.ts";
 
 export const LOOKUPS_PER_USER_PER_HOUR = 30;
-// Below OFF's 15 product reads per minute per IP, across all users.
-export const LOOKUPS_PER_MINUTE = 10;
+// Requests to OFF per minute across all users, redirects included: below OFF's 15 product reads per
+// minute per IP. Each user's lookups are counted on their own, above.
+export const REQUESTS_PER_MINUTE = 10;
 const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
@@ -29,49 +30,66 @@ export function createBarcodeLookup(deps: {
   counter?: FixedWindowCounter;
 }): BarcodeLookup {
   const counter = deps.counter ?? new FixedWindowCounter();
+
+  async function attempt(userId: string, barcode: string): Promise<LookupOutcome> {
+    const logContext = { barcode };
+    const [known] = await deps.db
+      .select({ id: foods.id })
+      .from(foods)
+      .where(and(eq(foods.kind, "synced"), eq(foods.source, "off"), eq(foods.barcode, barcode)))
+      .limit(1);
+    if (known) {
+      return "known";
+    }
+    if (!counter.hit(`off-lookup:user:${userId}`, LOOKUPS_PER_USER_PER_HOUR, HOUR_MS).ok) {
+      log.warn("[Foods] Barcode lookup rate limit reached", { ...logContext, budget: "user" });
+      return "limited";
+    }
+    const result = await deps.client.lookup(
+      barcode,
+      () => counter.hit("off-requests:all", REQUESTS_PER_MINUTE, MINUTE_MS).ok,
+    );
+    if (result.kind === "failed" && result.reason === "rate_limited") {
+      log.warn("[Foods] Barcode lookup rate limit reached", { ...logContext, budget: "all" });
+      return "limited";
+    }
+    if (result.kind === "not_found") {
+      return "not_found";
+    }
+    if (result.kind === "failed") {
+      log.warn("[Foods] Barcode lookup failed", { ...logContext, reason: result.reason });
+      return "failed";
+    }
+    const normalised = normalisers.normaliseOff(result.product);
+    if (normalised.kind === "rejection") {
+      log.warn("[Foods] Barcode lookup product rejected", {
+        ...logContext,
+        reason: normalised.reason,
+        detail: normalised.detail,
+      });
+      return "rejected";
+    }
+    const merged = await mergeSyncedFood(deps.db, normalised);
+    log.info("[Foods] Barcode lookup stored a product", {
+      ...logContext,
+      food_id: merged.id,
+      outcome: merged.outcome,
+      in_scope: normalised.in_scope,
+    });
+    return "stored";
+  }
+
   return {
+    // The lookup is optional: whatever goes wrong in it, the search carries on as a miss. The merge
+    // runs in its own transaction, so a failed insert (a control character Postgres refuses, for
+    // example) leaves nothing behind.
     async lookup(userId, barcode) {
-      const logContext = { barcode };
-      const [known] = await deps.db
-        .select({ id: foods.id })
-        .from(foods)
-        .where(and(eq(foods.kind, "synced"), eq(foods.source, "off"), eq(foods.barcode, barcode)))
-        .limit(1);
-      if (known) {
-        return "known";
-      }
-      if (
-        !counter.hit(`off-lookup:user:${userId}`, LOOKUPS_PER_USER_PER_HOUR, HOUR_MS).ok ||
-        !counter.hit("off-lookup:all", LOOKUPS_PER_MINUTE, MINUTE_MS).ok
-      ) {
-        log.warn("[Foods] Barcode lookup rate limit reached", logContext);
-        return "limited";
-      }
-      const result = await deps.client.lookup(barcode);
-      if (result.kind === "not_found") {
-        return "not_found";
-      }
-      if (result.kind === "failed") {
-        log.warn("[Foods] Barcode lookup failed", { ...logContext, reason: result.reason });
+      try {
+        return await attempt(userId, barcode);
+      } catch (error) {
+        log.warn("[Foods] Barcode lookup could not store the product", { barcode, ...describeError(error) });
         return "failed";
       }
-      const normalised = normalisers.normaliseOff(result.product);
-      if (normalised.kind === "rejection") {
-        log.warn("[Foods] Barcode lookup product rejected", {
-          ...logContext,
-          reason: normalised.reason,
-          detail: normalised.detail,
-        });
-        return "rejected";
-      }
-      const merged = await mergeSyncedFood(deps.db, normalised);
-      log.info("[Foods] Barcode lookup stored a product", {
-        ...logContext,
-        food_id: merged.id,
-        outcome: merged.outcome,
-        in_scope: normalised.in_scope,
-      });
-      return "stored";
     },
   };
 }

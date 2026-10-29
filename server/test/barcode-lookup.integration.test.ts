@@ -7,10 +7,12 @@ import {
   barcodeLookupFromConfig,
   createBarcodeLookup,
   LOOKUPS_PER_USER_PER_HOUR,
+  REQUESTS_PER_MINUTE,
 } from "../src/foods/barcode-lookup.ts";
 import { createOffClient } from "../src/foods/off-client.ts";
 import { foodService } from "../src/foods/service.ts";
 import { FixedWindowCounter } from "../src/http/rate.ts";
+import { log } from "../src/log.ts";
 import type { UserScope } from "../src/repository/index.ts";
 import { mergeSyncedFood } from "../src/repository/synced.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -131,6 +133,46 @@ describe.skipIf(!testDatabaseKind)(`barcode lookup (${testDatabaseKind})`, () =>
     expect(await database.db.select().from(foods).where(eq(foods.barcode, "5000000000017"))).toEqual([]);
     fetch.mockImplementationOnce(async () => new Response("busy", { status: 503 }));
     expect(await service().search({ barcode: "5000000000024" })).toEqual({ ok: true, value: { foods: [] } });
+  });
+
+  it("misses quietly, and stores nothing, when the product cannot be stored", async () => {
+    // Postgres refuses NUL in text (22021) after normalisation has accepted the name.
+    products.set("5099349009993", offProduct("5099349009993", { product_name: "Loaf\u0000 with a NUL" }));
+    const warn = vi.spyOn(log, "warn");
+    const result = await service().search({ barcode: "5099349009993" });
+    expect(result).toEqual({ ok: true, value: { foods: [] } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await database.db.select().from(foods).where(eq(foods.barcode, "5099349009993"))).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      "[Foods] Barcode lookup could not store the product",
+      expect.anything(),
+    );
+    warn.mockRestore();
+  });
+
+  it("charges the shared request budget for every request, redirects included", async () => {
+    const redirecting = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      const hop = Number(url.searchParams.get("hop") ?? 0);
+      if (hop < 2) {
+        url.searchParams.set("hop", String(hop + 1));
+        return new Response(null, { status: 302, headers: { location: url.toString() } });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const lookup = createBarcodeLookup({
+      db: database.db,
+      client: createOffClient({
+        fetch: redirecting as unknown as typeof globalThis.fetch,
+        contact: "me@example.com",
+      }),
+    });
+    const outcomes = [];
+    for (let index = 0; index < 10; index += 1) {
+      outcomes.push(await lookup.lookup(`user-${index}`, `50993490${String(index).padStart(5, "0")}`));
+    }
+    expect(redirecting).toHaveBeenCalledTimes(REQUESTS_PER_MINUTE);
+    expect(outcomes.filter((outcome) => outcome === "limited").length).toBeGreaterThan(0);
   });
 
   it("does not look up when the lookup is disabled", async () => {

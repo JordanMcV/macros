@@ -56,6 +56,10 @@ const retryable = (error: unknown) => isApiError(error, 0) || isApiError(error, 
 // Answers that mean the day changed elsewhere. The page reloads it, so the user acts on fresh data.
 const STALE_CODES = new Set(["version_conflict", "undo_conflict", "already_undone"]);
 
+// A failure without a refusal from the app: the write may have committed, so the page reloads the day.
+export const ambiguousFailure = (error: unknown) =>
+  !isApiError(error) || error.status === 0 || error.status >= 500;
+
 type Keyed = { idempotency_key: string };
 
 interface DiaryWriteOptions<B extends Keyed, R, M> {
@@ -96,7 +100,7 @@ export function useDiaryWrite<B extends Keyed, R extends { operation_id: string 
     onError: async (error, { body, ticket }) => {
       if (toastErrors) toast.show({ message: writeError(error), error: true }, ticket);
       onError?.(error, body);
-      if (isApiError(error) && STALE_CODES.has(error.code)) {
+      if (ambiguousFailure(error) || (isApiError(error) && STALE_CODES.has(error.code))) {
         await queryClient.invalidateQueries({ queryKey: ["diary"] });
       }
     },

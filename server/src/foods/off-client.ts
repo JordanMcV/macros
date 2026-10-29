@@ -54,8 +54,9 @@ export function createOffClient(deps: OffClientDeps) {
 
   return {
     // One deadline covers every hop and the body. Redirects are followed by hand, only to OFF's own
-    // host over https.
-    async lookup(barcode: string): Promise<LookupResult> {
+    // host over https. `admit` is asked before every request, redirects included, so a shared
+    // outbound budget counts what OFF actually receives.
+    async lookup(barcode: string, admit: () => boolean = () => true): Promise<LookupResult> {
       if (!/^\d{1,24}$/.test(barcode)) {
         return { kind: "failed", reason: "invalid_barcode" };
       }
@@ -64,6 +65,9 @@ export function createOffClient(deps: OffClientDeps) {
       url.searchParams.set("fields", OFF_FIELDS.join(","));
       try {
         for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+          if (!admit()) {
+            return { kind: "failed", reason: "rate_limited" };
+          }
           const response = await deps.fetch(url, { headers, redirect: "manual", signal });
           if (response.status >= 300 && response.status < 400) {
             await response.body?.cancel();

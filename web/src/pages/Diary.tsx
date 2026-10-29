@@ -53,7 +53,7 @@ import { describeError } from "../lib/errors.ts";
 import { focusElement } from "../lib/focus.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
-import { useDiaryWrite, writeError } from "../lib/writes.tsx";
+import { ambiguousFailure, useDiaryWrite, writeError } from "../lib/writes.tsx";
 
 const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
 
@@ -737,8 +737,10 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
 
 // --- Water, exercise, notes, completion ---
 
+const UNKNOWN = Symbol("unknown");
+
 interface Field<T> {
-  saved: T;
+  saved: T | typeof UNKNOWN;
   desired: T;
   inFlight: boolean;
 }
@@ -755,7 +757,8 @@ function DayFooter({ day }: { day: Day }) {
   const water = day.water_ml ?? 0;
   // Per field, one save at a time: the value the server has, the value the user wants now, and
   // whether a save is in flight. When a save settles, any newer value goes out with a new key, so
-  // the server ends at what the user last left, whatever order the answers come in.
+  // the server ends at what the user last left, whatever order the answers come in. After an
+  // ambiguous failure the server's value is unknown, so the next value always goes out.
   const fields = useRef({
     exercise_kcal: {
       saved: day.exercise_kcal ?? 0,
@@ -777,7 +780,7 @@ function DayFooter({ day }: { day: Day }) {
     },
     undoable: false,
     onSuccess: (_, body) => settle(body, true),
-    onError: (_, body) => settle(body, false),
+    onError: (error, body) => settle(body, false, error),
   });
 
   function send(name: FieldName) {
@@ -786,12 +789,13 @@ function DayFooter({ day }: { day: Day }) {
     state.inFlight = true;
     setDay.run({ date: day.date, [name]: state.desired });
   }
-  function settle(body: SetDayRequest, ok: boolean) {
+  function settle(body: SetDayRequest, ok: boolean, error?: unknown) {
     for (const name of ["exercise_kcal", "notes"] as const) {
       if (body[name] === undefined) continue;
       const state = fields.current[name];
       state.inFlight = false;
       if (ok) state.saved = body[name] as never;
+      else if (ambiguousFailure(error)) state.saved = UNKNOWN;
       // After a failure, send again only a value the user changed meanwhile; the same value waits
       // for the next blur.
       if (ok || state.desired !== body[name]) send(name);

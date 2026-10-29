@@ -5,7 +5,7 @@ import { oauthClient, userProfiles } from "../db/schema.ts";
 import { describeError, log } from "../log.ts";
 import { mcpScope } from "../repository/index.ts";
 import { type GateDeps, mcpGate, resourceMetadataUrl } from "./gate.ts";
-import { type McpCaller, registerDiaryTools } from "./tools.ts";
+import { DIARY_TOOLS, type McpCaller, registerDiaryTools } from "./tools.ts";
 
 interface CallerExtra {
   caller: McpCaller;
@@ -36,6 +36,39 @@ async function callerOf(deps: GateDeps, userId: string, grantId: string, clientI
   return { scope: mcpScope({ userId, grantId }, clientId, clientName), timeZone: profile.timeZone, scopes };
 }
 
+const TOOL_NAMES = new Set(DIARY_TOOLS.map(({ tool }) => tool.name));
+
+// The SDK answers an unknown tool with "Tool <name> not found" before any handler runs, on both
+// protocol versions, so a caller's text would reach the model. Calls to a name we do not register
+// are refused here with fixed text. Every other message passes through untouched.
+async function unknownToolCall(request: Request): Promise<Response | undefined> {
+  let body: unknown;
+  try {
+    body = JSON.parse(await request.clone().text());
+  } catch {
+    return undefined;
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  const unknown = messages.filter(
+    (message): message is { id?: unknown; params?: { name?: unknown } } =>
+      !!message &&
+      typeof message === "object" &&
+      (message as { method?: unknown }).method === "tools/call" &&
+      !TOOL_NAMES.has(String((message as { params?: { name?: unknown } }).params?.name)),
+  );
+  if (unknown.length === 0) return undefined;
+  log.info("[MCP] Unknown tool refused", { tools: unknown.length });
+  const refusal = (id: unknown) => ({
+    jsonrpc: "2.0",
+    id: typeof id === "string" || typeof id === "number" ? id : null,
+    error: { code: -32602, message: "Unknown tool. Call tools/list to see the tools this server has." },
+  });
+  const payload = Array.isArray(body)
+    ? unknown.map((message) => refusal(message.id))
+    : refusal(unknown[0]?.id);
+  return Response.json(payload);
+}
+
 // Stateless Streamable HTTP, POST only.
 export function mcpRoute(deps: GateDeps) {
   const handler = createMcpHandler((ctx) => buildServer(deps, ctx.authInfo), {
@@ -44,6 +77,8 @@ export function mcpRoute(deps: GateDeps) {
   });
   const gate = mcpGate(deps, async (request, claims) => {
     const scopes = typeof claims.scope === "string" ? claims.scope.split(" ") : [];
+    const refused = await unknownToolCall(request);
+    if (refused) return refused;
     const caller = await callerOf(deps, String(claims.sub), String(claims.gid), String(claims.azp), scopes);
     return handler.fetch(request, {
       authInfo: {

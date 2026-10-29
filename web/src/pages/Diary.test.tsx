@@ -510,6 +510,53 @@ describe("day view", () => {
     expect(second?.idempotency_key).not.toBe(first?.idempotency_key);
   });
 
+  it("sends a cleared note after a save whose responses were both lost, and reloads the day", async () => {
+    const day = makeDay(TODAY);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    // The first save and its retry commit on the server, but neither response arrives.
+    const fetch = diaryRoutes(day, {
+      "POST /api/diary/set-day": async () => {
+        calls++;
+        if (calls === 1) await gate;
+        if (calls <= 2) throw new TypeError("Failed to fetch");
+        return json({
+          operation_id: uid("op-day"),
+          date: TODAY,
+          time_zone: "Europe/Dublin",
+          water_ml: null,
+          exercise_kcal: null,
+          completed: false,
+          edited_after_completion: false,
+          day: { date: TODAY, totals: day.totals, remaining: day.remaining },
+        });
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    const notes = await screen.findByLabelText("Notes");
+    await user.type(notes, "Long run");
+    await user.tab();
+    await user.clear(notes);
+    await user.tab();
+    const dayReads = fetch.find("GET", `/api/diary/days/${TODAY}`).length;
+    release();
+
+    await waitFor(() => expect(fetch.find("POST", "/api/diary/set-day")).toHaveLength(3), { timeout: 4000 });
+    const [first, retry, clear] = fetch
+      .find("POST", "/api/diary/set-day")
+      .map((call) => call.body as Record<string, unknown>);
+    expect(retry).toEqual(first);
+    expect(clear).toMatchObject({ notes: null });
+    expect(clear?.idempotency_key).not.toBe(first?.idempotency_key);
+    await waitFor(() =>
+      expect(fetch.find("GET", `/api/diary/days/${TODAY}`).length).toBeGreaterThan(dayReads),
+    );
+  });
+
   it("words an overage with unknown energy as a minimum", async () => {
     diaryRoutes(
       makeDay(TODAY, {
