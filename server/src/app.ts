@@ -19,7 +19,7 @@ import {
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
-import { mountSpa } from "./http/spa.ts";
+import { htmlSecurityHeaders, mountSpa } from "./http/spa.ts";
 import type { GateDeps } from "./mcp/gate.ts";
 import { mcpRoute } from "./mcp/route.ts";
 
@@ -81,6 +81,7 @@ function baseApp(listener: Listener, deps: AppDeps) {
   const app = new Hono<EdgeEnv>();
   app.onError(onError);
   app.use(requestLog(listener));
+  app.use(htmlSecurityHeaders);
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
   app.use(logClientIp);

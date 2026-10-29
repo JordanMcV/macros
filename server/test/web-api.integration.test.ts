@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { accountLinks, auditEvents, oauthConsentRequests, passkey } from "../src/db/schema.ts";
+import { lockAdminAndTarget, StaleAdminError } from "../src/accounts/admin.ts";
+import { accountLinks, auditEvents, oauthConsentRequests, passkey, userProfiles } from "../src/db/schema.ts";
+import type { SessionUser } from "../src/http/session.ts";
 import type { SoftAuthenticator } from "./authenticator.ts";
 import type { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -255,5 +257,46 @@ describe.skipIf(!testDatabaseKind)(`web shell API (${testDatabaseKind})`, () => 
         (await admin.browser.json("/api/admin/audit?limit=1000")).body.events.length,
       ).toBeLessThanOrEqual(200);
     });
+  });
+});
+
+describe.skipIf(!testDatabaseKind)(`admin actions revalidate the acting admin (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+  }, 120_000);
+  afterAll(() => database?.close());
+
+  async function actor(role: "admin" | "member" = "admin") {
+    const { userId } = await seedUser(database.db, { role });
+    const [profile] = await database.db.select().from(userProfiles).where(eq(userProfiles.userId, userId));
+    const user: SessionUser = {
+      id: userId,
+      sessionId: "s",
+      displayName: profile?.displayName ?? "",
+      timeZone: "UTC",
+      role,
+      authEpoch: profile?.authEpoch ?? 0,
+    };
+    return user;
+  }
+
+  const within = (user: SessionUser, target?: string) =>
+    database.db.transaction((tx) => lockAdminAndTarget(tx, user, target));
+
+  it("passes a current admin and returns the target's locked profile", async () => {
+    const admin = await actor();
+    const { userId: target } = await seedUser(database.db);
+    expect((await within(admin, target))?.userId).toBe(target);
+  });
+
+  it("refuses an admin suspended, demoted, or moved to a new epoch after the request was authenticated", async () => {
+    const changes = [{ disabledAt: new Date() }, { role: "member" as const }, { authEpoch: 5 }];
+    for (const change of changes) {
+      const admin = await actor();
+      await database.db.update(userProfiles).set(change).where(eq(userProfiles.userId, admin.id));
+      await expect(within(admin)).rejects.toBeInstanceOf(StaleAdminError);
+    }
   });
 });
