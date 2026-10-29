@@ -1,4 +1,5 @@
-import type { NutrientKey, Result } from "@macros/shared";
+import type { NutrientKey } from "../nutrients.ts";
+import type { Result } from "../result.ts";
 import { cleanText, type FoodDraft, finishFood, type NormaliseResult, reject } from "./food.ts";
 
 export const COFID_NORMALISER_VERSION = 1;

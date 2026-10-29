@@ -26,6 +26,23 @@ describe("config", () => {
     expect(parse({ [key]: undefined }).success).toBe(false);
   });
 
+  it("leaves the Open Food Facts lookup disabled unless a contact is set", () => {
+    for (const value of [undefined, "", "   "]) {
+      const result = parse({ OFF_USER_AGENT_CONTACT: value });
+      expect(result.success && result.data.OFF_USER_AGENT_CONTACT).toBeUndefined();
+    }
+    const set = parse({ OFF_USER_AGENT_CONTACT: " me@example.com " });
+    expect(set.success && set.data.OFF_USER_AGENT_CONTACT).toBe("me@example.com");
+    expect(parse({ OFF_USER_AGENT_CONTACT: "https://example.com/contact" }).success).toBe(true);
+  });
+
+  it.each(["two words", "me (x)", "line\nbreak", "a".repeat(201)])(
+    "refuses the Open Food Facts contact %j",
+    (value) => {
+      expect(parse({ OFF_USER_AGENT_CONTACT: value }).success).toBe(false);
+    },
+  );
+
   it("canonicalizes origins", () => {
     const result = parse({ PUBLIC_ORIGIN: "HTTPS://Macros.Test:443/" });
     expect(result.success && result.data.PUBLIC_ORIGIN).toBe("https://macros.test");
