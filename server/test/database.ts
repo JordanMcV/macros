@@ -34,6 +34,40 @@ export const testDatabaseKind: TestDatabase["kind"] | null = (await dockerAvaila
     ? "pglite"
     : null;
 
+export interface EmptyDatabase extends TestDatabase {
+  migrateFrom(folder: string): Promise<void>;
+}
+
+// A database with no migrations applied, for tests that migrate in stages.
+export async function startEmptyDatabase(): Promise<EmptyDatabase> {
+  if (testDatabaseKind === "postgres") {
+    const container = await new PostgreSqlContainer("postgres:17").start();
+    const { pool, db } = createDb(container.getConnectionUri());
+    return {
+      kind: "postgres",
+      db,
+      migrateFrom: (folder) => migrateNode(db, { migrationsFolder: folder }),
+      async close() {
+        await pool.end();
+        await container.stop();
+      },
+    };
+  }
+  if (testDatabaseKind === "pglite") {
+    const client = new PGlite({ extensions: { pg_trgm } });
+    const db = drizzlePglite({ client, schema });
+    return {
+      kind: "pglite",
+      db,
+      migrateFrom: (folder) => migratePglite(db, { migrationsFolder: folder }),
+      close: () => client.close(),
+    };
+  }
+  throw new Error("No test database: start Docker, or set TEST_DB=pglite.");
+}
+
+export { migrationsFolder };
+
 export async function startTestDatabase(): Promise<TestDatabase> {
   if (testDatabaseKind === "postgres") {
     const container = await new PostgreSqlContainer("postgres:17").start();

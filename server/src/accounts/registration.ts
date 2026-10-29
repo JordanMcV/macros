@@ -9,10 +9,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
 import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
-import { revokeAllGrants } from "../auth/grants.ts";
+import { lockUserTokenRows, revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { UNIQUE_VIOLATION } from "../db/errors.ts";
+import { retryOnConflict } from "../db/retry.ts";
 import { accountLinks, passkey, session, user, userProfiles } from "../db/schema.ts";
 import { type Listener, requireJson } from "../http/edge.ts";
 import { describeError, errorCodeOf, log } from "../log.ts";
@@ -126,49 +127,55 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
     const { credential, credentialDeviceType, credentialBackedUp, aaguid } = verification.registrationInfo;
 
     try {
-      await db.transaction(async (tx) => {
-        const kind = token.act as AccountLinkKind;
-        if (kind === "bootstrap") {
-          await tx.execute(sql`select pg_advisory_xact_lock(${BOOTSTRAP_LOCK})`);
-          const [admin] = await tx.select().from(userProfiles).where(eq(userProfiles.role, "admin")).limit(1);
-          if (admin) throw new RedemptionError(409, "bootstrap_closed");
-        }
-        // An existing account's profile row is locked before its link or passkeys are touched.
-        const profile =
-          kind === "device" || kind === "recovery" ? await lockProfile(tx, token.sub) : undefined;
-        if ((kind === "device" || kind === "recovery") && !profile)
-          throw new RedemptionError(409, "invalid_link");
-        const link = await consumeLink(tx, token.lnk, kind, token.sub);
-        if (!link || (link.targetUserId && link.targetUserId !== token.sub))
-          throw new RedemptionError(409, "invalid_link");
-        await applyLink(tx, config, token, link, profile);
-        // Same encoding as @better-auth/passkey verify-registration, so its sign-in reads this row.
-        await tx
-          .insert(passkey)
-          .values({
-            id: randomUUID(),
+      await retryOnConflict(() =>
+        db.transaction(async (tx) => {
+          const kind = token.act as AccountLinkKind;
+          if (kind === "bootstrap") {
+            await tx.execute(sql`select pg_advisory_xact_lock(${BOOTSTRAP_LOCK})`);
+            const [admin] = await tx
+              .select()
+              .from(userProfiles)
+              .where(eq(userProfiles.role, "admin"))
+              .limit(1);
+            if (admin) throw new RedemptionError(409, "bootstrap_closed");
+          }
+          // An existing account's profile row is locked before its link or passkeys are touched.
+          const profile =
+            kind === "device" || kind === "recovery" ? await lockProfile(tx, token.sub) : undefined;
+          if ((kind === "device" || kind === "recovery") && !profile)
+            throw new RedemptionError(409, "invalid_link");
+          const link = await consumeLink(tx, token.lnk, kind, token.sub);
+          if (!link || (link.targetUserId && link.targetUserId !== token.sub))
+            throw new RedemptionError(409, "invalid_link");
+          await applyLink(tx, config, token, link, profile);
+          // Same encoding as @better-auth/passkey verify-registration, so its sign-in reads this row.
+          await tx
+            .insert(passkey)
+            .values({
+              id: randomUUID(),
+              userId: token.sub,
+              credentialID: credential.id,
+              publicKey: Buffer.from(credential.publicKey).toString("base64"),
+              counter: credential.counter,
+              deviceType: credentialDeviceType,
+              backedUp: credentialBackedUp,
+              transports: body.response?.response.transports?.join(",") ?? "",
+              createdAt: new Date(),
+              aaguid,
+            })
+            .catch((error: unknown) => {
+              throw errorCodeOf(error) === UNIQUE_VIOLATION
+                ? new RedemptionError(409, "credential_exists")
+                : error;
+            });
+          await audit(tx, {
+            kind: AUDIT_KIND[kind],
             userId: token.sub,
-            credentialID: credential.id,
-            publicKey: Buffer.from(credential.publicKey).toString("base64"),
-            counter: credential.counter,
-            deviceType: credentialDeviceType,
-            backedUp: credentialBackedUp,
-            transports: body.response?.response.transports?.join(",") ?? "",
-            createdAt: new Date(),
-            aaguid,
-          })
-          .catch((error: unknown) => {
-            throw errorCodeOf(error) === UNIQUE_VIOLATION
-              ? new RedemptionError(409, "credential_exists")
-              : error;
+            actorId: token.sub,
+            meta: { link_id: link.id, issued_by: link.issuedBy },
           });
-        await audit(tx, {
-          kind: AUDIT_KIND[kind],
-          userId: token.sub,
-          actorId: token.sub,
-          meta: { link_id: link.id, issued_by: link.issuedBy },
-        });
-      });
+        }),
+      );
     } catch (error) {
       if (error instanceof RedemptionError) return c.json({ error: error.code }, error.status);
       throw error;
@@ -229,6 +236,7 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     // and the new epoch makes anything already in flight for this account useless.
     await bumpEpoch(tx, token.sub);
     await tx.delete(passkey).where(eq(passkey.userId, token.sub));
+    await lockUserTokenRows(tx, token.sub);
     await tx.delete(session).where(eq(session.userId, token.sub));
     await revokeAllGrants(tx, token.sub, "recovery");
     await tx

@@ -1,10 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { issueDeviceLink } from "../src/accounts/account.ts";
 import { hostRecoveryLink } from "../src/accounts/host-recovery.ts";
 import { stepUpScope, withStepUp } from "../src/accounts/step-up.ts";
 import type { GrantPause } from "../src/auth/grants.ts";
-import { oauthGrants, session, userProfiles } from "../src/db/schema.ts";
+import { auditEvents, oauthGrants, session, userProfiles } from "../src/db/schema.ts";
 import type { SessionUser } from "../src/http/session.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testConfig } from "./env.ts";
@@ -176,6 +176,29 @@ describe.skipIf(!testDatabaseKind)(`auth epoch races (${testDatabaseKind})`, () 
       await suspend(userId);
       await database.db.update(userProfiles).set({ disabledAt: null }).where(eq(userProfiles.userId, userId));
       await expect(issueAfter(user, assertion)).rejects.toMatchObject({ code: "step_up_failed" });
+    });
+
+    it("reruns the whole step-up transaction when its action hits a deadlock", async () => {
+      const { userId, user, assertion } = await staleRequest();
+      let attempts = 0;
+      const link = await withStepUp(
+        stack.deps,
+        user,
+        stepUpScope("device_link.create"),
+        assertion,
+        (tx, profile) => {
+          attempts++;
+          if (attempts === 1) throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+          return issueDeviceLink(tx, stack.deps.config, user.id, profile.authEpoch);
+        },
+      );
+      expect(attempts).toBe(2);
+      expect(link.url).toBeTruthy();
+      const stepUps = await database.db
+        .select()
+        .from(auditEvents)
+        .where(and(eq(auditEvents.kind, "account.step_up"), eq(auditEvents.userId, userId)));
+      expect(stepUps).toHaveLength(1);
     });
 
     it("refuses to redeem a device link issued under an older epoch", async () => {

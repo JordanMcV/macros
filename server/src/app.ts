@@ -5,6 +5,7 @@ import { adminRoutes } from "./accounts/admin.ts";
 import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
+import { settleExchange } from "./auth/grants.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
   CLIENT_IP_HEADER,
@@ -19,7 +20,7 @@ import {
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
-import { mountSpa } from "./http/spa.ts";
+import { htmlSecurityHeaders, mountSpa } from "./http/spa.ts";
 import type { GateDeps } from "./mcp/gate.ts";
 import { mcpRoute } from "./mcp/route.ts";
 
@@ -81,6 +82,7 @@ function baseApp(listener: Listener, deps: AppDeps) {
   const app = new Hono<EdgeEnv>();
   app.onError(onError);
   app.use(requestLog(listener));
+  app.use(htmlSecurityHeaders);
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
   app.use(logClientIp);
@@ -107,7 +109,9 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) =>
-    withAuthRequest(() => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+    withAuthRequest(() =>
+      settleExchange(deps.db, () => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+    ),
   );
 }
 

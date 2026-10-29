@@ -9,9 +9,10 @@ import { z } from "zod";
 import { audit } from "../audit.ts";
 import type { Auth } from "../auth/auth.ts";
 import { lockProfile } from "../auth/epoch.ts";
-import { revokeGrant } from "../auth/grants.ts";
+import { revokeGrantInTx } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
+import { retryOnConflict } from "../db/retry.ts";
 import { passkey, stepUpChallenges, type userProfiles } from "../db/schema.ts";
 import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
@@ -94,38 +95,41 @@ export async function withStepUp<T>(
   }
   if (!verification.verified) throw new StepUpError(403, "step_up_failed");
 
-  return deps.db.transaction(async (tx) => {
-    // Profile first, then challenge and credential: one lock order for every account change.
-    const profile = await lockProfile(tx, user.id);
-    if (!profile || profile.disabledAt || profile.authEpoch !== user.authEpoch) {
-      throw new StepUpError(403, "step_up_failed");
-    }
-    const [consumed] = await tx
-      .update(stepUpChallenges)
-      .set({ consumedAt: sql`now()` })
-      .where(
-        and(
-          eq(stepUpChallenges.challenge, challenge),
-          eq(stepUpChallenges.userId, user.id),
-          eq(stepUpChallenges.sessionId, user.sessionId),
-          eq(stepUpChallenges.scope, scope),
-          eq(stepUpChallenges.authEpoch, profile.authEpoch),
-          isNull(stepUpChallenges.consumedAt),
-          gt(stepUpChallenges.expiresAt, sql`now()`),
-        ),
-      )
-      .returning();
-    if (!consumed) throw new StepUpError(403, "step_up_failed");
-    // Zero rows means the credential was removed after the assertion was read: fail closed.
-    const counted = await tx
-      .update(passkey)
-      .set({ counter: verification.authenticationInfo.newCounter })
-      .where(and(eq(passkey.id, credential.id), eq(passkey.userId, user.id)))
-      .returning({ id: passkey.id });
-    if (counted.length !== 1) throw new StepUpError(403, "step_up_failed");
-    await audit(tx, { kind: "account.step_up", userId: user.id, actorId: user.id, meta: { scope } });
-    return action(tx, profile);
-  });
+  // The retry reruns the whole transaction. The action must keep every side effect inside it.
+  return retryOnConflict(() =>
+    deps.db.transaction(async (tx) => {
+      // Profile first, then challenge and credential: one lock order for every account change.
+      const profile = await lockProfile(tx, user.id);
+      if (!profile || profile.disabledAt || profile.authEpoch !== user.authEpoch) {
+        throw new StepUpError(403, "step_up_failed");
+      }
+      const [consumed] = await tx
+        .update(stepUpChallenges)
+        .set({ consumedAt: sql`now()` })
+        .where(
+          and(
+            eq(stepUpChallenges.challenge, challenge),
+            eq(stepUpChallenges.userId, user.id),
+            eq(stepUpChallenges.sessionId, user.sessionId),
+            eq(stepUpChallenges.scope, scope),
+            eq(stepUpChallenges.authEpoch, profile.authEpoch),
+            isNull(stepUpChallenges.consumedAt),
+            gt(stepUpChallenges.expiresAt, sql`now()`),
+          ),
+        )
+        .returning();
+      if (!consumed) throw new StepUpError(403, "step_up_failed");
+      // Zero rows means the credential was removed after the assertion was read: fail closed.
+      const counted = await tx
+        .update(passkey)
+        .set({ counter: verification.authenticationInfo.newCounter })
+        .where(and(eq(passkey.id, credential.id), eq(passkey.userId, user.id)))
+        .returning({ id: passkey.id });
+      if (counted.length !== 1) throw new StepUpError(403, "step_up_failed");
+      await audit(tx, { kind: "account.step_up", userId: user.id, actorId: user.id, meta: { scope } });
+      return action(tx, profile);
+    }),
+  );
 }
 
 export function stepUpRoutes(deps: Deps) {
@@ -215,7 +219,7 @@ export function stepUpRoutes(deps: Deps) {
     const id = c.req.param("id");
     try {
       await withStepUp(deps, user, stepUpScope("grant.revoke", id), (await body(c)).step_up, async (tx) => {
-        if (!(await revokeGrant(tx, id, { reason: "user", actorId: user.id, userId: user.id }))) {
+        if (!(await revokeGrantInTx(tx, id, { reason: "user", actorId: user.id, userId: user.id }))) {
           throw new StepUpError(404, "not_found");
         }
       });
