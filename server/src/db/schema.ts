@@ -280,6 +280,9 @@ export const foodServings = pgTable(
     check("food_servings_size_check", sql`${table.grams} is not null or ${table.ml} is not null`),
     check("food_servings_label_check", sql`length(${table.label}) between 1 and 100`),
     check("food_servings_revision_check", sql`${table.revision} > 0`),
+    index("food_servings_live_idx")
+      .on(table.foodId, table.createdAt, table.id)
+      .where(sql`${table.retiredAt} is null`),
     uniqueIndex("food_servings_food_id_source_key_unique")
       .on(table.foodId, table.sourceKey)
       .where(sql`${table.retiredAt} is null and ${table.sourceKey} is not null`),
@@ -356,8 +359,10 @@ export const diaryEntries = pgTable(
   ],
 );
 
-// The operation ledger (SDD 10.1, D10). Rows are never deleted (a trigger refuses), so a late replay
-// of a key is always detected. The key is claimed in the same transaction as the mutation.
+// The operation ledger (SDD 10.1, D10). Rows are never deleted, so a late replay of a key is always
+// detected. Triggers refuse deletes and any update except completing a pending row once and setting
+// undone_by once (migrations 0011 and 0013). The key is claimed in the same transaction as the
+// mutation.
 export const operations = pgTable(
   "operations",
   {
@@ -383,7 +388,8 @@ export const operations = pgTable(
     requestHash: text("request_hash").notNull(),
     resolvedDate: date("resolved_date", { mode: "string" }),
     resolvedTimeZone: text("resolved_time_zone"),
-    status: text("status", { enum: ["applied", "rejected"] }).notNull(),
+    // "pending" exists only inside the claiming transaction, until the mutation completes.
+    status: text("status", { enum: ["pending", "applied", "rejected"] }).notNull(),
     affected: jsonb("affected").$type<string[]>().notNull().default([]),
     beforeImages: jsonb("before_images").$type<unknown[]>().notNull().default([]),
     result: jsonb("result").$type<unknown>().notNull(),
@@ -396,7 +402,7 @@ export const operations = pgTable(
       "operations_kind_check",
       sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo')`,
     ),
-    check("operations_status_check", sql`${table.status} in ('applied', 'rejected')`),
+    check("operations_status_check", sql`${table.status} in ('pending', 'applied', 'rejected')`),
     check("operations_idempotency_key_check", sql`length(${table.idempotencyKey}) between 8 and 128`),
     index("operations_user_id_created_at_idx").on(table.userId, table.createdAt),
   ],

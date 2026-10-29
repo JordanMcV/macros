@@ -29,6 +29,8 @@ export type ServingInput = Pick<
 >;
 
 export const SEARCH_LIMIT_MAX = 100;
+// Longer queries are refused; the search service answers invalid_request before calling search().
+export const SEARCH_QUERY_MAX = 200;
 
 export function foodsFor(executor: Executor, scope: UserScope) {
   return {
@@ -50,8 +52,17 @@ export function foodsFor(executor: Executor, scope: UserScope) {
     },
 
     // Trigram candidates for re-ranking (SDD 11.6 step 2). The query is normalised like search_text.
+    // The limit is truncated and clamped to 1..100; a non-finite limit or an over-long query throws.
     async search(query: string, limit: number): Promise<Array<Food & { similarity: number }>> {
+      if (!Number.isFinite(limit)) {
+        throw new RangeError(`Search limit must be a finite number, got ${limit}`);
+      }
       const normalised = normaliseSearchText(query);
+      if (normalised.length > SEARCH_QUERY_MAX) {
+        throw new RangeError(
+          `Search query is longer than ${SEARCH_QUERY_MAX} characters after normalisation`,
+        );
+      }
       if (normalised === "") {
         return [];
       }

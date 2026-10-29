@@ -199,9 +199,9 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
       idempotencyKey: "images-key-0002",
       request: { entry_id: entry?.id, version: 1, meal: "dinner" },
       now: new Date("2026-10-26T12:00:00Z"),
-      mutate: async ({ data, operationId }) => {
+      mutate: async ({ data }) => {
         const before = await data.entries.get(entry?.id ?? "");
-        const result = await data.entries.update(entry?.id ?? "", 1, { meal: "dinner", operationId });
+        const result = await data.entries.update(entry?.id ?? "", 1, { meal: "dinner" });
         return {
           status: "applied",
           result: { ok: result.ok },

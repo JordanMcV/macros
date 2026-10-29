@@ -267,7 +267,7 @@ export function diaryService(deps: DiaryServiceDeps) {
               current_version: entry.version,
             });
           }
-          const patch: EntryPatch = { operationId };
+          const patch: EntryPatch = {};
           if (input.meal) {
             patch.meal = input.meal;
           }
@@ -334,7 +334,7 @@ export function diaryService(deps: DiaryServiceDeps) {
             entry_ids: input.entry_ids.filter((id) => !found.has(id)),
           });
         }
-        const deleted = await data.entries.softDelete(input.entry_ids, operationId);
+        const deleted = await data.entries.softDelete(input.entry_ids);
         const dates = unique(entries.map((entry) => entry.localDate));
         await markCompletedDaysEdited(data, dates);
         return {
@@ -479,13 +479,12 @@ export function diaryService(deps: DiaryServiceDeps) {
         const restored: Entry[] = [];
         for (const entry of current) {
           const image = images.get(entry.id);
-          const patch: EntryPatch & { deletedAt?: Date | null } = image
+          const patch: EntryPatch = image
             ? {
                 ...pick(image, RESTORED_FIELDS),
                 deletedAt: image.deletedAt ? new Date(image.deletedAt) : null,
-                operationId,
               }
-            : { deletedAt: now, operationId };
+            : { deletedAt: now };
           const updated = await data.entries.update(entry.id, entry.version, patch, { includeDeleted: true });
           if (!updated.ok) {
             throw new Error("A locked entry changed during undo");

@@ -92,6 +92,13 @@
       "when": 1793232505719,
       "tag": "0012_entry_conversion",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793232885341,
+      "tag": "0013_operations_immutable",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@ import { normaliseSearchText } from "@macros/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { diaryEntries, foodServings, foods, user } from "../src/db/schema.ts";
-import type { EntryInput } from "../src/repository/diary.ts";
+import type { DayPatch, EntryInput, EntryPatch } from "../src/repository/diary.ts";
 import { type DataAccess, dataFor, type UserScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -135,6 +135,20 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
       expect((await b.foods.search("wholemeal bread", 20)).map((food) => food.id)).toContain(ids.bobsFood);
     });
 
+    it("truncates and clamps the limit to 1..100, and refuses a non-finite limit or long query", async () => {
+      await database.db
+        .insert(foods)
+        .values(Array.from({ length: 120 }, (_, index) => synced(`Porridge oats batch ${index}`)));
+      expect(await a.foods.search("porridge oats batch", 500)).toHaveLength(100);
+      expect(await a.foods.search("porridge oats batch", 0)).toHaveLength(1);
+      expect(await a.foods.search("porridge oats batch", 2.9)).toHaveLength(2);
+      for (const limit of [Number.NaN, Number.POSITIVE_INFINITY]) {
+        await expect(a.foods.search("porridge oats batch", limit)).rejects.toThrow(RangeError);
+      }
+      await expect(a.foods.search("a".repeat(201), 10)).rejects.toThrow(RangeError);
+      expect(await a.foods.search(`${"a".repeat(200)}!!!`, 10)).toEqual([]);
+    });
+
     it("returns similarity with each candidate and caps the limit", async () => {
       const [first] = await a.foods.search("Wholemeal Bread", 1);
       expect(first?.similarity).toBeGreaterThan(0.5);
@@ -183,7 +197,7 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
         ok: false,
         error: { code: "not_found" },
       });
-      expect(await b.entries.softDelete([id], randomUUID())).toEqual([]);
+      expect(await b.entries.softDelete([id])).toEqual([]);
       expect(await a.entries.get(id)).toMatchObject({ meal: "lunch", version: 1, deletedAt: null });
     });
 
@@ -203,18 +217,49 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
     it("refuses a serving of a different food through the composite key", async () => {
       const inserted = await a.entries.insert([entryFor(ids.bread, ids.slice)]);
       const id = inserted.ok ? (inserted.value[0]?.id ?? "") : "";
-      await expect(a.entries.update(id, 1, { servingId: ids.bobsServing })).rejects.toThrow();
+      await violates(
+        a.entries.update(id, 1, { servingId: ids.bobsServing }),
+        "diary_entries_serving_food_fk",
+      );
+      expect(await a.entries.get(id)).toMatchObject({ servingId: ids.slice, version: 1 });
+    });
+
+    it("ignores fields outside the update allowlist", async () => {
+      const inserted = await a.entries.insert([entryFor(ids.bread)]);
+      const entry = inserted.ok ? inserted.value[0] : undefined;
+      const smuggled = {
+        meal: "dinner",
+        userId: bob.userId,
+        foodId: ids.bobsFood,
+        client: "evil",
+        operationId: randomUUID(),
+        id: randomUUID(),
+        createdAt: new Date(0),
+      } as EntryPatch;
+      expect(await a.entries.update(entry?.id ?? "", 1, smuggled)).toMatchObject({
+        ok: true,
+        value: {
+          id: entry?.id,
+          meal: "dinner",
+          userId: alice.userId,
+          foodId: ids.bread,
+          client: "web",
+          operationId: entry?.operationId,
+          createdAt: entry?.createdAt,
+        },
+      });
+      expect(await b.entries.listForDates("2026-10-01", "2026-10-31")).toEqual([]);
     });
 
     it("soft-deletes only the user's live entries", async () => {
       const inserted = await a.entries.insert([entryFor(ids.bread)]);
       const id = inserted.ok ? (inserted.value[0]?.id ?? "") : "";
-      const deleted = await a.entries.softDelete([id, randomUUID()], randomUUID());
+      const deleted = await a.entries.softDelete([id, randomUUID()]);
       expect(deleted.map((entry) => entry.id)).toEqual([id]);
       expect(deleted[0]?.version).toBe(2);
       expect(await a.entries.get(id)).toBeNull();
       expect(await a.entries.get(id, { includeDeleted: true })).toMatchObject({ id });
-      expect(await a.entries.softDelete([id], randomUUID())).toEqual([]);
+      expect(await a.entries.softDelete([id])).toEqual([]);
     });
 
     it("cannot be pointed at another user by the input", async () => {
@@ -275,6 +320,16 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
       expect(await b.goals.list()).toEqual([]);
     });
 
+    it("ignores a smuggled user or date on both day upsert branches", async () => {
+      const smuggled = { waterMl: 300, userId: bob.userId, localDate: "2026-01-01" } as DayPatch;
+      const inserted = await a.days.upsert("2026-10-27", smuggled);
+      expect(inserted).toMatchObject({ userId: alice.userId, localDate: "2026-10-27", waterMl: 300 });
+      const updated = await a.days.upsert("2026-10-27", { ...smuggled, waterMl: 400 } as DayPatch);
+      expect(updated).toMatchObject({ userId: alice.userId, localDate: "2026-10-27", waterMl: 400 });
+      expect(await b.days.get("2026-10-27")).toBeNull();
+      expect(await b.days.get("2026-01-01")).toBeNull();
+    });
+
     it("keeps day records per user", async () => {
       await a.days.upsert("2026-10-26", { waterMl: 1250, notes: "Long run" });
       await a.days.upsert("2026-10-26", { exerciseKcal: 300 });
@@ -303,4 +358,18 @@ function perHundred() {
     protein_g: 11.4,
     salt_g: 0.9,
   };
+}
+
+// The error chain names the constraint, so the case proves which rule rejected the write.
+async function violates(query: PromiseLike<unknown>, constraint: string) {
+  const error: unknown = await Promise.resolve(query).then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error, `expected ${constraint} to reject the write`).not.toBeNull();
+  const messages: string[] = [];
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    messages.push(current.message);
+  }
+  expect(messages.join(" | ")).toContain(constraint);
 }

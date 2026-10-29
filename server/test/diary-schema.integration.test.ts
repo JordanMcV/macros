@@ -315,6 +315,71 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
       await database.db.insert(operations).values({ ...operation("key-00000001"), client: "chatgpt" });
     });
 
+    describe("update guard", () => {
+      const completed = async (key: string) => {
+        const [row] = await database.db
+          .insert(operations)
+          .values({ ...operation(key), status: "pending", result: {} })
+          .returning();
+        await database.db
+          .update(operations)
+          .set({ status: "applied", result: { ok: true }, affected: ["e"], beforeImages: [{ id: "e" }] })
+          .where(eq(operations.id, row?.id ?? ""));
+        return row?.id ?? "";
+      };
+      const update = (id: string, set: Partial<typeof operations.$inferInsert>) =>
+        database.db.update(operations).set(set).where(eq(operations.id, id));
+
+      it("lets a pending operation complete once", async () => {
+        const id = await completed("guard-key-0001");
+        const [row] = await database.db.select().from(operations).where(eq(operations.id, id));
+        expect(row).toMatchObject({ status: "applied", result: { ok: true }, affected: ["e"] });
+      });
+
+      it.each<[string, Partial<typeof operations.$inferInsert>, string]>([
+        ["the status", { status: "rejected" }, "a completed operation is immutable"],
+        ["the result", { result: { ok: false } }, "a completed operation is immutable"],
+        ["the affected ids", { affected: [] }, "a completed operation is immutable"],
+        ["the before-images", { beforeImages: [] }, "a completed operation is immutable"],
+        [
+          "the idempotency key",
+          { idempotencyKey: "guard-key-other" },
+          "operations identity columns are immutable",
+        ],
+        ["the request hash", { requestHash: "sha256:other" }, "operations identity columns are immutable"],
+        ["the user", { userId: randomUUID() }, "operations identity columns are immutable"],
+        ["the client", { client: "other" }, "operations identity columns are immutable"],
+        ["the kind", { kind: "undo" }, "operations identity columns are immutable"],
+        ["the resolved date", { resolvedDate: "2026-10-27" }, "operations identity columns are immutable"],
+        ["the creation time", { createdAt: new Date(0) }, "operations identity columns are immutable"],
+      ])("refuses to change %s of a completed operation", async (_label, set, message) => {
+        await violates(update(await completed(`guard-${randomUUID()}`), set), message);
+      });
+
+      it("refuses to leave pending except to complete", async () => {
+        const [row] = await database.db
+          .insert(operations)
+          .values({ ...operation(`pending-${randomUUID()}`), status: "pending", result: {} })
+          .returning();
+        await violates(
+          update(row?.id ?? "", { result: { partial: true } }),
+          "a pending operation can only complete",
+        );
+      });
+
+      it("sets undone_by once, and only on an applied operation", async () => {
+        const id = await completed("guard-key-undo");
+        await update(id, { undoneBy: randomUUID() });
+        await violates(update(id, { undoneBy: randomUUID() }), "undone_by is set once");
+        await violates(update(id, { undoneBy: null }), "undone_by is set once");
+        const [rejected] = await database.db
+          .insert(operations)
+          .values({ ...operation(`rejected-${randomUUID()}`), status: "rejected" })
+          .returning();
+        await violates(update(rejected?.id ?? "", { undoneBy: randomUUID() }), "undone_by is set once");
+      });
+    });
+
     it("never deletes a row", async () => {
       const [row] = await database.db.insert(operations).values(operation("key-00000002")).returning();
       await violates(

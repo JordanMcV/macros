@@ -9,8 +9,35 @@ export type EntryInput = Omit<
   typeof diaryEntries.$inferInsert,
   "id" | "userId" | "client" | "version" | "deletedAt" | "recordedAt" | "createdAt" | "updatedAt"
 >;
-// The food stays fixed; a different food is a new entry.
-export type EntryPatch = Partial<Omit<EntryInput, "foodId">>;
+// The only entry columns an update may set. The user, food, client, creating operation, and
+// timestamps are fixed; a different food is a new entry. The SET is built from this list, so extra
+// properties on a runtime patch object are ignored.
+export const ENTRY_MUTABLE = [
+  "localDate",
+  "meal",
+  "servingId",
+  "quantity",
+  "quantityUnit",
+  "amount",
+  "energyKcal",
+  "energyKj",
+  "fatG",
+  "saturatesG",
+  "carbohydrateG",
+  "sugarsG",
+  "fibreG",
+  "proteinG",
+  "saltG",
+  "basisSnapshot",
+  "conversion",
+  "foodLabel",
+  "servingLabel",
+  "sourceRevision",
+  "normaliserVersion",
+  "resolvedTimeZone",
+  "deletedAt",
+] as const satisfies ReadonlyArray<keyof typeof diaryEntries.$inferInsert>;
+export type EntryPatch = Partial<Pick<typeof diaryEntries.$inferInsert, (typeof ENTRY_MUTABLE)[number]>>;
 
 export type EntryWriteError =
   | { code: "food_not_found"; food_ids: string[] }
@@ -20,9 +47,24 @@ export type EntryWriteError =
 export type Goal = typeof goals.$inferSelect;
 export type GoalInput = Omit<typeof goals.$inferInsert, "userId" | "createdAt" | "updatedAt">;
 export type DayRecord = typeof dayRecords.$inferSelect;
-export type DayPatch = Partial<
-  Omit<typeof dayRecords.$inferInsert, "userId" | "localDate" | "createdAt" | "updatedAt">
->;
+export const DAY_MUTABLE = [
+  "waterMl",
+  "exerciseKcal",
+  "notes",
+  "completedAt",
+  "editedAfterCompletion",
+] as const satisfies ReadonlyArray<keyof typeof dayRecords.$inferInsert>;
+export type DayPatch = Partial<Pick<typeof dayRecords.$inferInsert, (typeof DAY_MUTABLE)[number]>>;
+
+// Copies only the listed fields that are present, whatever else the runtime object carries.
+function allowlisted<T extends object, K extends keyof T>(
+  patch: T,
+  fields: readonly K[],
+): Partial<Pick<T, K>> {
+  return Object.fromEntries(
+    fields.filter((field) => patch[field] !== undefined).map((field) => [field, patch[field]]),
+  ) as Partial<Pick<T, K>>;
+}
 
 const owned = (scope: UserScope) => eq(diaryEntries.userId, scope.userId);
 const live = isNull(diaryEntries.deletedAt);
@@ -95,7 +137,10 @@ export function entriesFor(executor: Executor, scope: UserScope) {
     ): Promise<Result<Entry, EntryWriteError>> {
       const [row] = await executor
         .update(diaryEntries)
-        .set({ ...patch, version: sql`${diaryEntries.version} + 1` })
+        .set({
+          ...allowlisted(patch as EntryPatch, ENTRY_MUTABLE),
+          version: sql`${diaryEntries.version} + 1`,
+        })
         .where(
           and(
             eq(diaryEntries.id, id),
@@ -116,13 +161,13 @@ export function entriesFor(executor: Executor, scope: UserScope) {
 
     // Soft delete. Returns the entries this call deleted; ids that are not the user's live entries
     // are left alone.
-    async softDelete(ids: readonly string[], operationId: string): Promise<Entry[]> {
+    async softDelete(ids: readonly string[]): Promise<Entry[]> {
       if (ids.length === 0) {
         return [];
       }
       return executor
         .update(diaryEntries)
-        .set({ deletedAt: new Date(), operationId, version: sql`${diaryEntries.version} + 1` })
+        .set({ deletedAt: new Date(), version: sql`${diaryEntries.version} + 1` })
         .where(and(inArray(diaryEntries.id, [...ids]), owned(scope), live))
         .returning();
     },
@@ -184,12 +229,13 @@ export function daysFor(executor: Executor, scope: UserScope) {
     },
 
     async upsert(localDate: string, patch: DayPatch): Promise<DayRecord> {
+      const values = allowlisted(patch as DayPatch, DAY_MUTABLE);
       const [row] = await executor
         .insert(dayRecords)
-        .values({ ...patch, userId: scope.userId, localDate })
+        .values({ ...values, userId: scope.userId, localDate })
         .onConflictDoUpdate({
           target: [dayRecords.userId, dayRecords.localDate],
-          set: { ...patch, updatedAt: new Date() },
+          set: { ...values, updatedAt: new Date() },
         })
         .returning();
       if (!row) {

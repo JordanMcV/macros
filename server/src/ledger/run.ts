@@ -72,12 +72,16 @@ export async function runOperation<R>(
       requestHash: hash,
       resolvedDate: resolved?.date ?? null,
       resolvedTimeZone: resolved?.time_zone ?? null,
-      status: "applied",
+      status: "pending",
       result: {},
     });
 
     if (!claim.claimed) {
       const stored = claim.operation;
+      // A pending row exists only inside its own uncommitted transaction.
+      if (stored.status === "pending") {
+        throw new Error("Found another transaction's pending operation");
+      }
       if (stored.requestHash !== hash) {
         log.warn("[Ledger] Idempotency key reused for a different request", {
           ...logContext,
@@ -117,7 +121,7 @@ export function beforeImagesUsable(operation: Pick<Operation, "createdAt">, now:
 function outcomeOf<R>(operation: Operation, replayed: boolean): OperationOutcome<R> {
   return {
     operation_id: operation.id,
-    status: operation.status,
+    status: operation.status === "rejected" ? "rejected" : "applied",
     result: operation.result as R,
     replayed,
     resolved_date: operation.resolvedDate,
