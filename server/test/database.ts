@@ -26,13 +26,18 @@ async function dockerAvailable(): Promise<boolean> {
   }
 }
 
-// Postgres 17 in Testcontainers when Docker runs. Otherwise the integration suites skip, unless
-// TEST_DB=pglite asks for PGlite (Postgres compiled to WASM, in process). PGlite is a stand-in only.
-export const testDatabaseKind: TestDatabase["kind"] | null = (await dockerAvailable())
-  ? "postgres"
-  : process.env.TEST_DB === "pglite"
-    ? "pglite"
-    : null;
+// TEST_DB=pglite asks for PGlite (Postgres compiled to WASM, in process), a stand-in only, and wins
+// even when Docker runs. Otherwise Postgres 17 in Testcontainers when Docker runs, and without Docker
+// the integration suites skip.
+export async function chooseTestDatabase(
+  testDb: string | undefined,
+  docker: () => Promise<boolean>,
+): Promise<TestDatabase["kind"] | null> {
+  if (testDb === "pglite") return "pglite";
+  return (await docker()) ? "postgres" : null;
+}
+
+export const testDatabaseKind = await chooseTestDatabase(process.env.TEST_DB, dockerAvailable);
 
 export interface EmptyDatabase extends TestDatabase {
   migrateFrom(folder: string): Promise<void>;
@@ -68,8 +73,9 @@ export async function startEmptyDatabase(): Promise<EmptyDatabase> {
 
 export { migrationsFolder };
 
-export async function startTestDatabase(): Promise<TestDatabase> {
-  if (testDatabaseKind === "postgres") {
+// The kind defaults to the run's choice; the e2e launcher passes its own fallback.
+export async function startTestDatabase(kind = testDatabaseKind): Promise<TestDatabase> {
+  if (kind === "postgres") {
     const container = await new PostgreSqlContainer("postgres:17").start();
     const { pool, db } = createDb(container.getConnectionUri());
     await migrateNode(db, { migrationsFolder });
@@ -82,7 +88,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
       },
     };
   }
-  if (testDatabaseKind === "pglite") {
+  if (kind === "pglite") {
     const client = new PGlite({ extensions: { pg_trgm } });
     const db = drizzlePglite({ client, schema });
     await migratePglite(db, { migrationsFolder });

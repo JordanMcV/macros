@@ -3,7 +3,7 @@
 // Postgres 17 in Testcontainers when Docker runs and PGlite otherwise. CIMD fetches are served from
 // the vendor documents saved in server/test/fixtures/cimd, so no request leaves the machine.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { E2E, launcherStateFile } from "./env.ts";
@@ -66,24 +66,14 @@ function listening(server: Server) {
   });
 }
 
-// Keeps Playwright's readiness check happy when the suite has to skip.
-function serveSkip(reason: string) {
-  writeState({ skip: reason });
-  console.error(`[E2E] ${reason}`);
-  return listening(
-    createServer((_, response) => response.end("skipped")).listen(E2E.publicPort, "localhost"),
-  );
-}
-
 async function start() {
   if (!existsSync(`${webDist}/index.html`)) {
     throw new Error("web/dist is missing. Run the web build first (corepack pnpm --filter @macros/web e2e).");
   }
-  // The server's test database helper reads TEST_DB when it loads. PGlite is the fallback.
-  process.env.TEST_DB ??= "pglite";
+  // The server's test database helper: PGlite under TEST_DB=pglite, else Postgres when Docker runs.
+  // Without either, the launcher falls back to PGlite.
   const { startTestDatabase, testDatabaseKind } = await import(new URL("test/database.ts", serverDir).href);
-  if (!testDatabaseKind) return serveSkip("No database: Docker is not running and PGlite is not enabled.");
-  const database = await startTestDatabase();
+  const database = await startTestDatabase(testDatabaseKind ?? "pglite");
   cleanups.push(() => database.close());
 
   const { parseConfig } = await import(new URL("src/config.ts", serverDir).href);
