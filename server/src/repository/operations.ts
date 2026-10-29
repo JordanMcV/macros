@@ -50,6 +50,27 @@ export function operationsFor(executor: Executor, scope: UserScope) {
       return { claimed: false, operation: existing };
     },
 
+    // Records the mutation's outcome on a claimed operation, in the same transaction.
+    async complete(
+      id: string,
+      outcome: Pick<Operation, "status" | "result"> & Partial<Pick<Operation, "affected" | "beforeImages">>,
+    ): Promise<Operation> {
+      const [row] = await executor
+        .update(operations)
+        .set({
+          status: outcome.status,
+          result: outcome.result,
+          affected: outcome.affected ?? [],
+          beforeImages: outcome.beforeImages ?? [],
+        })
+        .where(and(eq(operations.id, id), owned))
+        .returning();
+      if (!row) {
+        throw new Error("Completed an operation that is not the user's");
+      }
+      return row;
+    },
+
     // Records the undo once. Returns false when the operation is not the user's or was already undone.
     async markUndone(id: string, undoneBy: string): Promise<boolean> {
       const rows = await executor

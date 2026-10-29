@@ -1,0 +1,126 @@
+import { type DateError, type ResolvedDate, type Result, resolveDate } from "@macros/shared";
+import { log } from "../log.ts";
+import { type DataAccess, dataFor, type Executor, type UserScope } from "../repository/index.ts";
+import type { Operation } from "../repository/operations.ts";
+import { requestHash } from "./hash.ts";
+
+// Undo uses an operation's before-images only within this window from its created_at. Nothing clears
+// them; the check is the expiry (SDD 10.1, H04).
+export const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+export type OperationKind = Operation["kind"];
+
+// "rejected" stores a deterministic refusal, so a retry with the same key gets the same answer.
+export type MutationOutcome<R> =
+  | { status: "applied"; result: R; affected?: string[]; beforeImages?: unknown[] }
+  | { status: "rejected"; result: R };
+
+export interface MutationContext {
+  tx: Executor;
+  data: DataAccess;
+  operationId: string;
+  resolved: ResolvedDate | null;
+}
+
+export interface OperationSpec<R> {
+  kind: OperationKind;
+  idempotencyKey: string;
+  // The request as the client sent it; its canonical hash detects a reused key.
+  request: Record<string, unknown>;
+  // A write that targets a date resolves it once, from `now` and the profile or explicit zone, and
+  // the ledger stores the result, so a retry after midnight returns the same date (SDD 10.5).
+  date?: { input: string; timeZone: string };
+  now: Date;
+  mutate(context: MutationContext): Promise<MutationOutcome<R>>;
+}
+
+export interface OperationOutcome<R> {
+  operation_id: string;
+  status: "applied" | "rejected";
+  result: R;
+  replayed: boolean;
+  resolved_date: string | null;
+  resolved_time_zone: string | null;
+}
+
+export type LedgerError = DateError | { code: "idempotency_conflict"; operation_id: string; message: string };
+
+// Claims (user, client, idempotency_key) in the mutation's transaction (SDD 13.1). The claim is an
+// insert that waits on a concurrent claim of the same key: if that one commits, this call returns its
+// stored result; if it rolls back, this call claims the key. A failed mutation rolls the claim back.
+export async function runOperation<R>(
+  db: Executor,
+  scope: UserScope,
+  spec: OperationSpec<R>,
+): Promise<Result<OperationOutcome<R>, LedgerError>> {
+  const logContext = { kind: spec.kind, client: scope.client };
+  const hash = requestHash(spec.kind, spec.request);
+  let resolved: ResolvedDate | null = null;
+  if (spec.date) {
+    const date = resolveDate(spec.date.input, spec.now, spec.date.timeZone);
+    if (!date.ok) {
+      return date;
+    }
+    resolved = date.value;
+  }
+
+  return db.transaction(async (tx) => {
+    const data = dataFor(tx, scope);
+    const claim = await data.operations.claim({
+      kind: spec.kind,
+      idempotencyKey: spec.idempotencyKey,
+      requestHash: hash,
+      resolvedDate: resolved?.date ?? null,
+      resolvedTimeZone: resolved?.time_zone ?? null,
+      status: "applied",
+      result: {},
+    });
+
+    if (!claim.claimed) {
+      const stored = claim.operation;
+      if (stored.requestHash !== hash) {
+        log.warn("[Ledger] Idempotency key reused for a different request", {
+          ...logContext,
+          operation_id: stored.id,
+        });
+        return {
+          ok: false,
+          error: {
+            code: "idempotency_conflict",
+            operation_id: stored.id,
+            message:
+              "This idempotency_key was used for a different request. Make a new key for a new request.",
+          },
+        };
+      }
+      log.info("[Ledger] Replayed a stored operation", { ...logContext, operation_id: stored.id });
+      return { ok: true, value: outcomeOf<R>(stored, true) };
+    }
+
+    const outcome = await spec.mutate({ tx, data, operationId: claim.operation.id, resolved });
+    const completed = await data.operations.complete(claim.operation.id, {
+      status: outcome.status,
+      result: outcome.result,
+      ...(outcome.status === "applied"
+        ? { affected: outcome.affected, beforeImages: outcome.beforeImages }
+        : {}),
+    });
+    return { ok: true, value: outcomeOf<R>(completed, false) };
+  });
+}
+
+// Undo may use the before-images of an operation no older than 7 days.
+export function beforeImagesUsable(operation: Pick<Operation, "createdAt">, now: Date): boolean {
+  return now.getTime() - operation.createdAt.getTime() <= UNDO_WINDOW_MS;
+}
+
+function outcomeOf<R>(operation: Operation, replayed: boolean): OperationOutcome<R> {
+  return {
+    operation_id: operation.id,
+    status: operation.status,
+    result: operation.result as R,
+    replayed,
+    resolved_date: operation.resolvedDate,
+    resolved_time_zone: operation.resolvedTimeZone,
+  };
+}
