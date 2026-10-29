@@ -29,6 +29,7 @@ export interface NormalisedServing {
 // A problem the normaliser fixed by leaving data out, for the worker to log.
 export interface NormaliseWarning {
   code: "serving_dropped";
+  reason: "invalid_quantity" | "unitless_volume";
   detail: string;
 }
 

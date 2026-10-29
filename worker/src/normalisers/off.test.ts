@@ -152,8 +152,11 @@ describe("normaliseOff on Parquet records", () => {
     const beans = food(normaliseOff(parquetBeans));
     expect(beans.name).toBe("Baked Beans in Tomato Sauce");
     expect(beans.nutrients).toMatchObject({ energy_kcal: 79, energy_kj: 335, fibre_g: 3.7, saturates_g: 0 });
-    // The Parquet export has serving_quantity but no unit, so it gives no serving.
-    expect(beans.servings).toEqual([]);
+    // The Parquet export has serving_quantity but no unit: grams on a mass basis.
+    expect(beans.servings).toEqual([
+      { key: "serving", label: "1/2 can (207 g)", amount: 1, unit: "item", grams: 207, ml: null },
+    ]);
+    expect(beans.warnings).toEqual([]);
   });
 
   it("falls back to the main name", () => {
@@ -163,7 +166,11 @@ describe("normaliseOff on Parquet records", () => {
   it("reads a volume pack size from the unit word", () => {
     const milk = food(normaliseOff(parquetMilk));
     expect(milk.basis).toBe("volume");
+    // A unitless quantity on a volume basis may be millilitres stored as grams, so it is dropped.
     expect(milk.servings).toEqual([]);
+    expect(milk.warnings).toEqual([
+      { code: "serving_dropped", reason: "unitless_volume", detail: expect.any(String) },
+    ]);
     expect(milk.nutrients.fibre_g).toBeNull();
   });
 
@@ -236,8 +243,25 @@ describe("servings", () => {
     expect(food(serving("1 slice (40 g)")).nutrients.energy_kcal).toBe(238);
   });
 
-  it("ignores a quantity without a unit", () => {
-    expect(food(serving("1 slice (40 g)", "40")).servings).toEqual([]);
+  it("takes a unitless quantity as grams on a mass basis", () => {
+    expect(food(serving("1 slice (40 g)", "40")).servings).toEqual([
+      { key: "serving", label: "1 slice (40 g)", amount: 1, unit: "item", grams: 40, ml: null },
+    ]);
+  });
+
+  it("drops a unitless quantity on a volume basis, but keeps one with a stated unit", () => {
+    const cola = (serving_quantity_unit: string | undefined) =>
+      food(normaliseOff({ ...deltaCola, serving_quantity: "330", serving_quantity_unit }));
+    expect(cola(undefined)).toMatchObject({
+      servings: [],
+      warnings: [{ code: "serving_dropped", reason: "unitless_volume" }],
+    });
+    expect(cola("ml").servings[0]).toMatchObject({ ml: 330, grams: null });
+    expect(cola("g").servings[0]).toMatchObject({ grams: 330, ml: null });
+  });
+
+  it("gives no serving for a unit other than g or ml", () => {
+    expect(food(serving("1 cup", "8", "oz")).servings).toEqual([]);
   });
 
   it("uses the quantity as the label when there is no text, and counts a plain label in its unit", () => {
@@ -252,7 +276,13 @@ describe("servings", () => {
     (quantity) => {
       expect(food(serving("1 slice", quantity, "g"))).toMatchObject({
         servings: [],
-        warnings: [{ code: "serving_dropped", detail: expect.stringContaining("serving_quantity") }],
+        warnings: [
+          {
+            code: "serving_dropped",
+            reason: "invalid_quantity",
+            detail: expect.stringContaining("serving_quantity"),
+          },
+        ],
       });
     },
   );

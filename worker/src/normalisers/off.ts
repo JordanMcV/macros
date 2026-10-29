@@ -134,7 +134,6 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     return reject("off", code, "unparseable_value", `Invalid values for ${invalid.join(", ")}`);
   }
 
-  const serving = servings(product);
   const foodBasis = preparation === "as_sold" ? packBasis(product) : preparedBasis(product);
   if (foodBasis === null) {
     return reject(
@@ -145,6 +144,7 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     );
   }
 
+  const serving = servings(product, foodBasis);
   const draft: FoodDraft = {
     source: "off",
     source_id: code,
@@ -276,18 +276,32 @@ function preparedBasis(product: OffProduct): Basis | null {
 }
 
 // Servings come only from the structured serving_quantity and serving_quantity_unit. The
-// serving_size text is the display label and is never read for amounts. A quantity without a unit is
-// ignored, because OFF once stored ml as g there; an invalid one drops the serving with a warning.
-function servings(product: OffProduct): { servings: NormalisedServing[]; warnings: NormaliseWarning[] } {
-  const unit = cleanText(product.serving_quantity_unit)?.toLowerCase();
+// serving_size text is the display label and is never read for amounts. A stated unit wins. Without
+// one, the quantity counts as grams on a mass basis (the Parquet export has no unit column); on a
+// volume basis it is dropped, because OFF has stored millilitres as grams for liquids.
+function servings(
+  product: OffProduct,
+  basis: Basis,
+): { servings: NormalisedServing[]; warnings: NormaliseWarning[] } {
+  const stated = cleanText(product.serving_quantity_unit)?.toLowerCase();
   const quantity = parseNumber(product.serving_quantity);
-  if ((unit !== "g" && unit !== "ml") || quantity === null) {
+  if (quantity === null || (stated !== undefined && stated !== "g" && stated !== "ml")) {
     return { servings: [], warnings: [] };
   }
+  const drop = (reason: NormaliseWarning["reason"], detail: string) => ({
+    servings: [],
+    warnings: [{ code: "serving_dropped" as const, reason, detail }],
+  });
   if (quantity === INVALID || !(quantity > 0)) {
-    const detail = `serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit} is not a positive number`;
-    return { servings: [], warnings: [{ code: "serving_dropped", detail }] };
+    return drop(
+      "invalid_quantity",
+      `serving_quantity ${JSON.stringify(product.serving_quantity)} is not a positive number`,
+    );
   }
+  if (stated === undefined && basis === "volume") {
+    return drop("unitless_volume", `serving_quantity ${quantity} has no unit on a volume-basis food`);
+  }
+  const unit = stated ?? "g";
   const label = cleanText(product.serving_size, SERVING_LABEL_MAX) ?? `${quantity} ${unit}`;
   // A label that only restates the quantity ("330 ml") counts in that unit; any other label is an item.
   const plain = label.split(" ").join("").toLowerCase() === `${quantity}${unit}`;
