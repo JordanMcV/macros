@@ -7,7 +7,6 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { oauthClient, oauthGrants, passkey } from "../db/schema.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
-import { log } from "../log.ts";
 import { issueLink } from "./links.ts";
 
 interface Deps {
@@ -81,7 +80,7 @@ export async function issueDeviceLink(
   userId: string,
   authEpoch: number,
 ) {
-  const link = await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const issued = await issueLink(tx, config.PUBLIC_ORIGIN, {
       kind: "device",
       targetUserId: userId,
@@ -96,6 +95,4 @@ export async function issueDeviceLink(
     });
     return issued;
   });
-  log.info("[Accounts] Device link issued", { link_id: link.id });
-  return link;
 }

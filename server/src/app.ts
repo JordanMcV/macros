@@ -135,7 +135,9 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) =>
     withAuthRequest(() =>
-      settleExchange(deps.db, () => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+      settleExchange(deps.db, c.req.raw.signal, () =>
+        deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp"))),
+      ),
     ),
   );
 }

@@ -1,0 +1,24 @@
+#!/usr/bin/env perl
+# A stand-in for util-linux flock(1) in its file-descriptor form, for hosts without it (macOS). It
+# takes an exclusive flock(2) on an inherited descriptor, which the calling shell keeps holding after
+# this process exits:  flock [-n | -w SECONDS] FD
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use Time::HiRes qw(sleep time);
+
+my $wait = -1;
+while (@ARGV > 1) {
+  my $flag = shift @ARGV;
+  if ($flag eq '-n') { $wait = 0 }
+  elsif ($flag eq '-w') { $wait = shift @ARGV }
+  else { die "flock stand-in: unsupported option $flag\n" }
+}
+my $fd = shift @ARGV // die "flock stand-in: no descriptor\n";
+open(my $fh, '>&=', $fd) or die "flock stand-in: bad descriptor $fd\n";
+my $deadline = time + $wait;
+until (flock($fh, LOCK_EX | LOCK_NB)) {
+  exit 1 if $wait >= 0 && time >= $deadline;
+  sleep 0.05;
+}
+exit 0;
