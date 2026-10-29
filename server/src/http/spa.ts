@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import { log } from "../log.ts";
 import type { Listener } from "./edge.ts";
 
@@ -42,6 +42,25 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
 ].join("; ");
 
+export const HTML_SECURITY_HEADERS = {
+  "content-security-policy": CONTENT_SECURITY_POLICY,
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
+// Backstop for every listener: any HTML response, including one a library renders, gets the
+// security headers and is not cached, unless its handler set them itself.
+export const htmlSecurityHeaders: MiddlewareHandler = async (c, next) => {
+  await next();
+  if (!c.res.headers.get("content-type")?.toLowerCase().startsWith("text/html")) return;
+  const headers = new Headers(c.res.headers);
+  for (const [name, value] of Object.entries({ ...HTML_SECURITY_HEADERS, "cache-control": "no-store" })) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
+  // A copy, because a response built elsewhere can have immutable headers.
+  c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers });
+};
+
 const HTML_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-cache",
@@ -61,12 +80,25 @@ const CONTENT_TYPES: Record<string, string> = {
   ".map": "application/json",
 };
 
-const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
+// no-store: a miss must not be cached under a content-hashed name. Tests also use it to tell this
+// handler's 404 from the router's.
+const notFound = (c: Context) => c.json({ error: "not_found" }, 404, { "cache-control": "no-store" });
 
 // Resolves a request path inside a directory, or undefined when it would leave it.
 function inside(directory: string, relative: string): string | undefined {
   const target = normalize(join(directory, relative));
   return target.startsWith(directory.endsWith(sep) ? directory : `${directory}${sep}`) ? target : undefined;
+}
+
+// Lexical containment does not stop a symlink inside the directory from pointing outside it, so the
+// resolved path must be inside the resolved directory as well.
+async function resolvedInside(directory: string, file: string): Promise<boolean> {
+  try {
+    const [realDirectory, realFile] = await Promise.all([realpath(directory), realpath(file)]);
+    return realFile.startsWith(`${realDirectory}${sep}`);
+  } catch {
+    return false;
+  }
 }
 
 async function readOrUndefined(path: string): Promise<Buffer | undefined> {
@@ -106,7 +138,7 @@ export function mountSpa(app: Hono<any>, listener: Listener, distDir: string) {
       relative && !relative.split("/").some((part) => part.startsWith("."))
         ? inside(assets, relative)
         : undefined;
-    const body = file ? await readOrUndefined(file) : undefined;
+    const body = file && (await resolvedInside(assets, file)) ? await readOrUndefined(file) : undefined;
     if (!file || !body) return notFound(c);
     return c.body(new Uint8Array(body), 200, {
       "content-type": CONTENT_TYPES[extname(file)] ?? "application/octet-stream",

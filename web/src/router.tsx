@@ -24,6 +24,7 @@ import { AddFoodPage } from "./pages/AddFood.tsx";
 import { AdminAuditPage, AdminInvitesPage, AdminUsersPage } from "./pages/Admin.tsx";
 import { ConsentPage } from "./pages/Consent.tsx";
 import { DiaryPage } from "./pages/Diary.tsx";
+import { ErrorPage } from "./pages/Error.tsx";
 import { CreateFoodPage, FoodsPage } from "./pages/Foods.tsx";
 import { GoalsPage } from "./pages/Goals.tsx";
 import { RedeemPage } from "./pages/Redeem.tsx";
@@ -124,6 +125,15 @@ const consentRoute = createRoute({
   path: "/consent",
   component: function ConsentRoute() {
     return <ConsentPage search={bootSearchFor(useLocation().pathname)} />;
+  },
+});
+
+// Better Auth's error page (onAPIError.errorURL defaults to <baseURL>/error).
+const errorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/error",
+  component: function ErrorRoute() {
+    return <ErrorPage search={useLocation().searchStr} />;
   },
 });
 
@@ -262,6 +272,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   consentRoute,
   linkRoute,
+  errorRoute,
   accountRoute,
   diaryTodayRoute,
   diaryDayRoute,

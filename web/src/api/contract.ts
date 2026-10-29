@@ -1,5 +1,5 @@
 // The app's own /api endpoints, as the server on m1/foundation implements them (server/src). JSON
-// fields are snake_case, except in audit events, which are raw table rows. Every POST under /api
+// fields are snake_case. Every POST under /api
 // takes application/json. Errors use { error: "<code>" }. Timestamps are ISO 8601 strings.
 //
 // Every route that needs a session answers 401 unauthenticated when there is none, when the user is
@@ -180,11 +180,10 @@ export type AuditKind =
   | "account.enabled"
   | "auth.sign_in";
 
-// A raw audit_events row, so its keys are camelCase.
 export interface AuditEvent {
   id: string;
-  userId: string | null;
-  actorId: string | null;
+  user_id: string | null;
+  actor_id: string | null;
   // Unknown kinds render as their raw value, so the server can add kinds first.
   kind: AuditKind | (string & {});
   meta: Record<string, unknown>;

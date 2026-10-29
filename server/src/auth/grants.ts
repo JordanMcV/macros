@@ -3,6 +3,7 @@ import { APIError } from "better-auth/api";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { audit } from "../audit.ts";
 import type { Db } from "../db/client.ts";
+import { retryOnConflict } from "../db/retry.ts";
 import {
   oauthAccessToken,
   oauthCodeReplays,
@@ -13,8 +14,9 @@ import {
   userProfiles,
 } from "../db/schema.ts";
 import { log } from "../log.ts";
-import { refuseIfExchangeTooSlow } from "./exchange-clock.ts";
+import { exchangeTooSlow, refuseIfExchangeTooSlow } from "./exchange-clock.ts";
 import { type HookContext, rawForm } from "./oauth-guard.ts";
+import { currentAuthRequest } from "./request-context.ts";
 
 const TOMBSTONE_RETENTION = "1 hour";
 
@@ -22,7 +24,7 @@ const invalidGrant = (description: string) =>
   new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: description });
 
 // Test seam for the code-replay race. Production passes nothing.
-export type GrantPause = (point: "before-insert" | "after-check") => Promise<void>;
+export type GrantPause = (point: "before-insert" | "after-check" | "after-claims") => Promise<void>;
 
 type ProviderContext = Parameters<typeof getOAuthProviderApi>[0];
 type ProviderOptions = Parameters<typeof getOAuthProviderApi>[1];
@@ -70,12 +72,59 @@ async function activeGrantForRefreshToken(db: Db, tokenHash: string) {
   return grant;
 }
 
-function revokeByCode(db: Pick<Db, "update">, authorizationCodeId: string, reason: string) {
-  return db
-    .update(oauthGrants)
-    .set({ revokedAt: sql`now()`, revokedReason: reason })
-    .where(and(eq(oauthGrants.authorizationCodeId, authorizationCodeId), isNull(oauthGrants.revokedAt)))
-    .returning({ id: oauthGrants.id, userId: oauthGrants.userId });
+// Lock order for every revocation, ours and the library's: refresh-token rows first, then grants,
+// each by id. Better Auth locks a refresh row and its trigger then updates the grant; doing the same
+// here means the two can never wait on each other in a cycle. One library path is unordered: refresh
+// reuse deletes the whole token family in one statement, in no particular row order. A deadlock
+// there with one of our revocations is possible; Postgres aborts one side, and retryOnConflict
+// reruns ours.
+async function lockRows(tx: Tx, codeIds: { authorizationCodeId?: string; userId?: string }) {
+  const refreshWhere = codeIds.authorizationCodeId
+    ? eq(oauthRefreshToken.authorizationCodeId, codeIds.authorizationCodeId)
+    : eq(oauthRefreshToken.userId, codeIds.userId ?? "");
+  await tx
+    .select({ id: oauthRefreshToken.id })
+    .from(oauthRefreshToken)
+    .where(refreshWhere)
+    .orderBy(oauthRefreshToken.id)
+    .for("update");
+  const grantWhere = codeIds.authorizationCodeId
+    ? eq(oauthGrants.authorizationCodeId, codeIds.authorizationCodeId)
+    : eq(oauthGrants.userId, codeIds.userId ?? "");
+  await tx
+    .select({ id: oauthGrants.id })
+    .from(oauthGrants)
+    .where(and(grantWhere, isNull(oauthGrants.revokedAt)))
+    .orderBy(oauthGrants.id)
+    .for("update");
+}
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// Recovery and suspension delete sessions, and ON DELETE SET NULL then updates the user's refresh
+// rows. Call this first, so those rows are locked in the order above before anything touches them.
+export const lockUserTokenRows = (tx: Tx, userId: string) => lockRows(tx, { userId });
+
+// Revokes the grant made from one code, and audits each grant it actually transitions.
+function revokeByCode(db: Db, authorizationCodeId: string, reason: string) {
+  return retryOnConflict(() =>
+    db.transaction(async (tx) => {
+      await lockRows(tx, { authorizationCodeId });
+      const revoked = await tx
+        .update(oauthGrants)
+        .set({ revokedAt: sql`now()`, revokedReason: reason })
+        .where(and(eq(oauthGrants.authorizationCodeId, authorizationCodeId), isNull(oauthGrants.revokedAt)))
+        .returning({ id: oauthGrants.id, userId: oauthGrants.userId, clientId: oauthGrants.clientId });
+      for (const grant of revoked) {
+        await audit(tx, {
+          kind: "oauth.grant_revoked",
+          userId: grant.userId,
+          meta: { grant_id: grant.id, client: grant.clientId, reason },
+        });
+      }
+      return revoked;
+    }),
+  );
 }
 
 // Puts the per-connection grant id ("gid") in every access token (SDD 9.3, M0 grant-binding.md).
@@ -102,6 +151,8 @@ export function grantBinding(db: Db, pause?: GrantPause): OAuthProviderExtension
             .values({ authorizationCodeId, userId: user.id, clientId: client.clientId, scopes, authEpoch })
             .returning({ id: oauthGrants.id });
           if (!grant) throw new Error("grant insert returned no row");
+          const request = currentAuthRequest();
+          if (request) request.grantCodeId = authorizationCodeId;
           const [replayed] = await db
             .select()
             .from(oauthCodeReplays)
@@ -120,6 +171,13 @@ export function grantBinding(db: Db, pause?: GrantPause): OAuthProviderExtension
             actorId: user.id,
             meta: { grant_id: grant.id, client: client.clientId, scopes },
           });
+          // Again at the end: the work above is async, and the limit is what the tombstone
+          // retention rests on.
+          if (exchangeTooSlow()) {
+            await revokeByCode(db, authorizationCodeId, "exchange_timeout");
+            throw invalidGrant("The exchange took too long.");
+          }
+          await pause?.("after-claims");
           return { gid: grant.id };
         }
 
@@ -197,13 +255,31 @@ export async function recordCodeReplay(ctx: HookContext, db: Db) {
     .delete(oauthCodeReplays)
     .where(lt(oauthCodeReplays.createdAt, sql`now() - ${TOMBSTONE_RETENTION}::interval`));
   await db.insert(oauthCodeReplays).values({ authorizationCodeId }).onConflictDoNothing();
-  const revoked = await revokeByCode(db, authorizationCodeId, "code_replay");
-  for (const grant of revoked) {
-    await audit(db, {
-      kind: "oauth.grant_revoked",
-      userId: grant.userId,
-      meta: { grant_id: grant.id, reason: "code_replay" },
-    });
+  await revokeByCode(db, authorizationCodeId, "code_replay");
+}
+
+// Request boundary around Better Auth. An error that is not an APIError (a signing failure, say)
+// skips the after hooks, so the grant a code exchange made is settled here: it stays active only if
+// the token response succeeded within the exchange limit.
+export async function settleExchange(db: Db, run: () => Promise<Response>): Promise<Response> {
+  let response: Response;
+  try {
+    response = await run();
+  } catch (error) {
+    await revokeUnsettledGrant(db, "exchange_failed");
+    throw error;
+  }
+  if (!response.ok) await revokeUnsettledGrant(db, "exchange_failed");
+  else if (exchangeTooSlow()) await revokeUnsettledGrant(db, "exchange_timeout");
+  return response;
+}
+
+async function revokeUnsettledGrant(db: Db, reason: string) {
+  const authorizationCodeId = currentAuthRequest()?.grantCodeId;
+  if (!authorizationCodeId) return;
+  const revoked = await revokeByCode(db, authorizationCodeId, reason);
+  if (revoked.length) {
+    log.warn("[Grants] Grant revoked: its exchange did not complete", { grant_id: revoked[0]?.id, reason });
   }
 }
 
@@ -234,59 +310,75 @@ export async function isGrantActive(
   return rows.length === 1;
 }
 
-// One transaction. The grant row is the source of truth; deleting Better Auth's rows is cleanup.
-// Deleting the consent makes a reconnect show the consent page again.
-export async function revokeGrant(
-  db: Pick<Db, "transaction">,
+// The grant row is the source of truth; deleting Better Auth's rows is cleanup. Deleting the consent
+// makes a reconnect show the consent page again.
+export function revokeGrant(
+  db: Db,
+  grantId: string,
+  options: { reason: string; actorId?: string | null; userId?: string },
+): Promise<boolean> {
+  return retryOnConflict(() => db.transaction((tx) => revokeGrantInTx(tx, grantId, options)));
+}
+
+// For a caller that runs its own transaction and wraps all of it in retryOnConflict.
+export async function revokeGrantInTx(
+  tx: Tx,
   grantId: string,
   options: { reason: string; actorId?: string | null; userId?: string },
 ): Promise<boolean> {
   if (!UUID.test(grantId)) return false;
-  return db.transaction(async (tx) => {
-    const [grant] = await tx
-      .update(oauthGrants)
-      .set({ revokedAt: sql`now()`, revokedReason: options.reason })
-      .where(
-        and(
-          eq(oauthGrants.id, grantId),
-          isNull(oauthGrants.revokedAt),
-          options.userId ? eq(oauthGrants.userId, options.userId) : undefined,
-        ),
-      )
-      .returning();
-    if (!grant) return false;
-    await tx
-      .delete(oauthRefreshToken)
-      .where(eq(oauthRefreshToken.authorizationCodeId, grant.authorizationCodeId));
-    await tx
-      .delete(oauthAccessToken)
-      .where(eq(oauthAccessToken.authorizationCodeId, grant.authorizationCodeId));
-    await tx
-      .delete(oauthConsent)
-      .where(and(eq(oauthConsent.clientId, grant.clientId), eq(oauthConsent.userId, grant.userId)));
-    await audit(tx, {
-      kind: "oauth.grant_revoked",
-      userId: grant.userId,
-      actorId: options.actorId ?? null,
-      meta: { grant_id: grant.id, client: grant.clientId, reason: options.reason },
-    });
-    return true;
+  const [target] = await tx
+    .select({ authorizationCodeId: oauthGrants.authorizationCodeId })
+    .from(oauthGrants)
+    .where(
+      and(eq(oauthGrants.id, grantId), options.userId ? eq(oauthGrants.userId, options.userId) : undefined),
+    );
+  if (!target) return false;
+  await lockRows(tx, { authorizationCodeId: target.authorizationCodeId });
+  const [grant] = await tx
+    .update(oauthGrants)
+    .set({ revokedAt: sql`now()`, revokedReason: options.reason })
+    .where(and(eq(oauthGrants.id, grantId), isNull(oauthGrants.revokedAt)))
+    .returning();
+  if (!grant) return false;
+  // The grant is already revoked, so the trigger on these deletes finds nothing to do.
+  await tx
+    .delete(oauthRefreshToken)
+    .where(eq(oauthRefreshToken.authorizationCodeId, grant.authorizationCodeId));
+  await tx
+    .delete(oauthAccessToken)
+    .where(eq(oauthAccessToken.authorizationCodeId, grant.authorizationCodeId));
+  await tx
+    .delete(oauthConsent)
+    .where(and(eq(oauthConsent.clientId, grant.clientId), eq(oauthConsent.userId, grant.userId)));
+  await audit(tx, {
+    kind: "oauth.grant_revoked",
+    userId: grant.userId,
+    actorId: options.actorId ?? null,
+    meta: { grant_id: grant.id, client: grant.clientId, reason: options.reason },
   });
+  return true;
 }
 
-// Recovery and suspension revoke every grant of a user (SDD 9.1).
-export async function revokeAllGrants(
-  tx: Pick<Db, "select" | "update" | "delete" | "insert">,
-  userId: string,
-  reason: string,
-) {
+// Recovery and suspension revoke every grant of a user (SDD 9.1), inside their own transaction, which
+// the caller wraps in retryOnConflict.
+export async function revokeAllGrants(tx: Tx, userId: string, reason: string, actorId: string | null = null) {
+  await lockRows(tx, { userId });
   const grants = await tx
     .update(oauthGrants)
     .set({ revokedAt: sql`now()`, revokedReason: reason })
     .where(and(eq(oauthGrants.userId, userId), isNull(oauthGrants.revokedAt)))
-    .returning({ id: oauthGrants.id });
+    .returning({ id: oauthGrants.id, clientId: oauthGrants.clientId });
   await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
   await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
   await tx.delete(oauthConsent).where(eq(oauthConsent.userId, userId));
+  for (const grant of grants) {
+    await audit(tx, {
+      kind: "oauth.grant_revoked",
+      userId,
+      actorId,
+      meta: { grant_id: grant.id, client: grant.clientId, reason },
+    });
+  }
   return grants.length;
 }

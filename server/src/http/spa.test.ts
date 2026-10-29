@@ -58,20 +58,11 @@ describe("serving the web shell", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
   });
 
-  it("serves hashed assets with an immutable cache, and nothing outside the assets directory", async () => {
+  it("serves hashed assets with an immutable cache", async () => {
     const asset = await publicApp.request("/assets/index-Fx1x2.js");
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    for (const path of [
-      "/assets/missing.js",
-      "/assets/../index.html",
-      "/assets/%2e%2e/index.html",
-      "/assets/.hidden",
-      "/assets/%E0%A4%A",
-    ]) {
-      expect((await publicApp.request(path)).status, path).toBe(404);
-    }
   });
 
   it("serves the favicon", async () => {
@@ -85,5 +76,79 @@ describe("serving the web shell", () => {
     const res = await app.request("/");
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "web_not_built" });
+  });
+});
+
+describe("asset path handling", () => {
+  // The asset handler marks its own 404 with no-store, so these prove the request reached it.
+  const reachesHandler = async (path: string) => {
+    const res = await publicApp.request(path);
+    expect(res.status, path).toBe(404);
+    expect(res.headers.get("cache-control"), `${path} reached the asset handler`).toBe("no-store");
+  };
+
+  it.each([
+    "/assets/%2e%2e%2findex.html",
+    "/assets/..%2findex.html",
+    "/assets/%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+    "/assets/%252e%252e%252findex.html",
+    "/assets/..%5cindex.html",
+    "/assets/%5c..%5c..%5cindex.html",
+    "/assets/.hidden",
+    "/assets/missing.js",
+    "/assets/%E0%A4%A",
+  ])("refuses %s inside the asset handler", reachesHandler);
+
+  it("refuses a symlink in dist/assets that points outside it", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, cpSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { testEnv } = await import("../../test/env.ts");
+    const root = mkdtempSync(join(tmpdir(), "macros-dist-"));
+    try {
+      const dist = join(root, "dist");
+      cpSync(testEnv.WEB_DIST_DIR, dist, { recursive: true });
+      mkdirSync(join(root, "outside"));
+      writeFileSync(join(root, "outside", "secret.txt"), "outside the assets directory");
+      symlinkSync(join(root, "outside", "secret.txt"), join(dist, "assets", "leak.js"));
+      symlinkSync(join(root, "outside"), join(dist, "assets", "dir"));
+      const app = createPublicApp(unitDeps({ WEB_DIST_DIR: dist }));
+      for (const path of ["/assets/leak.js", "/assets/dir/secret.txt"]) {
+        const res = await app.request(path);
+        expect(res.status, path).toBe(404);
+        expect(await res.text()).not.toContain("outside the assets directory");
+      }
+      expect((await app.request("/assets/index-Fx1x2.js")).status).toBe(200);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("HTML security headers", () => {
+  it("serves /error as an SPA page on both listeners", async () => {
+    for (const app of [publicApp, adminApp]) {
+      const res = await app.request("/error?error=invalid_request");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    }
+  });
+
+  it("adds the headers to any HTML response that lacks them", async () => {
+    const { Hono } = await import("hono");
+    const { htmlSecurityHeaders } = await import("./spa.ts");
+    const app = new Hono();
+    app.use(htmlSecurityHeaders);
+    app.get(
+      "/library",
+      () => new Response("<p>library page</p>", { headers: { "content-type": "text/html" } }),
+    );
+    app.get("/json", (c) => c.json({ ok: true }));
+    const html = await app.request("/library");
+    expect(html.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(html.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(html.headers.get("cache-control")).toBe("no-store");
+    expect((await app.request("/json")).headers.get("content-security-policy")).toBeNull();
   });
 });

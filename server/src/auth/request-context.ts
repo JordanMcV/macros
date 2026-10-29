@@ -1,10 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-// Per Better Auth request: when it started, and the epoch captured when a sign-in began (epoch.ts).
+// Per Better Auth request: when it started, the epoch captured when a sign-in began (epoch.ts), and
+// the code of the grant a code exchange created (grants.ts).
 interface AuthRequest {
   startedAt: number;
   signInUserId?: string;
   signInEpoch?: number;
+  grantCodeId?: string;
 }
 
 const store = new AsyncLocalStorage<AuthRequest>();

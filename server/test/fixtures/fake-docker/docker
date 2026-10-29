@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A stand-in for the docker CLI in script tests. It records every call and answers from environment
+# variables, so deploy scripts can be exercised without a Docker daemon.
+all="$*"
+printf '%s\n' "${all//$'\n'/ }" >> "${FAKE_DOCKER_LOG:-/dev/null}"
+args=" $* "
+input=""
+if [ ! -t 0 ]; then input="$(cat)"; fi
+
+case "${args}" in
+  *" config --format json "*)
+    printf '{"name": "%s", "services": {}}\n' "${FAKE_PROJECT_NAME:-macros-restore-test}" ;;
+  *" pg_dump "*)
+    [ -n "${FAKE_PG_DUMP_FAIL:-}" ] && exit 1
+    printf 'PGDMP fake dump\n' ;;
+  *" pg_restore "*)
+    [ -n "${FAKE_PG_RESTORE_FAIL:-}" ] && exit 1
+    exit 0 ;;
+  *" psql "*)
+    [ -n "${FAKE_PSQL_FAIL:-}" ] && { echo "ERROR: fake failure" >&2; exit 2; }
+    if [[ "${args}" == *"to_regclass"* ]]; then
+      printf 'f\n'
+    elif [[ "${input}" == *"WITH checks"* ]]; then
+      for name in one two three four five six; do printf '%s|true|ok\n' "${name}"; done | head -n "${FAKE_CHECK_ROWS:-6}"
+    elif [[ "${args}" == *"no sessions left"* ]]; then
+      printf 'no sessions left|true|0 sessions\nno active grants left|true|0 active\nno refresh tokens left|true|0 tokens\n'
+    fi ;;
+  *) exit 0 ;;
+esac
