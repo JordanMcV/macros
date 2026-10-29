@@ -53,6 +53,28 @@ export function dedupeSpecs(specs: readonly UnitSpec[]): UnitSpec[] {
   return unique;
 }
 
+const NUL = String.fromCharCode(0);
+
+function textWithoutNul(value: string): string {
+  return value.replaceAll(NUL, "");
+}
+
+// Works on the JSON form of the payload, so keys and string values are both covered.
+function jsonWithoutNul(value: unknown): unknown {
+  if (typeof value === "string") {
+    return textWithoutNul(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(jsonWithoutNul);
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [textWithoutNul(key), jsonWithoutNul(item)]),
+    );
+  }
+  return value;
+}
+
 export interface PlanResult {
   added: number;
   // Gaps recorded by this plan for units discovered after a later unit.
@@ -252,6 +274,8 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncUnits.id, unit.id));
     },
 
+    // The raw payload is kept for diagnosis. Postgres refuses U+0000 in text and in jsonb, and a
+    // rejected record may hold one, so it is removed here rather than failing the whole batch.
     async reject(source: string, unitId: string, rows: readonly RejectRow[]): Promise<void> {
       if (rows.length === 0) {
         return;
@@ -260,10 +284,10 @@ export function syncStoreFor(executor: Executor) {
         rows.map((row) => ({
           source,
           unitId,
-          sourceId: row.source_id,
-          reason: row.reason,
-          detail: row.detail,
-          payload: row.payload,
+          sourceId: row.source_id === null ? null : textWithoutNul(row.source_id),
+          reason: textWithoutNul(row.reason),
+          detail: row.detail === null ? null : textWithoutNul(row.detail),
+          payload: jsonWithoutNul(JSON.parse(JSON.stringify(row.payload ?? null))),
         })),
       );
     },

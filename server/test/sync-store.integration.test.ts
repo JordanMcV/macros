@@ -109,6 +109,26 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     expect(await database.db.select().from(syncRejects)).toEqual([]);
   });
 
+  it("stores a reject whose payload holds NUL, without the NUL", async () => {
+    const nul = String.fromCharCode(0);
+    await store().ensureSource("nul");
+    await store().plan("nul", [unit(1)]);
+    await store().reject("nul", "delta-1", [
+      {
+        source_id: `12${nul}3`,
+        reason: "control_characters",
+        detail: `name${nul} contains a control character`,
+        payload: { code: `12${nul}3`, product_name: `Bread${nul}`, [`odd${nul}key`]: [`a${nul}b`] },
+      },
+    ]);
+    const [row] = await database.db.select().from(syncRejects).where(sql`${syncRejects.source} = 'nul'`);
+    expect(row).toMatchObject({
+      sourceId: "123",
+      detail: "name contains a control character",
+      payload: { code: "123", product_name: "Bread", oddkey: ["ab"] },
+    });
+  });
+
   it("records a unit discovered after a later one as an open gap, and keeps every sequence", async () => {
     await store().ensureSource("late");
     expect(await store().plan("late", [unit(1), unit(3)])).toEqual({ added: 2, late: [] });
