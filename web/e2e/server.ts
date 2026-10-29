@@ -3,10 +3,10 @@
 // Postgres 17 in Testcontainers when Docker runs and PGlite otherwise. CIMD fetches are served from
 // the vendor documents saved in server/test/fixtures/cimd, so no request leaves the machine.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { E2E } from "./env.ts";
+import { E2E, launcherStateFile } from "./env.ts";
 
 const serverDir = new URL("../../server/", import.meta.url);
 const webDist = fileURLToPath(new URL("../dist", import.meta.url));
@@ -26,14 +26,52 @@ async function fixtureMetadataFetch(input: RequestInfo | URL) {
 }
 
 function writeState(state: { bootstrapLink?: string; database?: string; skip?: string }) {
-  writeFileSync(E2E.stateFile, JSON.stringify(state));
+  writeFileSync(launcherStateFile(), JSON.stringify(state));
+}
+
+// Everything the launcher opened, closed in reverse order on SIGTERM, SIGINT or a failed startup.
+const cleanups: Array<() => Promise<void>> = [];
+let stopping: Promise<void> | undefined;
+
+function stop(code: number) {
+  stopping ??= (async () => {
+    for (const cleanup of cleanups.reverse()) {
+      try {
+        await cleanup();
+      } catch (error) {
+        console.error("[E2E] Cleanup failed", error);
+      }
+    }
+    process.exit(code);
+  })();
+  return stopping;
+}
+
+// Registers the server for cleanup. Resolves once it listens; rejects on a listen error such as a
+// port in use.
+function listening(server: Server) {
+  cleanups.push(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        if (!server.listening) return resolve();
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeAllConnections();
+      }),
+  );
+  return new Promise<void>((resolve, reject) => {
+    if (server.listening) return resolve();
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
 }
 
 // Keeps Playwright's readiness check happy when the suite has to skip.
 function serveSkip(reason: string) {
   writeState({ skip: reason });
   console.error(`[E2E] ${reason}`);
-  createServer((_, response) => response.end("skipped")).listen(E2E.publicPort, "localhost");
+  return listening(
+    createServer((_, response) => response.end("skipped")).listen(E2E.publicPort, "localhost"),
+  );
 }
 
 async function start() {
@@ -45,6 +83,7 @@ async function start() {
   const { startTestDatabase, testDatabaseKind } = await import(new URL("test/database.ts", serverDir).href);
   if (!testDatabaseKind) return serveSkip("No database: Docker is not running and PGlite is not enabled.");
   const database = await startTestDatabase();
+  cleanups.push(() => database.close());
 
   const { parseConfig } = await import(new URL("src/config.ts", serverDir).href);
   const { createAdminApp, createEdge, createPublicApp } = await import(new URL("src/app.ts", serverDir).href);
@@ -78,16 +117,16 @@ async function start() {
 
   const bootstrapLink = await ensureBootstrap(database.db, config);
   writeState({ bootstrapLink, database: database.kind });
-  serve({ fetch: createAdminApp(deps).fetch, hostname: "localhost", port: E2E.adminPort });
-  serve({ fetch: createPublicApp(deps).fetch, hostname: "localhost", port: E2E.publicPort });
+  await listening(serve({ fetch: createAdminApp(deps).fetch, hostname: "localhost", port: E2E.adminPort }));
+  await listening(serve({ fetch: createPublicApp(deps).fetch, hostname: "localhost", port: E2E.publicPort }));
   console.log(`[E2E] macros on ${E2E.publicOrigin} and ${E2E.adminOrigin}, database ${database.kind}`);
-
-  const stop = async () => {
-    await database.close();
-    process.exit(0);
-  };
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
 }
 
-await start();
+process.on("SIGTERM", () => stop(0));
+process.on("SIGINT", () => stop(0));
+try {
+  await start();
+} catch (error) {
+  console.error("[E2E] The launcher failed to start", error);
+  await stop(1);
+}

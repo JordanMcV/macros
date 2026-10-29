@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { E2E } from "./env.ts";
+import { E2E, launcherStateFile } from "./env.ts";
 
 // Plan step 1.12, UI part: the identity flows in a real browser, against the real server and the
 // built SPA. Each "device" is its own browser context with its own virtual authenticator (CDP
@@ -20,7 +20,7 @@ test.describe.configure({ mode: "serial" });
 
 // The launcher writes this before it starts listening, so it is current once the tests run.
 test.beforeAll(() => {
-  state = JSON.parse(readFileSync(E2E.stateFile, "utf8")) as LauncherState;
+  state = JSON.parse(readFileSync(launcherStateFile(), "utf8")) as LauncherState;
   test.skip(!!state.skip, state.skip ?? "");
 });
 
@@ -227,6 +227,19 @@ test("connects Claude through sign-in and consent, then disconnects it", async (
   const tokens = await exchange.json();
   expect(tokens.refresh_token).toBeTruthy();
 
+  // A refresh works before the disconnect, so the refusal below comes from the disconnect.
+  const refreshWith = (refreshToken: string) =>
+    tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      resource: `${E2E.publicOrigin}/mcp`,
+    });
+  const rotated = await refreshWith(tokens.refresh_token);
+  expect(rotated.status(), await rotated.text()).toBe(200);
+  const rotatedToken = (await rotated.json()).refresh_token as string;
+  expect(rotatedToken).toBeTruthy();
+  expect(rotatedToken).not.toBe(tokens.refresh_token);
+
   await page.goto(`${E2E.publicOrigin}/account`);
   const apps = page.getByRole("region", { name: "Connected apps" });
   await expect(apps.getByText("Read and write")).toBeVisible();
@@ -234,11 +247,7 @@ test("connects Claude through sign-in and consent, then disconnects it", async (
   await expect(apps.getByRole("status")).toHaveText("Disconnected Claude.");
   await expect(apps.getByText("No apps are connected.")).toBeVisible();
 
-  const refresh = await tokenRequest({
-    grant_type: "refresh_token",
-    refresh_token: tokens.refresh_token,
-    resource: `${E2E.publicOrigin}/mcp`,
-  });
+  const refresh = await refreshWith(rotatedToken);
   expect(refresh.status()).toBe(400);
   expect((await refresh.json()).error).toBe("invalid_grant");
   await claude.dispose();

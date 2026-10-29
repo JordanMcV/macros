@@ -1,4 +1,3 @@
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const publicPort = Number(process.env.E2E_PUBLIC_PORT ?? 4310);
@@ -11,6 +10,12 @@ export const E2E = {
   adminPort,
   publicOrigin: `http://localhost:${publicPort}`,
   adminOrigin: `http://localhost:${adminPort}`,
-  // The launcher writes the bootstrap link here, the way production writes it to the log.
-  stateFile: join(tmpdir(), `macros-e2e-${publicPort}.json`),
 };
+
+// The launcher writes the bootstrap link here, the way production writes it to the log. The
+// directory is new for each run: playwright.config.ts creates it and removes it.
+export function launcherStateFile() {
+  const dir = process.env.E2E_STATE_DIR;
+  if (!dir) throw new Error("E2E_STATE_DIR is not set. Run the suite through Playwright.");
+  return join(dir, "launcher.json");
+}

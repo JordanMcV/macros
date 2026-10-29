@@ -28,12 +28,22 @@ describe("error page", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
   });
 
-  it("shows a generic message for an unknown code or no code", async () => {
+  it("shows a generic message for an unknown code", async () => {
     mockFetch({});
     renderApp("/error?error=something_new");
 
     expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
     expect(screen.getByText("something_new")).toBeInTheDocument();
+  });
+
+  it.each(["/error", "/error?error="])("shows the generic message and no code for %s", async (path) => {
+    mockFetch({});
+    renderApp(path);
+
+    expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+    expect(screen.getByText(/macros could not finish this request/)).toBeInTheDocument();
+    expect(screen.queryByText(/Error code/)).not.toBeInTheDocument();
+    expect(document.querySelector("code")).toBeNull();
   });
 
   it("never shows error_description, as HTML or as text", async () => {
