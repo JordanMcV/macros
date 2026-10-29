@@ -12,7 +12,7 @@ import {
   parquetMilk,
 } from "./fixtures/off.ts";
 import type { NormalisedFood, NormaliseResult } from "./food.ts";
-import { normaliseOff, OFF_NORMALISER_VERSION, offRevision, parseAmounts } from "./off.ts";
+import { normaliseOff, OFF_NORMALISER_VERSION, offRevision } from "./off.ts";
 
 function food(result: NormaliseResult): NormalisedFood {
   if (result.kind !== "food") {
@@ -152,19 +152,18 @@ describe("normaliseOff on Parquet records", () => {
     const beans = food(normaliseOff(parquetBeans));
     expect(beans.name).toBe("Baked Beans in Tomato Sauce");
     expect(beans.nutrients).toMatchObject({ energy_kcal: 79, energy_kj: 335, fibre_g: 3.7, saturates_g: 0 });
-    expect(beans.servings).toEqual([
-      { key: "serving", label: "1/2 can (207 g)", amount: 1, unit: "item", grams: 207, ml: null },
-    ]);
+    // The Parquet export has serving_quantity but no unit, so it gives no serving.
+    expect(beans.servings).toEqual([]);
   });
 
   it("falls back to the main name", () => {
     expect(food(normaliseOff(parquetMilk)).name).toBe("Avonmore Low Fat Milk");
   });
 
-  it("reads a volume pack size and a serving that states both grams and millilitres", () => {
+  it("reads a volume pack size from the unit word", () => {
     const milk = food(normaliseOff(parquetMilk));
     expect(milk.basis).toBe("volume");
-    expect(milk.servings[0]).toMatchObject({ grams: 258, ml: 250 });
+    expect(milk.servings).toEqual([]);
     expect(milk.nutrients.fibre_g).toBeNull();
   });
 
@@ -206,125 +205,67 @@ describe("normaliseOff rejections", () => {
   });
 });
 
-describe("parseAmounts", () => {
-  it.each([
-    ["1 slice (40 g)", { grams: 40, ml: null, invalid: [] }],
-    ["6 x 330 ml", { grams: null, ml: 330, invalid: [] }],
-    ["1 glass (250 ml / 258 g)", { grams: 258, ml: 250, invalid: [] }],
-    ["2 L", { grams: null, ml: 2000, invalid: [] }],
-    ["1.5kg", { grams: 1500, ml: null, invalid: [] }],
-    ["25 cl", { grams: null, ml: 250, invalid: [] }],
-    ["2,5 l", { grams: null, ml: 2500, invalid: [] }],
-    ["0.33 l", { grams: null, ml: 0.33 * 1000, invalid: [] }],
-    [".5 g", { grams: 0.5, ml: null, invalid: [] }],
-    ["1/2 g", { grams: 0.5, ml: null, invalid: [] }],
-    ["1/2 can (207 g)", { grams: 207, ml: null, invalid: [] }],
-    ["1 large egg", { grams: null, ml: null, invalid: [] }],
-    ["30-40 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["0 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["-40 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["1/0 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["1,000 g", { grams: null, ml: null, invalid: ["grams"] }],
-    [`${"9".repeat(310)} g`, { grams: null, ml: null, invalid: ["grams"] }],
-    ["-40 g (40 g)", { grams: null, ml: null, invalid: ["grams"] }],
-    ["1 1/2 g", { grams: 1.5, ml: null, invalid: [] }],
-    ["2 x 1/2 l", { grams: null, ml: 500, invalid: [] }],
-    ["30 - 40 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["30\u201340 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["30\u2014 40 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["\u22125 g", { grams: null, ml: null, invalid: ["grams"] }],
-    ["1 bar (\u221235 g)", { grams: null, ml: null, invalid: ["grams"] }],
-  ])("reads %j", (text, expected) => {
-    expect(parseAmounts(text)).toEqual(expected);
-  });
-});
-
-describe("parseAmounts whitelist", () => {
-  it.each([
-    "- 40 g",
-    "\u2212 40 g",
-    "30\u201540 g",
-    "30\uff0d40 g",
-    "30 \u2212 40 g",
-    "1/2 - 3/4 g",
-    "1 1/2 - 2 g",
-    ".5 - 1 g",
-    "1 234 g",
-    "1\u00a0234 g",
-    "1\u202f234 g",
-    "1 234,5 g",
-    "1.000 g",
-    "40  g",
-    "40 g or 50 g",
-  ])("gives no amount for %j", (text) => {
-    expect(parseAmounts(text)).toEqual({ grams: null, ml: null, invalid: ["grams"] });
-  });
-
-  it.each([
-    ["250 ml (258 g)", { grams: 258, ml: 250, invalid: [] }],
-    ["1.5kg", { grams: 1500, ml: null, invalid: [] }],
-    ["6x330ml", { grams: null, ml: 330, invalid: [] }],
-    ["1 slice (40g)", { grams: 40, ml: null, invalid: [] }],
-    ["Wholegrain 500g", { grams: 500, ml: null, invalid: [] }],
-    ["50 ml (prepared)", { grams: null, ml: 50, invalid: [] }],
-    ["10 eggs", { grams: null, ml: null, invalid: [] }],
-  ])("reads %j", (text, expected) => {
-    expect(parseAmounts(text)).toEqual(expected);
-  });
-
-  it("keeps the valid dimension apart from an invalid one", () => {
-    expect(parseAmounts("250 ml (1,000 g)")).toEqual({ grams: null, ml: 250, invalid: ["grams"] });
-  });
-});
-
-describe("serving amounts", () => {
+describe("servings", () => {
   const serving = (
     serving_size: string | null,
     serving_quantity?: string | number,
     serving_quantity_unit?: string,
   ) => normaliseOff({ ...deltaBread, serving_size, serving_quantity, serving_quantity_unit });
 
-  it("never invents an amount from a negative, leading-dot, or fraction token", () => {
-    expect(food(serving("-40 g", undefined, undefined))).toMatchObject({
-      servings: [],
-      warnings: [{ code: "serving_dropped" }],
-    });
-    for (const text of ["- 40 g", "1 234 g", "30\u201540 g", "250 ml (1,000 g)"]) {
-      expect(food(serving(text, undefined, undefined))).toMatchObject({
+  const awkward = [
+    "1e3 g",
+    "1'234 g",
+    "- 1\u20442 g",
+    "\u0664\u0660 g",
+    "\uff14\uff10 g",
+    "40g (\uff15g)",
+    "-40 g",
+    "1 234 g",
+    "30-40 g",
+  ];
+
+  it.each(awkward)("never reads an amount from the text %j", (text) => {
+    expect(food(serving(text)).servings).toEqual([]);
+    expect(food(serving(text, "40", "g")).servings).toEqual([
+      { key: "serving", label: text, amount: 1, unit: "item", grams: 40, ml: null },
+    ]);
+  });
+
+  it("accepts a product with only serving text, with no serving", () => {
+    expect(food(serving("1 slice (40 g)"))).toMatchObject({ servings: [], warnings: [] });
+    expect(food(serving("1 slice (40 g)")).nutrients.energy_kcal).toBe(238);
+  });
+
+  it("ignores a quantity without a unit", () => {
+    expect(food(serving("1 slice (40 g)", "40")).servings).toEqual([]);
+  });
+
+  it("uses the quantity as the label when there is no text, and counts a plain label in its unit", () => {
+    expect(food(serving(null, "40", "g")).servings).toEqual([
+      { key: "serving", label: "40 g", amount: 40, unit: "g", grams: 40, ml: null },
+    ]);
+    expect(food(serving("330ML", "330", "ml")).servings[0]).toMatchObject({ amount: 330, unit: "ml" });
+  });
+
+  it.each(["-40", "0", "lots", Number.NaN])(
+    "drops the serving with a warning for the quantity %j",
+    (quantity) => {
+      expect(food(serving("1 slice", quantity, "g"))).toMatchObject({
         servings: [],
-        warnings: [{ code: "serving_dropped", detail: expect.stringContaining("no single amount") }],
+        warnings: [{ code: "serving_dropped", detail: expect.stringContaining("serving_quantity") }],
       });
-    }
-    expect(food(serving(".5 g", undefined, undefined)).servings[0]).toMatchObject({
-      grams: 0.5,
-      amount: 0.5,
-      unit: "g",
-    });
-    expect(food(serving("1/2 g", undefined, undefined)).servings[0]).toMatchObject({ grams: 0.5 });
-    expect(food(serving(`${"9".repeat(310)} g`, undefined, undefined)).servings).toEqual([]);
-  });
+    },
+  );
 
-  it("drops a serving whose text contradicts the structured quantity and keeps the product", () => {
-    for (const [size, quantity] of [
-      ["0 g", "40"],
-      ["1 slice (45 g)", "40"],
-      ["1 slice (40 g)", "-40"],
-      ["1 slice (40 g)", "lots"],
-    ] as const) {
-      const result = food(serving(size, quantity, "g"));
-      expect(result.servings).toEqual([]);
-      expect(result.nutrients.energy_kcal).toBe(238);
-      expect(result.warnings).toEqual([{ code: "serving_dropped", detail: expect.stringContaining(size) }]);
-    }
-  });
-
-  it("has no warnings when the serving is consistent", () => {
-    expect(food(normaliseOff(deltaBread)).warnings).toEqual([]);
-  });
-
-  it("accepts agreeing text and structured quantity", () => {
-    expect(food(serving("1 slice (40 g)", "40.2", "g")).servings[0]).toMatchObject({ grams: 40.2 });
-    expect(food(serving("1 slice", "40", "g")).servings[0]).toMatchObject({ grams: 40, label: "1 slice" });
+  it("bounds the label and handles very long text quickly", () => {
+    const huge = `${"9".repeat(500_000)} g ${" ".repeat(500_000)}`;
+    const started = performance.now();
+    const result = food(serving(huge, "40", "g"));
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(result.servings[0]?.label.length).toBeLessThanOrEqual(100);
+    expect(food(normaliseOff({ ...deltaBread, quantity: huge, product_quantity_unit: null })).basis).toBe(
+      "mass",
+    );
   });
 });
 
@@ -411,7 +352,17 @@ describe("prepared nutrition", () => {
   it("takes the basis from the prepared serving, not the dry pack", () => {
     const gravy = food(normaliseOff(deltaGravy));
     expect(gravy.basis).toBe("volume");
-    expect(gravy.servings[0]).toMatchObject({ ml: 50, grams: null });
+    expect(gravy.servings).toEqual([]);
+    expect(
+      food(
+        normaliseOff({
+          ...deltaGravy,
+          serving_size: "1 mug",
+          serving_quantity: "250",
+          serving_quantity_unit: "ml",
+        }),
+      ),
+    ).toMatchObject({ basis: "volume", servings: [{ label: "1 mug", ml: 250, grams: null }] });
   });
 
   it("rejects prepared values when the basis cannot be established", () => {

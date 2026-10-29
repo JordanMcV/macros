@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { operations } from "../db/schema.ts";
 import type { Executor, UserScope } from "./scope.ts";
 
@@ -7,6 +7,10 @@ export type OperationInput = Omit<
   typeof operations.$inferInsert,
   "id" | "userId" | "client" | "grantId" | "createdAt" | "undoneBy"
 >;
+
+// Undo may use an operation's before-images for this long after its created_at. Nothing clears them;
+// the check is the expiry (SDD 10.1, H04).
+export const UNDO_WINDOW_DAYS = 7;
 
 export function operationsFor(executor: Executor, scope: UserScope) {
   const owned = eq(operations.userId, scope.userId);
@@ -48,6 +52,18 @@ export function operationsFor(executor: Executor, scope: UserScope) {
         throw new Error("Idempotency key conflict without a stored operation");
       }
       return { claimed: false, operation: existing };
+    },
+
+    // Whether the operation is inside the undo window, by the database clock (now() is the
+    // transaction start), so a skewed app clock cannot widen it. False for another user's operation.
+    async withinUndoWindow(id: string): Promise<boolean> {
+      const [row] = await executor
+        .select({
+          within: sql<boolean>`${operations.createdAt} >= now() - make_interval(days => ${UNDO_WINDOW_DAYS})`,
+        })
+        .from(operations)
+        .where(and(eq(operations.id, id), owned));
+      return row?.within === true;
     },
 
     // Records the mutation's outcome on a claimed operation, in the same transaction.

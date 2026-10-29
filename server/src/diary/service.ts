@@ -3,6 +3,7 @@ import {
   deleteEntries as deleteEntriesTool,
   deriveNutrients,
   editConsumed,
+  localDate,
   logConsumed,
   logFoods as logFoodsTool,
   quickAdd as quickAddTool,
@@ -13,9 +14,10 @@ import {
   updateEntry as updateEntryTool,
 } from "@macros/shared";
 import { z } from "zod";
-import { beforeImagesUsable, type MutationContext, type OperationKind, runOperation } from "../ledger/run.ts";
+import { type MutationContext, type OperationKind, runOperation } from "../ledger/run.ts";
 import type { DayPatch, Entry, EntryInput, EntryPatch } from "../repository/diary.ts";
 import type { DataAccess, Executor, UserScope } from "../repository/index.ts";
+import { foodFingerprint } from "./fingerprint.ts";
 import {
   nutrientColumns,
   nutrientsOf,
@@ -175,9 +177,11 @@ export function diaryService(deps: DiaryServiceDeps) {
               operationId,
               resolvedTimeZone: date.time_zone,
             });
-            // Only the revision is compared: the ledger keeps no nutrients of earlier revisions.
+            // food_revision is the fingerprint search_foods returned; it differs only when the
+            // basis or per-100 nutrients changed since.
             revisionChanged.push(
-              item.food_revision !== undefined && item.food_revision !== food.sourceRevision,
+              item.food_revision !== undefined &&
+                item.food_revision !== foodFingerprint({ basis: food.basis, per_100: nutrientsOf(food) }),
             );
           }
           const entries = await insertEntries(data, rows);
@@ -458,7 +462,7 @@ export function diaryService(deps: DiaryServiceDeps) {
             undone_by: target.undoneBy,
           });
         }
-        if (!beforeImagesUsable(target, now)) {
+        if (!(await data.operations.withinUndoWindow(target.id))) {
           return reject({ code: "undo_expired", message: "Undo is only possible within 7 days." });
         }
         const left = new Map(
@@ -494,7 +498,11 @@ export function diaryService(deps: DiaryServiceDeps) {
         if (!(await data.operations.markUndone(target.id, operationId))) {
           throw new Error("The operation was undone concurrently");
         }
+        // An operation that touched no entries (copying an empty meal) reports the day it targeted.
         const dates = unique([...current, ...restored].map((entry) => entry.localDate));
+        if (dates.length === 0) {
+          dates.push(target.resolvedDate ?? localDate(now, deps.timeZone));
+        }
         await markCompletedDaysEdited(data, dates);
         return {
           status: "applied",

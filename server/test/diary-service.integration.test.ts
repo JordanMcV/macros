@@ -12,7 +12,9 @@ import {
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { dayRecords, diaryEntries, foodServings, foods, goals, user } from "../src/db/schema.ts";
+import { dayRecords, diaryEntries, foodServings, foods, goals, operations, user } from "../src/db/schema.ts";
+import { foodFingerprint } from "../src/diary/fingerprint.ts";
+import { nutrientsOf } from "../src/diary/present.ts";
 import { type DiaryService, diaryService } from "../src/diary/service.ts";
 import { dataFor, type UserScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -42,6 +44,45 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
   let a: DiaryService;
   let b: DiaryService;
   const ids = { bread: "", slice: "", oldSlice: "", milk: "", cup: "", bobsFood: "" };
+
+  // A logged entry and its operation, created at `createdAt`, written directly so the age is real.
+  const insertLoggedEntry = async (createdAt: Date) => {
+    const operationId = randomUUID();
+    const [entry] = await database.db
+      .insert(diaryEntries)
+      .values({
+        userId: alice.userId,
+        localDate: "2026-10-09",
+        meal: "lunch",
+        foodId: ids.bread,
+        quantity: 50,
+        quantityUnit: "g",
+        amount: 50,
+        energyKcal: 119,
+        basisSnapshot: { basis: "mass", per_100: perHundredBread(), grams_per_ml: null },
+        conversion: { via: "direct", grams_per_ml: null },
+        foodLabel: "Wholemeal bread",
+        client: "claude-client",
+        operationId,
+        resolvedTimeZone: "Europe/Dublin",
+      })
+      .returning();
+    await database.db.insert(operations).values({
+      id: operationId,
+      userId: alice.userId,
+      client: "claude-client",
+      kind: "log_foods",
+      idempotencyKey: `aged-${operationId}`,
+      requestHash: "sha256:aged",
+      resolvedDate: "2026-10-09",
+      resolvedTimeZone: "Europe/Dublin",
+      status: "applied",
+      affected: [entry?.id ?? ""],
+      result: { items: [{ entry_id: entry?.id, version: 1 }] },
+      createdAt,
+    });
+    return { operationId, entryId: entry?.id ?? "" };
+  };
 
   const entryRow = async (id: string) => {
     const [row] = await database.db.select().from(diaryEntries).where(eq(diaryEntries.id, id));
@@ -183,21 +224,34 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       expect((await entryRow(result.items[0]?.entry_id ?? ""))?.energyKcal).toBeCloseTo(190.4, 10);
     });
 
-    it("reports a changed food revision", async () => {
-      const result = output(
-        logFoods,
-        await a.logFoods({
+    it("reports revision_changed only when the food's fingerprint differs", async () => {
+      const [bread] = await database.db.select().from(foods).where(eq(foods.id, ids.bread));
+      const seen = foodFingerprint({ basis: "mass", per_100: nutrientsOf(bread ?? required()) });
+      const log = (food_revision: string) =>
+        a.logFoods({
           idempotency_key: key(),
           date: "today",
           meal: "snacks",
           items: [
-            { food_id: ids.bread, grams: 30, food_revision: "rev-0" },
-            { food_id: ids.bread, grams: 30, food_revision: "rev-1" },
+            { food_id: ids.bread, grams: 30, food_revision },
+            { food_id: ids.bread, grams: 30 },
           ],
-        }),
-      );
-      expect(result.items.map((item) => item.revision_changed)).toEqual([true, false]);
-      expect(result.date).toBe("2026-10-26");
+        });
+      const unchanged = output(logFoods, await log(seen));
+      expect(unchanged.items.map((item) => item.revision_changed)).toEqual([false, false]);
+      expect(unchanged.date).toBe("2026-10-26");
+      // A new source revision with the same nutrients is not a change.
+      await database.db.update(foods).set({ sourceRevision: "rev-2" }).where(eq(foods.id, ids.bread));
+      expect(output(logFoods, await log(seen)).items[0]?.revision_changed).toBe(false);
+      await database.db.update(foods).set({ proteinG: 12 }).where(eq(foods.id, ids.bread));
+      try {
+        expect(output(logFoods, await log(seen)).items[0]?.revision_changed).toBe(true);
+      } finally {
+        await database.db
+          .update(foods)
+          .set({ proteinG: 11.4, sourceRevision: "rev-1" })
+          .where(eq(foods.id, ids.bread));
+      }
     });
 
     it("logs all items or none", async () => {
@@ -598,13 +652,31 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       expect(await entryRow(logged.items[0]?.entry_id ?? "")).toMatchObject({ deletedAt: null });
     });
 
-    it("refuses after 7 days", async () => {
-      const logged = output(logFoods, await logBread("2026-10-09"));
-      clock = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
-      expect(await a.undo({ idempotency_key: key(), operation_id: logged.operation_id })).toMatchObject({
+    // The window runs on the database clock, from the operation's created_at.
+    it("refuses after 7 days by the database clock, whatever the app clock says", async () => {
+      const old = await insertLoggedEntry(new Date(Date.now() - (7 * 24 + 1) * 60 * 60 * 1000));
+      expect(await a.undo({ idempotency_key: key(), operation_id: old.operationId })).toMatchObject({
         ok: false,
         error: { code: "undo_expired" },
       });
+      const recent = await insertLoggedEntry(new Date(Date.now() - (6 * 24 + 23) * 60 * 60 * 1000));
+      output(undo, await a.undo({ idempotency_key: key(), operation_id: recent.operationId }));
+      clock = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const fresh = output(logFoods, await logBread("2026-10-09"));
+      output(undo, await a.undo({ idempotency_key: key(), operation_id: fresh.operation_id }));
+    });
+
+    it("undoes an operation that touched no entries", async () => {
+      const copied = output(
+        copyMeal,
+        await a.copyMeal({ idempotency_key: key(), from_date: "2025-01-01", to_date: "2026-09-30" }),
+      );
+      expect(copied.items).toEqual([]);
+      const undone = output(
+        undo,
+        await a.undo({ idempotency_key: key(), operation_id: copied.operation_id }),
+      );
+      expect(undone).toMatchObject({ date: "2026-09-30", items: [] });
     });
   });
 
@@ -709,4 +781,8 @@ function perHundredBread() {
     protein_g: 11.4,
     salt_g: null,
   };
+}
+
+function required(): never {
+  throw new Error("Missing test row");
 }

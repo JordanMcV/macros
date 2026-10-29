@@ -96,11 +96,18 @@ export function reject(
   return { kind: "rejection", source, source_id: sourceId, reason, detail };
 }
 
-export function cleanText(value: unknown): string | null {
+// Collapses whitespace and bounds the result to `max` characters. The input is cut to a bounded
+// length first, so no regex runs over unbounded text.
+export function cleanText(value: unknown, max = 200): string | null {
   if (typeof value !== "string") {
     return null;
   }
-  const cleaned = value.replace(/\s+/g, " ").trim();
+  const cleaned = value
+    .slice(0, max * 4)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max)
+    .trim();
   return cleaned === "" ? null : cleaned;
 }
 

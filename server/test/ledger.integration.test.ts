@@ -2,13 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { diaryEntries, foods, operations, user } from "../src/db/schema.ts";
-import {
-  beforeImagesUsable,
-  type MutationContext,
-  type MutationOutcome,
-  runOperation,
-  UNDO_WINDOW_MS,
-} from "../src/ledger/run.ts";
+import { type MutationContext, type MutationOutcome, runOperation } from "../src/ledger/run.ts";
 import type { UserScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -162,11 +156,13 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
     expect(entries.map((entry) => entry.localDate)).toEqual(["2026-10-26"]);
   });
 
-  it("releases the key when the mutation fails, so a retry can claim it", async () => {
+  it("leaves the key free when the mutation throws a transient error, so a retry runs again", async () => {
     const failing = vi.fn(async () => {
-      throw new Error("boom");
+      throw new Error("connection terminated unexpectedly");
     });
-    await expect(runOperation(database.db, scope, spec("failure-key-001", failing))).rejects.toThrow("boom");
+    await expect(runOperation(database.db, scope, spec("failure-key-001", failing))).rejects.toThrow(
+      "connection terminated",
+    );
     expect(
       await database.db.select().from(operations).where(eq(operations.idempotencyKey, "failure-key-001")),
     ).toEqual([]);
@@ -210,6 +206,10 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
         };
       },
     });
+    expect(updated).toMatchObject({ ok: true, value: { status: "applied", result: { ok: true } } });
+    expect(await entriesOf(logged.ok ? logged.value.operation_id : "")).toMatchObject([
+      { id: entry?.id, meal: "dinner", version: 2 },
+    ]);
     const [row] = await database.db
       .select()
       .from(operations)
@@ -234,16 +234,6 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
     expect(
       await database.db.select().from(operations).where(eq(operations.idempotencyKey, "bad-date-key-01")),
     ).toEqual([]);
-  });
-});
-
-describe("beforeImagesUsable", () => {
-  const createdAt = new Date("2026-10-20T12:00:00Z");
-
-  it("allows undo up to 7 days after the operation, inclusive", () => {
-    expect(beforeImagesUsable({ createdAt }, new Date(createdAt.getTime() + UNDO_WINDOW_MS))).toBe(true);
-    expect(beforeImagesUsable({ createdAt }, new Date(createdAt.getTime() + UNDO_WINDOW_MS + 1))).toBe(false);
-    expect(beforeImagesUsable({ createdAt }, createdAt)).toBe(true);
   });
 });
 

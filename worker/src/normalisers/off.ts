@@ -80,8 +80,7 @@ const STANDARD_UNIT: Record<string, string> = { "energy-kcal": "kcal", "energy-k
 export const MAX_LAST_MODIFIED = 999_999_999_999;
 export const MAX_REV = 9_999_999_999;
 
-// A serving amount in the text and the structured serving_quantity may differ by this much.
-const SERVING_TOLERANCE = 0.01;
+const SERVING_LABEL_MAX = 100;
 
 const INVALID = Symbol("invalid");
 type Parsed<T> = T | null | typeof INVALID;
@@ -153,7 +152,8 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     normaliser_version: OFF_NORMALISER_VERSION,
     barcode: code,
     name,
-    brand: typeof product.brands === "string" ? cleanText(product.brands.split(",")[0]) : null,
+    brand:
+      typeof product.brands === "string" ? cleanText(product.brands.slice(0, 400).split(",")[0], 100) : null,
     basis: foodBasis,
     preparation,
     in_scope: Array.isArray(product.countries_tags)
@@ -245,7 +245,7 @@ function nutrimentReader(
 }
 
 // As sold: mass unless the pack size is clearly a volume. OFF's _100g values are per 100 ml for
-// liquids.
+// liquids. Only unit words are read from the quantity text, never amounts.
 function packBasis(product: OffProduct): Basis {
   const unit = cleanText(product.product_quantity_unit)?.toLowerCase();
   if (unit === "ml") {
@@ -254,137 +254,67 @@ function packBasis(product: OffProduct): Basis {
   if (unit === "g") {
     return "mass";
   }
-  const amounts = parseAmounts(product.quantity);
-  return amounts.ml !== null && amounts.grams === null ? "volume" : "mass";
+  const units = unitWords(product.quantity);
+  return units.has("volume") && !units.has("mass") ? "volume" : "mass";
 }
 
 // Prepared: the dry pack says nothing about the made-up food, so the basis comes from the serving,
-// which describes the prepared state. A serving in exactly one dimension decides it.
+// which describes the prepared state: the structured unit, or else the only unit word in its label.
 function preparedBasis(product: OffProduct): Basis | null {
-  const amounts = parseAmounts(product.serving_size);
-  if (amounts.ml !== null && amounts.grams === null) {
+  const unit = cleanText(product.serving_quantity_unit)?.toLowerCase();
+  if (unit === "ml") {
     return "volume";
   }
-  if (amounts.grams !== null && amounts.ml === null) {
+  if (unit === "g") {
     return "mass";
   }
-  return null;
+  const units = unitWords(product.serving_size);
+  if (units.size !== 1) {
+    return null;
+  }
+  return units.has("volume") ? "volume" : "mass";
 }
 
-// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. The serving is
-// dropped with a warning when its text holds an amount outside the whitelist, or when the structured
-// quantity is invalid or disagrees with the text; the per-100 values stay valid.
+// Servings come only from the structured serving_quantity and serving_quantity_unit. The
+// serving_size text is the display label and is never read for amounts. A quantity without a unit is
+// ignored, because OFF once stored ml as g there; an invalid one drops the serving with a warning.
 function servings(product: OffProduct): { servings: NormalisedServing[]; warnings: NormaliseWarning[] } {
-  const label = cleanText(product.serving_size);
-  const text = parseAmounts(label);
-  const amounts = { grams: text.grams, ml: text.ml };
   const unit = cleanText(product.serving_quantity_unit)?.toLowerCase();
   const quantity = parseNumber(product.serving_quantity);
-  const drop = (detail: string) => ({
-    servings: [],
-    warnings: [{ code: "serving_dropped" as const, detail }],
-  });
-  if (text.invalid.length > 0) {
-    return drop(
-      `serving_size ${JSON.stringify(product.serving_size)} has no single amount in ${text.invalid.join(" and ")}`,
-    );
-  }
-  if ((unit === "g" || unit === "ml") && quantity !== null) {
-    const dimension = unit === "g" ? "grams" : "ml";
-    const stated = text[dimension];
-    const contradicted =
-      quantity === INVALID ||
-      !(quantity > 0) ||
-      (stated !== null && Math.abs(stated - quantity) > SERVING_TOLERANCE * quantity);
-    if (contradicted) {
-      return drop(
-        `serving_size ${JSON.stringify(product.serving_size)} disagrees with serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit}`,
-      );
-    }
-    amounts[dimension] = quantity;
-  }
-  if (amounts.grams === null && amounts.ml === null) {
+  if ((unit !== "g" && unit !== "ml") || quantity === null) {
     return { servings: [], warnings: [] };
   }
-
-  const plain = label?.match(/^\S+\s*(g|ml)$/i)?.[1]?.toLowerCase() as "g" | "ml" | undefined;
-  const plainAmount = plain === "g" ? amounts.grams : plain === "ml" ? amounts.ml : null;
+  if (quantity === INVALID || !(quantity > 0)) {
+    const detail = `serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit} is not a positive number`;
+    return { servings: [], warnings: [{ code: "serving_dropped", detail }] };
+  }
+  const label = cleanText(product.serving_size, SERVING_LABEL_MAX) ?? `${quantity} ${unit}`;
+  // A label that only restates the quantity ("330 ml") counts in that unit; any other label is an item.
+  const plain = label.split(" ").join("").toLowerCase() === `${quantity}${unit}`;
   const serving: NormalisedServing = {
     key: "serving",
-    label: label ?? (amounts.grams !== null ? `${amounts.grams} g` : `${amounts.ml} ml`),
-    amount: plainAmount ?? 1,
-    unit: plainAmount !== null && plain ? plain : "item",
-    grams: amounts.grams,
-    ml: amounts.ml,
+    label,
+    amount: plain ? quantity : 1,
+    unit: plain ? unit : "item",
+    grams: unit === "g" ? quantity : null,
+    ml: unit === "ml" ? quantity : null,
   };
   return { servings: [serving], warnings: [] };
 }
 
-// Units of mass and volume, as whole words.
-const UNIT = /(?<!\p{L})(kg|g|ml|cl|dl|l)(?![\p{L}\p{N}])/giu;
-// The numeric phrase right before a unit: digits, separators, signs, dashes, spaces, and a slash
-// between digits. Anything in it beyond one whitelisted amount means no amount.
-const PHRASE = /(?:[\d.,+\u2212\p{Pd}\s]|(?<=\d)\/(?=\d))+$/u;
-// The whitelist: an integer, a decimal with "." or ",", a leading-separator decimal (".5"), a simple
-// fraction ("1/2"), or a mixed fraction ("1 1/2").
-const WHITELIST = /^(?:\d+(?:[.,]\d+)?|[.,]\d+|\d+\/\d+|\d+\s\d+\/\d+)$/;
-// "1,000" and "1.000" may be grouping or a decimal, so they are not amounts.
-const GROUPED = /^\d{1,3}[.,]\d{3}$/;
-const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
-  kg: ["grams", 1000],
-  g: ["grams", 1],
-  ml: ["ml", 1],
-  cl: ["ml", 10],
-  dl: ["ml", 100],
-  l: ["ml", 1000],
-};
+const UNIT_WORD = /(?<!\p{L})(kg|g|ml|cl|dl|l)(?![\p{L}\p{N}])/giu;
+const UNIT_TEXT_MAX = 200;
 
-export interface ParsedAmounts {
-  grams: number | null;
-  ml: number | null;
-  // Dimensions whose text holds something other than one whitelisted amount: a sign, a range,
-  // grouping, a zero or non-finite value, or a second amount.
-  invalid: Array<"grams" | "ml">;
-}
-
-// One mass and one volume at most, as in "1 glass (250 ml / 258 g)" or "6 x 330 ml".
-export function parseAmounts(text: unknown): ParsedAmounts {
-  const found: ParsedAmounts = { grams: null, ml: null, invalid: [] };
+// The dimensions named by unit words in a bounded prefix of the text.
+function unitWords(text: unknown): Set<"mass" | "volume"> {
+  const found = new Set<"mass" | "volume">();
   if (typeof text !== "string") {
     return found;
   }
-  const seen = { grams: 0, ml: 0 };
-  for (const match of text.matchAll(UNIT)) {
-    const [dimension, factor] = FACTORS[(match[1] ?? "").toLowerCase()] ?? [];
-    const phrase = PHRASE.exec(text.slice(0, match.index))?.[0] ?? "";
-    const amount = phrase.trim();
-    if (!dimension || !factor || amount === "") {
-      continue;
-    }
-    seen[dimension] += 1;
-    const value = amountValue(amount, phrase.length - phrase.trimEnd().length) * factor;
-    if (seen[dimension] === 1 && Number.isFinite(value) && value > 0) {
-      found[dimension] = value;
-    } else {
-      found[dimension] = null;
-      if (!found.invalid.includes(dimension)) {
-        found.invalid.push(dimension);
-      }
-    }
+  for (const match of text.slice(0, UNIT_TEXT_MAX).matchAll(UNIT_WORD)) {
+    found.add(["kg", "g"].includes((match[1] ?? "").toLowerCase()) ? "mass" : "volume");
   }
   return found;
-}
-
-// NaN unless `amount` is on the whitelist with at most one space before the unit.
-function amountValue(amount: string, spacesBeforeUnit: number): number {
-  if (spacesBeforeUnit > 1 || !WHITELIST.test(amount) || GROUPED.test(amount)) {
-    return Number.NaN;
-  }
-  const fraction = amount.match(/^(?:(\d+)\s)?(\d+)\/(\d+)$/);
-  if (fraction) {
-    return Number(fraction[1] ?? 0) + Number(fraction[2]) / Number(fraction[3]);
-  }
-  return Number(amount.replace(",", ".").replace(/^\./, "0."));
 }
 
 function parseNumber(value: unknown): Parsed<number> {

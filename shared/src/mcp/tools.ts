@@ -96,6 +96,10 @@ const foodResult = z.object({
   ),
   source: z.enum(["off", "cofid", "custom"]),
   source_revision: z.string().max(64).nullable(),
+  food_revision: z
+    .string()
+    .max(64)
+    .describe("A fingerprint of the food's basis and nutrients. Pass it to log_foods as food_revision."),
   preparation: z.enum(["as_sold", "prepared"]),
   quality_notes: z.array(boundedText(LABEL_MAX)).max(10),
   logged_before: z.boolean(),
@@ -107,7 +111,9 @@ const foodReference = {
     .string()
     .max(64)
     .optional()
-    .describe("The source_revision search_foods returned, so the result can say if the food changed."),
+    .describe(
+      "The food_revision search_foods returned. If the food's nutrients changed since, the item has revision_changed: true.",
+    ),
 };
 const [byGrams, byMillilitres, byServing] = quantity.options;
 const logItem = z.union([

@@ -146,6 +146,7 @@ describe("search_foods", () => {
       servings: [],
       source: "off",
       source_revision: null,
+      food_revision: "0123456789abcdef0123456789abcdef",
       preparation: "as_sold",
       quality_notes: [],
       logged_before: false,

@@ -4,13 +4,13 @@ import { type DataAccess, dataFor, type Executor, type UserScope } from "../repo
 import type { Operation } from "../repository/operations.ts";
 import { requestHash } from "./hash.ts";
 
-// Undo uses an operation's before-images only within this window from its created_at. Nothing clears
-// them; the check is the expiry (SDD 10.1, H04).
-export const UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
 export type OperationKind = Operation["kind"];
 
-// "rejected" stores a deterministic refusal, so a retry with the same key gets the same answer.
+// "rejected" is only for deterministic refusals: the same request would be refused again (unknown
+// food, stale version, invalid quantity). It is stored, so a retry with the same key gets the same
+// answer. A transient failure (a lost connection, a timeout, a lock error) must throw instead: the
+// transaction rolls back, the key stays free, and a retry runs the mutation again. Returning
+// "rejected" for one would make every retry replay the failure.
 export type MutationOutcome<R> =
   | { status: "applied"; result: R; affected?: string[]; beforeImages?: unknown[] }
   | { status: "rejected"; result: R };
@@ -111,11 +111,6 @@ export async function runOperation<R>(
     });
     return { ok: true, value: outcomeOf<R>(completed, false) };
   });
-}
-
-// Undo may use the before-images of an operation no older than 7 days.
-export function beforeImagesUsable(operation: Pick<Operation, "createdAt">, now: Date): boolean {
-  return now.getTime() - operation.createdAt.getTime() <= UNDO_WINDOW_MS;
 }
 
 function outcomeOf<R>(operation: Operation, replayed: boolean): OperationOutcome<R> {
