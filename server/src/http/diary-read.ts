@@ -15,8 +15,8 @@ import type { DiaryError } from "../diary/service.ts";
 import type { Entry } from "../repository/diary.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
 
-// The diary reads (get_day and the web calendar). They sit in the transport layer until the diary
-// service gains its own reads; they use only the repository and the service's presenters.
+// The diary reads (get_day and the web calendar). They sit in the transport layer until they move
+// to server/src/diary; they use only the repository, the service's presenters, and shared code.
 
 type DayOutput = z.infer<typeof getDay.outputSchema>;
 type Totals = DayOutput["totals"];

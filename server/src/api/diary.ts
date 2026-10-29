@@ -14,9 +14,9 @@ import { z } from "zod";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/client.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
+import { readCalendar, readDay } from "../http/diary-read.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
 import { webScope } from "../repository/index.ts";
-import { readCalendar, readDay } from "./diary-read.ts";
 
 interface Deps {
   db: Db;

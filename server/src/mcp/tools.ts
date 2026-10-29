@@ -12,9 +12,9 @@ import {
 } from "@macros/shared";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import type { z } from "zod";
-import { readDay } from "../api/diary-read.ts";
 import type { Db } from "../db/client.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
+import { readDay } from "../http/diary-read.ts";
 import { log } from "../log.ts";
 import type { UserScope } from "../repository/index.ts";
 import { isScopeSatisfied } from "./gate.ts";
