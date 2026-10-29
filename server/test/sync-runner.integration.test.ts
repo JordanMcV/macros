@@ -33,6 +33,7 @@ function fakeAdapter(
   id: string,
   units: FakeUnit[],
   hooks: {
+    freshness?: () => Date | null;
     onPlan?: () => void;
     onRecord?: (unit: SyncUnit, index: number) => void | Promise<void>;
   } = {},
@@ -55,6 +56,8 @@ function fakeAdapter(
       }
     },
     normalise: normalisers.normaliseOff,
+    // Recent enough for every test's clock, unless a test reports its own time.
+    upstreamFreshness: async () => (hooks.freshness ? hooks.freshness() : new Date("2026-10-29T12:00:00Z")),
   };
   return { adapter, reads };
 }
@@ -386,6 +389,61 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     await tick(adapter);
     expect(reads).toEqual(["u1"]);
     expect(await source("plan-fails")).toMatchObject({ consecutiveFailures: 0, nextAllowedAt: null });
+  });
+
+  it("stores the newest upstream time and alerts once per stale period", async () => {
+    const hour = 60 * 60 * 1000;
+    let reported: Date | null = new Date(now.getTime() - 10 * hour);
+    let throws = false;
+    const { adapter } = fakeAdapter("freshness", [], {
+      freshness: () => {
+        if (throws) {
+          throw new Error("index unavailable");
+        }
+        return reported;
+      },
+    });
+    const first = reported;
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: first, staleSince: null });
+
+    // An older or missing report does not move it back.
+    reported = new Date(now.getTime() - 20 * hour);
+    await tick(adapter);
+    reported = null;
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: first });
+
+    // 73 hours after the newest publication the source is stale: one alert for the whole period,
+    // including while the check itself fails.
+    now = new Date((first?.getTime() ?? 0) + 73 * hour);
+    const staleAt = now;
+    await tick(adapter);
+    throws = true;
+    now = new Date(now.getTime() + hour);
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ staleSince: staleAt, consecutiveFailures: 0 });
+    expect(alertsFor("freshness")).toEqual([
+      { kind: "source_stale", source: "freshness", newest_upstream_at: first?.toISOString() },
+    ]);
+
+    // A new publication ends the period; going stale again sends a new alert.
+    throws = false;
+    reported = new Date(now.getTime() - hour);
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: reported, staleSince: null });
+    now = new Date(now.getTime() + 80 * hour);
+    await tick(adapter);
+    expect(alertsFor("freshness")).toHaveLength(2);
+  });
+
+  it("alerts a source with no known publication as stale", async () => {
+    const { adapter } = fakeAdapter("never-published", [], { freshness: () => null });
+    await tick(adapter);
+    await tick(adapter);
+    expect(alertsFor("never-published")).toEqual([
+      { kind: "source_stale", source: "never-published", newest_upstream_at: null },
+    ]);
   });
 
   it("leaves a disabled source alone", async () => {

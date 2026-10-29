@@ -470,6 +470,8 @@ export const syncSources = pgTable(
     nextAllowedAt: timestamp("next_allowed_at", { withTimezone: true }),
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     newestUpstreamAt: timestamp("newest_upstream_at", { withTimezone: true }),
+    // Set when the source went stale and its alert went out; cleared when it is fresh again.
+    staleSince: timestamp("stale_since", { withTimezone: true }),
     openGaps: jsonb("open_gaps")
       .$type<Array<{ from: string; to: string; unit_id: string }>>()
       .notNull()

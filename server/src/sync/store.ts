@@ -172,6 +172,16 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncSources.source, source));
     },
 
+    async setFreshness(
+      source: string,
+      freshness: Pick<SyncSource, "newestUpstreamAt" | "staleSince">,
+    ): Promise<void> {
+      await executor
+        .update(syncSources)
+        .set({ ...freshness, updatedAt: new Date() })
+        .where(eq(syncSources.source, source));
+    },
+
     // Marks the unit terminal or quarantined, and moves the cursor across contiguous terminal units,
     // in one transaction (SDD 11.4). A skipped unit records its range as an open gap.
     async finish(

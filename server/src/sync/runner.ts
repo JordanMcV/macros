@@ -12,12 +12,15 @@ export const BATCH_SIZE = 1_000;
 
 // The adapter contract (SDD 11.2). plan must be deterministic and return units in source order; read
 // streams one unit's raw records and restarts from the unit's start; normalise is pure.
+// upstreamFreshness runs after every successful plan, so it should answer from what plan already
+// fetched rather than make another request.
 export interface SourceAdapter<Raw> {
   id: string;
   normaliserVersion: number;
   plan(cursor: string | null, signal: AbortSignal): Promise<UnitSpec[]>;
   read(unit: SyncUnit, signal: AbortSignal): AsyncIterable<Raw>;
   normalise(raw: Raw): normalisers.NormaliseResult;
+  upstreamFreshness(signal: AbortSignal): Promise<Date | null>;
 }
 
 // The connection went away mid-unit. Nothing more is written on it; the unit stays running and the
@@ -73,6 +76,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       if (planned > 0) {
         log.info("[Sync] Planned new units", { ...logContext, units: planned });
       }
+      await checkFreshness(connection, adapter, deps, source);
 
       while (!stopping.aborted) {
         const head = await store.head(adapter.id);
@@ -106,6 +110,54 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       }
     },
   };
+}
+
+// Stores the newest publication time the source reports, which never moves back, and alerts once
+// when the source goes stale (SDD 11.5). The stale period ends when the source is fresh again. A
+// failed check keeps the stored time, so a source that stops answering it still goes stale.
+async function checkFreshness<Raw>(
+  connection: SyncConnection,
+  adapter: SourceAdapter<Raw>,
+  deps: RunnerDeps,
+  source: SyncSource,
+): Promise<void> {
+  const logContext = { source: adapter.id };
+  let reported: Date | null = null;
+  try {
+    reported = await adapter.upstreamFreshness(connection.signal);
+  } catch (error) {
+    if (connection.signal.aborted) {
+      throw new ConnectionLost("The pinned connection was lost while checking freshness", { cause: error });
+    }
+    log.warn("[Sync] Freshness check failed", { ...logContext, ...describeError(error) });
+  }
+  const newestUpstreamAt =
+    reported && (!source.newestUpstreamAt || reported > source.newestUpstreamAt)
+      ? reported
+      : source.newestUpstreamAt;
+  const now = deps.now();
+  const stale = sync.isStale(newestUpstreamAt, now);
+  const staleSince = stale ? (source.staleSince ?? now) : null;
+  if (newestUpstreamAt === source.newestUpstreamAt && staleSince === source.staleSince) {
+    return;
+  }
+  await syncStoreFor(connection.db).setFreshness(adapter.id, { newestUpstreamAt, staleSince });
+  if (stale && !source.staleSince) {
+    log.error("[Sync] Source is stale", {
+      ...logContext,
+      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
+    });
+    await deps.alerter.send({
+      kind: "source_stale",
+      source: adapter.id,
+      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
+    });
+  } else if (!stale && source.staleSince) {
+    log.info("[Sync] Source is fresh again", {
+      ...logContext,
+      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
+    });
+  }
 }
 
 // Counts the attempt for the source breaker. Three failures in a row open it for 6 hours with one
