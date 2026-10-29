@@ -15,7 +15,8 @@ FROM node:24.22.1-alpine AS web
 WORKDIR /app
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# The workspace tsconfigs extend tsconfig.base.json, and Vite resolves that chain when it builds.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY server/package.json server/
 COPY worker/package.json worker/
 COPY shared/ shared/
