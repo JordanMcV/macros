@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_EXCHANGE_MS, setExchangeClock } from "../src/auth/exchange-clock.ts";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { isGrantActive, revokeGrant } from "../src/auth/grants.ts";
 import { jwks } from "../src/db/auth-schema.ts";
 import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
+import { log } from "../src/log.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
 import {
@@ -298,11 +299,19 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
           ),
           start.then(() => refresh(browser, refreshToken)),
         ]);
+        const errors = vi.spyOn(log, "error");
         go();
-        const [revoked, revocation, first] = await pending;
+        const [revoked, revocation, first] = await pending.finally(() => errors.mockRestore());
         expect(typeof revoked).toBe("boolean");
         expect(revocation.status, await revocation.text()).toBe(200);
-        // The accepted deadlock-victim case: the same token, retried, must get a normal answer.
+        // The accepted case only: Better Auth's refresh was the deadlock victim (40P01). The same
+        // token, retried, must then get a normal answer. Any other 500 fails.
+        if (first.status === 500) {
+          const tokenErrors = errors.mock.calls
+            .map(([, fields]) => fields as { path?: string; error_code?: string } | undefined)
+            .filter((fields) => fields?.path === "/oauth2/token");
+          expect(tokenErrors.map((fields) => fields?.error_code)).toEqual(["40P01"]);
+        }
         const refreshed = first.status === 500 ? await refresh(browser, refreshToken) : first;
         if (refreshed.status !== 200) {
           expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(400);
@@ -383,12 +392,36 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
       expect((await grantsOf(userId)).map((row) => row.revokedReason)).toEqual(["exchange_aborted"]);
     });
 
-    it("keeps the grant when the body is read to the end", async () => {
+    it("keeps the grant when the body is read to the end, even if the request aborts afterwards", async () => {
       const browser = stack.browser();
       const { userId, authenticator } = await seedUser(database.db);
-      const res = await rawExchange(browser, await authorize(browser, authenticator));
+      const aborter = new AbortController();
+      const res = await rawExchange(browser, await authorize(browser, authenticator), aborter.signal);
       expect((await res.json()).access_token).toBeTruthy();
+      aborter.abort();
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect((await grantsOf(userId)).map((row) => row.revokedReason)).toEqual([null]);
+    });
+
+    it("revokes once when the body is cancelled and the request then aborts", async () => {
+      const browser = stack.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const aborter = new AbortController();
+      const res = await rawExchange(browser, await authorize(browser, authenticator), aborter.signal);
+      const transaction = vi.spyOn(database.db, "transaction");
+      try {
+        await res.body?.cancel();
+        aborter.abort();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(transaction).toHaveBeenCalledTimes(1);
+      } finally {
+        transaction.mockRestore();
+      }
+      const [grant] = await grantsOf(userId);
+      expect(grant?.revokedReason).toBe("exchange_aborted");
+      expect(await revocationAudits(grant?.id ?? "")).toEqual([
+        { reason: "exchange_aborted", via: undefined },
+      ]);
     });
   });
 
