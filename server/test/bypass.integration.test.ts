@@ -248,6 +248,44 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
     });
   });
 
+  // Tailscale Serve (phase P2) adds identity headers for tailnet users; Funnel does not. The app must
+  // not read them: passkeys and sessions are the only identity.
+  describe("Tailscale Serve identity headers grant nothing", () => {
+    const serveIdentity = {
+      "tailscale-user-login": "owner@example.com",
+      "tailscale-user-name": "Owner",
+      "tailscale-user-profile-pic": "https://example.com/owner.png",
+      "tailscale-headers-info": "https://tailscale.com/s/serve-headers",
+      "tailscale-app-capabilities": JSON.stringify({ "example.com/cap/admin": [{}] }),
+    };
+
+    it("without a session, on both listeners", async () => {
+      for (const [app, path] of [
+        [stack.publicApp, "/api/account"],
+        [stack.adminApp, "/api/account"],
+        [stack.adminApp, "/api/admin/users"],
+      ] as const) {
+        const res = await app.request(path, { headers: serveIdentity });
+        expect(res.status, path).toBe(401);
+      }
+    });
+
+    it("with a member session, for an admin route, and never in the logs", async () => {
+      const { authenticator } = await seedUser(database.db);
+      const member = stack.admin();
+      expect((await signIn(member, authenticator)).status).toBe(200);
+      const logs: string[] = [];
+      const spy = vi.spyOn(console, "log").mockImplementation((line) => void logs.push(String(line)));
+      try {
+        const res = await member.fetch("/api/admin/users", { headers: serveIdentity });
+        expect(res.status).toBe(403);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(logs.join("\n")).not.toContain("owner@example.com");
+    });
+  });
+
   describe("cross-site browser requests are refused", () => {
     it.each([
       "/api/links/start",

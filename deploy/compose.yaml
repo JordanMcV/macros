@@ -1,6 +1,11 @@
-# Komodo stack "macros" on host. Option A (SDD 6, chosen in M0): the sidecar proxies to
-# http://server:3001 (Funnel :443) and http://server:3000 (tailnet :8443) over the internal
-# `edge` network. No application port is published on the host. compose.option-b.yaml is the fallback.
+# Komodo stack "macros" on host. Option A (SDD 6, chosen in M0): the sidecar proxies :443 to
+# http://server:3001 (public listener) and :8443 to http://server:3000 (admin listener) over the
+# internal `edge` network. No application port is published on the host. compose.option-b.yaml is the
+# fallback.
+#
+# MACROS_EXPOSURE selects the Serve config: unset or "tailnet" serves both ports on the tailnet only
+# (serve-tailnet.json, no AllowFunnel); "funnel" also opens :443 to the internet (serve-funnel.json).
+# Any other value stops the deploy at exposure-check. Rollout phases P2 to P4 in docs/runbook.md.
 name: macros
 
 x-app: &app
@@ -76,6 +81,17 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # One-shot gate for the sidecar: refuses any MACROS_EXPOSURE except tailnet and funnel.
+  exposure-check:
+    image: tailscale/tailscale:v1.104.4
+    restart: "no"
+    entrypoint: ["sh", "/config/check-exposure.sh"]
+    environment:
+      MACROS_EXPOSURE: ${MACROS_EXPOSURE:-tailnet}
+    volumes:
+      - ./tailscale:/config:ro
+    network_mode: none
+
   tailscale:
     image: tailscale/tailscale:v1.104.4
     hostname: macros
@@ -86,7 +102,7 @@ services:
       TS_HOSTNAME: macros
       TS_EXTRA_ARGS: --advertise-tags=tag:macros
       TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve.json
+      TS_SERVE_CONFIG: /config/serve-${MACROS_EXPOSURE:-tailnet}.json
       TS_USERSPACE: "true"
       TS_ENABLE_HEALTH_CHECK: "true"
       TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
@@ -99,6 +115,9 @@ services:
       edge:
         ipv4_address: 10.213.7.2
       tailscale_egress: {}
+    depends_on:
+      exposure-check:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
       interval: 15s

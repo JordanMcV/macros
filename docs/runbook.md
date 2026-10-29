@@ -88,7 +88,40 @@ milestone that adds tables. `docs/restore-test.md` describes each check.
 ### 6. The sidecar state is a secret
 
 `~/data/macros/tailscale` is the node identity of `macros` on the tailnet. Anyone with it can act
-as the node and serve the Funnel hostname. The NAS share needs credentials, but the archives are
-not encrypted, which is the same trade-off as for the host's own `tailscaled.state`. Before any
-rebuild, restore this directory first, or delete the old node in the Tailscale admin console. A
-new node named `macros-1` would change the passkey RP ID and break every passkey (SDD 7).
+as the node and serve its hostname, also through Funnel once P4 turns it on. The NAS share needs
+credentials, but the archives are not encrypted, which is the same trade-off as for the host's own
+`tailscaled.state`. Before any rebuild, restore this directory first, or delete the old node in
+the Tailscale admin console. A new node named `macros-1` would change the passkey RP ID and break
+every passkey (SDD 7).
+
+## Exposure phases
+
+Production runs on the tailnet only until the user approves public access (plan, "Rollout phases").
+`MACROS_EXPOSURE` in the Komodo stack Environment controls the Tailscale sidecar. See
+`deploy/README.md`, "Exposure".
+
+### P2 and P3: tailnet only
+
+1. Leave `MACROS_EXPOSURE` unset, or set it to `tailnet`.
+2. Do not add the `funnel` node attribute to the tailnet policy.
+3. Deploy. On host, check the Serve config:
+
+   ```
+   docker exec macros-tailscale-1 tailscale serve status
+   ```
+
+   The output lists 443 and 8443 and no Funnel.
+
+### P4: public
+
+Do these steps only after the user approves P4.
+
+1. Add the `funnel` node attribute for `tag:macros` to the tailnet policy.
+2. Set `MACROS_EXPOSURE=funnel` in the Komodo stack Environment. Change nothing else.
+3. Redeploy. `tailscale serve status` now shows Funnel on 443 only.
+
+To turn Funnel off again, remove `MACROS_EXPOSURE` (or set `tailnet`) and redeploy, then remove the
+node attribute.
+
+An unknown value, such as a typo, stops the deploy at `exposure-check`. The sidecar does not start,
+so nothing is exposed. Correct the value and redeploy.

@@ -16,7 +16,8 @@ services:
 
   tailscale:
     environment:
-      TS_SERVE_CONFIG: /config/serve-option-b.json
+      # The same MACROS_EXPOSURE switch as compose.yaml, with loopback targets.
+      TS_SERVE_CONFIG: /config/option-b-${MACROS_EXPOSURE:-tailnet}.json
     # The default network gives the shared namespace a route to postgres and to the internet.
     networks: !reset
       default: {}
