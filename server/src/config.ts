@@ -57,6 +57,8 @@ const ip = z.string().transform((value, ctx) => {
   return normalized ?? value;
 });
 
+export const alertWebhookUrl = z.url({ protocol: /^https$/ });
+
 const configSchema = z
   .object({
     DATABASE_URL: databaseUrl,
@@ -64,7 +66,7 @@ const configSchema = z
     ADMIN_ORIGIN: origin,
     RP_ID: z.string().regex(/^[a-z0-9.-]+$/, "must be a lowercase host name"),
     BETTER_AUTH_SECRET: z.string().min(32),
-    ALERT_WEBHOOK_URL: z.url({ protocol: /^https$/ }),
+    ALERT_WEBHOOK_URL: alertWebhookUrl,
     TZ: timeZone,
     // Required, with no default, so a missing value fails closed (SDD 8.4). Option A sets the
     // sidecar's fixed address; option B shares its namespace, so the peer is loopback.

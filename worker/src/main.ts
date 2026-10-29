@@ -1,22 +1,35 @@
 import {
+  alertWebhookUrl,
   databaseUrl,
   describeError,
   log,
   pinnedConnection,
   runTick,
-  type SourceRunner,
+  type SourceAdapter,
+  sourceRunner,
+  webhookAlerter,
 } from "@macros/server/sync";
 import { startLoop } from "./loop.ts";
 
 // The source adapters (OFF delta and seed, CoFID) arrive with plan steps 3.5 to 3.7. Until then the
 // loop runs with no sources, so the lock, connection, and shutdown paths can be exercised.
-const runners: SourceRunner[] = [];
+const adapters: SourceAdapter<unknown>[] = [];
 
 const url = databaseUrl.safeParse(process.env.DATABASE_URL);
 if (!url.success) {
   log.error("[Sync] Invalid DATABASE_URL");
   process.exit(1);
 }
+const alertUrl = alertWebhookUrl.safeParse(process.env.ALERT_WEBHOOK_URL);
+if (!alertUrl.success) {
+  log.error("[Sync] Invalid ALERT_WEBHOOK_URL");
+  process.exit(1);
+}
+
+const alerter = webhookAlerter({ url: alertUrl.data, fetch: globalThis.fetch });
+const runners = adapters.map((adapter) =>
+  sourceRunner(adapter, { now: () => new Date(), random: Math.random, alerter }),
+);
 
 const connect = pinnedConnection(url.data);
 log.info("[Sync] Worker started", { sources: runners.map((runner) => runner.source) });
