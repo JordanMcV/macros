@@ -1,0 +1,20 @@
+import { daysFor, entriesFor, goalsFor } from "./diary.ts";
+import { foodsFor } from "./foods.ts";
+import { operationsFor } from "./operations.ts";
+import type { Executor, UserScope } from "./scope.ts";
+
+// Built once per request (or per transaction) from the request's user (SDD 10.6).
+export function dataFor(executor: Executor, scope: UserScope) {
+  return {
+    scope,
+    foods: foodsFor(executor, scope),
+    entries: entriesFor(executor, scope),
+    goals: goalsFor(executor, scope),
+    days: daysFor(executor, scope),
+    operations: operationsFor(executor, scope),
+  };
+}
+
+export type DataAccess = ReturnType<typeof dataFor>;
+export type { Executor, UserScope } from "./scope.ts";
+export { mcpScope, webScope } from "./scope.ts";

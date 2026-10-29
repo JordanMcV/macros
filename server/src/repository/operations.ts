@@ -1,0 +1,63 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { operations } from "../db/schema.ts";
+import type { Executor, UserScope } from "./scope.ts";
+
+export type Operation = typeof operations.$inferSelect;
+export type OperationInput = Omit<
+  typeof operations.$inferInsert,
+  "id" | "userId" | "client" | "grantId" | "createdAt" | "undoneBy"
+>;
+
+export function operationsFor(executor: Executor, scope: UserScope) {
+  const owned = eq(operations.userId, scope.userId);
+  return {
+    async get(id: string): Promise<Operation | null> {
+      const [row] = await executor
+        .select()
+        .from(operations)
+        .where(and(eq(operations.id, id), owned));
+      return row ?? null;
+    },
+
+    // Keys are per user and client: the same key from another client is a different request.
+    async findByKey(idempotencyKey: string): Promise<Operation | null> {
+      const [row] = await executor
+        .select()
+        .from(operations)
+        .where(
+          and(owned, eq(operations.client, scope.client), eq(operations.idempotencyKey, idempotencyKey)),
+        );
+      return row ?? null;
+    },
+
+    // Claims the key. Run it in the mutation's transaction, so a failed mutation releases the key.
+    // When the key is taken, returns the stored operation instead.
+    async claim(
+      input: OperationInput,
+    ): Promise<{ claimed: true; operation: Operation } | { claimed: false; operation: Operation }> {
+      const [row] = await executor
+        .insert(operations)
+        .values({ ...input, userId: scope.userId, client: scope.client, grantId: scope.grantId })
+        .onConflictDoNothing({ target: [operations.userId, operations.client, operations.idempotencyKey] })
+        .returning();
+      if (row) {
+        return { claimed: true, operation: row };
+      }
+      const existing = await this.findByKey(input.idempotencyKey);
+      if (!existing) {
+        throw new Error("Idempotency key conflict without a stored operation");
+      }
+      return { claimed: false, operation: existing };
+    },
+
+    // Records the undo once. Returns false when the operation is not the user's or was already undone.
+    async markUndone(id: string, undoneBy: string): Promise<boolean> {
+      const rows = await executor
+        .update(operations)
+        .set({ undoneBy })
+        .where(and(eq(operations.id, id), owned, isNull(operations.undoneBy)))
+        .returning({ id: operations.id });
+      return rows.length === 1;
+    },
+  };
+}

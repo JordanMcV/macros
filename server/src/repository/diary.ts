@@ -1,0 +1,187 @@
+import type { Result } from "@macros/shared";
+import { and, asc, between, eq, inArray, isNull, sql } from "drizzle-orm";
+import { dayRecords, diaryEntries, goals } from "../db/schema.ts";
+import { foodsFor } from "./foods.ts";
+import type { Executor, UserScope } from "./scope.ts";
+
+export type Entry = typeof diaryEntries.$inferSelect;
+export type EntryInput = Omit<
+  typeof diaryEntries.$inferInsert,
+  "id" | "userId" | "client" | "version" | "deletedAt" | "recordedAt" | "createdAt" | "updatedAt"
+>;
+// The food stays fixed; a different food is a new entry.
+export type EntryPatch = Partial<Omit<EntryInput, "foodId">>;
+
+export type EntryWriteError =
+  | { code: "food_not_found"; food_ids: string[] }
+  | { code: "not_found" }
+  | { code: "version_conflict"; current_version: number };
+
+export type Goal = typeof goals.$inferSelect;
+export type GoalInput = Omit<typeof goals.$inferInsert, "userId" | "createdAt" | "updatedAt">;
+export type DayRecord = typeof dayRecords.$inferSelect;
+export type DayPatch = Partial<
+  Omit<typeof dayRecords.$inferInsert, "userId" | "localDate" | "createdAt" | "updatedAt">
+>;
+
+const owned = (scope: UserScope) => eq(diaryEntries.userId, scope.userId);
+const live = isNull(diaryEntries.deletedAt);
+
+export function entriesFor(executor: Executor, scope: UserScope) {
+  return {
+    async get(id: string, options: { includeDeleted?: boolean } = {}): Promise<Entry | null> {
+      const [row] = await executor
+        .select()
+        .from(diaryEntries)
+        .where(and(eq(diaryEntries.id, id), owned(scope), options.includeDeleted ? undefined : live));
+      return row ?? null;
+    },
+
+    async getMany(ids: readonly string[], options: { includeDeleted?: boolean } = {}): Promise<Entry[]> {
+      if (ids.length === 0) {
+        return [];
+      }
+      return executor
+        .select()
+        .from(diaryEntries)
+        .where(
+          and(inArray(diaryEntries.id, [...ids]), owned(scope), options.includeDeleted ? undefined : live),
+        )
+        .orderBy(asc(diaryEntries.id));
+    },
+
+    async listForDates(from: string, to: string): Promise<Entry[]> {
+      return executor
+        .select()
+        .from(diaryEntries)
+        .where(and(owned(scope), live, between(diaryEntries.localDate, from, to)))
+        .orderBy(asc(diaryEntries.localDate), asc(diaryEntries.recordedAt), asc(diaryEntries.id));
+    },
+
+    // The user and client come from the scope. Every referenced food must be accessible to the user,
+    // checked and locked in the same transaction as the insert (SDD 10.1).
+    async insert(inputs: readonly EntryInput[]): Promise<Result<Entry[], EntryWriteError>> {
+      return executor.transaction(async (tx) => {
+        const foodIds = [...new Set(inputs.flatMap((input) => (input.foodId ? [input.foodId] : [])))];
+        const accessible = await foodsFor(tx, scope).lockAccessible(foodIds);
+        const missing = foodIds.filter((id) => !accessible.has(id));
+        if (missing.length > 0) {
+          return { ok: false, error: { code: "food_not_found", food_ids: missing } };
+        }
+        if (inputs.length === 0) {
+          return { ok: true, value: [] };
+        }
+        const rows = await tx
+          .insert(diaryEntries)
+          .values(inputs.map((input) => ({ ...input, userId: scope.userId, client: scope.client })))
+          .returning();
+        return { ok: true, value: rows };
+      });
+    },
+
+    // Applies the patch only if the entry is the user's, live, and still at `expectedVersion`, and
+    // gives it the next version.
+    async update(
+      id: string,
+      expectedVersion: number,
+      patch: EntryPatch,
+    ): Promise<Result<Entry, EntryWriteError>> {
+      const [row] = await executor
+        .update(diaryEntries)
+        .set({ ...patch, version: sql`${diaryEntries.version} + 1` })
+        .where(and(eq(diaryEntries.id, id), owned(scope), live, eq(diaryEntries.version, expectedVersion)))
+        .returning();
+      if (row) {
+        return { ok: true, value: row };
+      }
+      const current = await this.get(id);
+      return current
+        ? { ok: false, error: { code: "version_conflict", current_version: current.version } }
+        : { ok: false, error: { code: "not_found" } };
+    },
+
+    // Soft delete. Returns the entries this call deleted; ids that are not the user's live entries
+    // are left alone.
+    async softDelete(ids: readonly string[], operationId: string): Promise<Entry[]> {
+      if (ids.length === 0) {
+        return [];
+      }
+      return executor
+        .update(diaryEntries)
+        .set({ deletedAt: new Date(), operationId, version: sql`${diaryEntries.version} + 1` })
+        .where(and(inArray(diaryEntries.id, [...ids]), owned(scope), live))
+        .returning();
+    },
+  };
+}
+
+export function goalsFor(executor: Executor, scope: UserScope) {
+  return {
+    async list(): Promise<Goal[]> {
+      return executor
+        .select()
+        .from(goals)
+        .where(eq(goals.userId, scope.userId))
+        .orderBy(asc(goals.effectiveFrom));
+    },
+
+    // Replaces the goal for that date as a whole: a target left out becomes null (no target).
+    async upsert(input: GoalInput): Promise<Goal> {
+      const values = { ...input, userId: scope.userId };
+      const [row] = await executor
+        .insert(goals)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [goals.userId, goals.effectiveFrom],
+          set: {
+            energyKcal: values.energyKcal ?? null,
+            proteinG: values.proteinG ?? null,
+            carbohydrateG: values.carbohydrateG ?? null,
+            fatG: values.fatG ?? null,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      if (!row) {
+        throw new Error("Goal upsert returned no row");
+      }
+      return row;
+    },
+  };
+}
+
+export function daysFor(executor: Executor, scope: UserScope) {
+  const ownedDay = eq(dayRecords.userId, scope.userId);
+  return {
+    async get(localDate: string): Promise<DayRecord | null> {
+      const [row] = await executor
+        .select()
+        .from(dayRecords)
+        .where(and(ownedDay, eq(dayRecords.localDate, localDate)));
+      return row ?? null;
+    },
+
+    async listForDates(from: string, to: string): Promise<DayRecord[]> {
+      return executor
+        .select()
+        .from(dayRecords)
+        .where(and(ownedDay, between(dayRecords.localDate, from, to)))
+        .orderBy(asc(dayRecords.localDate));
+    },
+
+    async upsert(localDate: string, patch: DayPatch): Promise<DayRecord> {
+      const [row] = await executor
+        .insert(dayRecords)
+        .values({ ...patch, userId: scope.userId, localDate })
+        .onConflictDoUpdate({
+          target: [dayRecords.userId, dayRecords.localDate],
+          set: { ...patch, updatedAt: new Date() },
+        })
+        .returning();
+      if (!row) {
+        throw new Error("Day record upsert returned no row");
+      }
+      return row;
+    },
+  };
+}
