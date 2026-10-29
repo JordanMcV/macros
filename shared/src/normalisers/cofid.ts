@@ -1,6 +1,13 @@
 import type { NutrientKey } from "../nutrients.ts";
 import type { Result } from "../result.ts";
-import { cleanText, type FoodDraft, finishFood, type NormaliseResult, reject } from "./food.ts";
+import {
+  cleanText,
+  type FoodDraft,
+  finishFood,
+  hasControlCharacters,
+  type NormaliseResult,
+  reject,
+} from "./food.ts";
 
 export const COFID_NORMALISER_VERSION = 1;
 
@@ -82,6 +89,9 @@ function normaliseRow(cellOf: (column: string) => CofidCell, revision: string): 
   const code = cleanText(typeof foodCode === "number" ? String(foodCode) : foodCode);
   if (code === null) {
     return reject("cofid", null, "no_source_id", "The row has no FoodCode");
+  }
+  if (hasControlCharacters(code)) {
+    return reject("cofid", null, "control_characters", "FoodCode contains a control character");
   }
   const name = cleanText(cellOf("FoodName"));
   if (name === null) {

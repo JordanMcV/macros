@@ -1,6 +1,6 @@
 import { sync } from "@macros/shared";
 import { and, asc, eq, gt, notInArray, sql } from "drizzle-orm";
-import { syncRejects, syncSources, syncUnits } from "../db/schema.ts";
+import { type OpenGap, syncRejects, syncSources, syncUnits } from "../db/schema.ts";
 import type { Executor } from "../repository/index.ts";
 
 export type SyncSource = typeof syncSources.$inferSelect;
@@ -16,6 +16,69 @@ export interface UnitSpec {
   etag?: string | null;
   range_from?: Date | null;
   range_to?: Date | null;
+}
+
+export type { OpenGap };
+
+export const LATE_UNIT_REASON = "Discovered after a later unit; not applied";
+
+// The adapter listed one unit id twice with different contents. A plan is deterministic, so this is an
+// adapter fault, and nothing from that plan is stored.
+export class PlanConflict extends Error {}
+
+const specKey = (spec: UnitSpec) =>
+  JSON.stringify([
+    spec.cursor,
+    spec.url ?? null,
+    spec.size ?? null,
+    spec.etag ?? null,
+    spec.range_from?.toISOString() ?? null,
+    spec.range_to?.toISOString() ?? null,
+  ]);
+
+// Keeps the first of identical repeats, so each unit takes exactly one sequence number.
+export function dedupeSpecs(specs: readonly UnitSpec[]): UnitSpec[] {
+  const seen = new Map<string, string>();
+  const unique: UnitSpec[] = [];
+  for (const spec of specs) {
+    const key = specKey(spec);
+    const previous = seen.get(spec.unit_id);
+    if (previous === undefined) {
+      seen.set(spec.unit_id, key);
+      unique.push(spec);
+    } else if (previous !== key) {
+      throw new PlanConflict(`The plan lists unit ${spec.unit_id} twice with different contents`);
+    }
+  }
+  return unique;
+}
+
+const NUL = String.fromCharCode(0);
+
+function textWithoutNul(value: string): string {
+  return value.replaceAll(NUL, "");
+}
+
+// Works on the JSON form of the payload, so keys and string values are both covered.
+function jsonWithoutNul(value: unknown): unknown {
+  if (typeof value === "string") {
+    return textWithoutNul(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(jsonWithoutNul);
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [textWithoutNul(key), jsonWithoutNul(item)]),
+    );
+  }
+  return value;
+}
+
+export interface PlanResult {
+  added: number;
+  // Gaps recorded by this plan for units discovered after a later unit.
+  late: OpenGap[];
 }
 
 export interface RejectRow {
@@ -48,26 +111,78 @@ export function syncStoreFor(executor: Executor) {
       return row;
     },
 
+    async sources(): Promise<SyncSource[]> {
+      return executor.select().from(syncSources).orderBy(asc(syncSources.source));
+    },
+
+    async units(source: string): Promise<SyncUnit[]> {
+      return executor
+        .select()
+        .from(syncUnits)
+        .where(eq(syncUnits.source, source))
+        .orderBy(asc(syncUnits.seq));
+    },
+
     async source(source: string): Promise<SyncSource | null> {
       const [row] = await executor.select().from(syncSources).where(eq(syncSources.source, source));
       return row ?? null;
     },
 
-    // Appends units in the order given, after the highest seq. A unit already in the manifest is left
-    // alone (ON CONFLICT DO NOTHING), so planning is idempotent. Returns how many were added.
-    async plan(source: string, specs: readonly UnitSpec[]): Promise<number> {
-      if (specs.length === 0) {
-        return 0;
+    // Appends new units in the order given, after the highest seq. A unit already in the manifest is
+    // left alone, so planning is idempotent and assigned sequences never change. A new unit that sorts
+    // before a unit the manifest already has was discovered late: inserting it would put it after
+    // that unit and move the cursor out of order, so it is recorded as an open gap instead. A unit is
+    // late when the listing puts it before a stored unit, or when its range starts before the latest
+    // stored or accepted range. A unit already recorded as a gap is never inserted.
+    async plan(source: string, specs: readonly UnitSpec[]): Promise<PlanResult> {
+      const unique = dedupeSpecs(specs);
+      if (unique.length === 0) {
+        return { added: 0, late: [] };
       }
       return executor.transaction(async (tx) => {
-        const existing = new Set(
-          (
-            await tx.select({ unitId: syncUnits.unitId }).from(syncUnits).where(eq(syncUnits.source, source))
-          ).map((row) => row.unitId),
-        );
-        const fresh = specs.filter((spec) => !existing.has(spec.unit_id));
+        const [current] = await tx
+          .select()
+          .from(syncSources)
+          .where(eq(syncSources.source, source))
+          .for("update");
+        if (!current) {
+          throw new Error(`Sync source ${source} is missing`);
+        }
+        const stored = await tx
+          .select({ unitId: syncUnits.unitId, rangeFrom: syncUnits.rangeFrom })
+          .from(syncUnits)
+          .where(eq(syncUnits.source, source));
+        const existing = new Set(stored.map((row) => row.unitId));
+        const gapped = new Set(current.openGaps.map((gap) => gap.unit_id));
+        let bound = Math.max(-Infinity, ...stored.map((row) => row.rangeFrom?.getTime() ?? -Infinity));
+        const lastKnown = unique.findLastIndex((spec) => existing.has(spec.unit_id));
+        const fresh: UnitSpec[] = [];
+        const late: OpenGap[] = [];
+        for (const [index, spec] of unique.entries()) {
+          if (existing.has(spec.unit_id) || gapped.has(spec.unit_id)) {
+            continue;
+          }
+          const start = spec.range_from?.getTime();
+          if (index < lastKnown || (start !== undefined && start < bound)) {
+            late.push({
+              from: spec.range_from?.toISOString() ?? null,
+              to: spec.range_to?.toISOString() ?? null,
+              unit_id: spec.unit_id,
+              reason: LATE_UNIT_REASON,
+            });
+            continue;
+          }
+          fresh.push(spec);
+          bound = Math.max(bound, start ?? -Infinity);
+        }
+        if (late.length > 0) {
+          await tx
+            .update(syncSources)
+            .set({ openGaps: [...current.openGaps, ...late], updatedAt: new Date() })
+            .where(eq(syncSources.source, source));
+        }
         if (fresh.length === 0) {
-          return 0;
+          return { added: 0, late };
         }
         const [{ max } = { max: 0 }] = await tx
           .select({ max: sql<number>`coalesce(max(${syncUnits.seq}), 0)` })
@@ -88,9 +203,8 @@ export function syncStoreFor(executor: Executor) {
               rangeTo: spec.range_to ?? null,
             })),
           )
-          .onConflictDoNothing()
           .returning({ id: syncUnits.id });
-        return rows.length;
+        return { added: rows.length, late };
       });
     },
 
@@ -124,12 +238,26 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncUnits.id, unit.id));
     },
 
-    // A new attempt starts from zero counts; a replay of the unit is safe (SDD N3).
-    async resetCounts(unit: Pick<SyncUnit, "id">): Promise<void> {
-      await executor
-        .update(syncUnits)
-        .set({ readCount: 0, insertedCount: 0, updatedCount: 0, unchangedCount: 0, rejectedCount: 0 })
-        .where(eq(syncUnits.id, unit.id));
+    // Marks the unit running for a new attempt, which starts from zero counts and no rejects. A
+    // replay rewrites both, so they describe the last attempt only (SDD N3).
+    async startAttempt(unit: Pick<SyncUnit, "id" | "source" | "unitId">): Promise<void> {
+      await executor.transaction(async (tx) => {
+        await tx
+          .update(syncUnits)
+          .set({
+            status: "running",
+            readCount: 0,
+            insertedCount: 0,
+            updatedCount: 0,
+            unchangedCount: 0,
+            rejectedCount: 0,
+            updatedAt: new Date(),
+          })
+          .where(eq(syncUnits.id, unit.id));
+        await tx
+          .delete(syncRejects)
+          .where(and(eq(syncRejects.source, unit.source), eq(syncRejects.unitId, unit.unitId)));
+      });
     },
 
     async addCounts(unit: Pick<SyncUnit, "id">, counts: UnitCounts): Promise<void> {
@@ -146,6 +274,8 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncUnits.id, unit.id));
     },
 
+    // The raw payload is kept for diagnosis. Postgres refuses U+0000 in text and in jsonb, and a
+    // rejected record may hold one, so it is removed here rather than failing the whole batch.
     async reject(source: string, unitId: string, rows: readonly RejectRow[]): Promise<void> {
       if (rows.length === 0) {
         return;
@@ -154,10 +284,10 @@ export function syncStoreFor(executor: Executor) {
         rows.map((row) => ({
           source,
           unitId,
-          sourceId: row.source_id,
-          reason: row.reason,
-          detail: row.detail,
-          payload: row.payload,
+          sourceId: row.source_id === null ? null : textWithoutNul(row.source_id),
+          reason: textWithoutNul(row.reason),
+          detail: row.detail === null ? null : textWithoutNul(row.detail),
+          payload: jsonWithoutNul(JSON.parse(JSON.stringify(row.payload ?? null))),
         })),
       );
     },
@@ -172,6 +302,50 @@ export function syncStoreFor(executor: Executor) {
         .where(eq(syncSources.source, source));
     },
 
+    // Counts one attempt for the source breaker (SDD 11.5), from the locked row. Run it in the same
+    // transaction as the unit outcome, so a crash cannot keep one without the other. `opened` is true
+    // only on the attempt that opens the breaker, which is the one that alerts.
+    async countAttempt(
+      source: string,
+      succeeded: boolean,
+      now: Date,
+    ): Promise<{ source: SyncSource; opened: boolean }> {
+      return executor.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(syncSources)
+          .where(eq(syncSources.source, source))
+          .for("update");
+        if (!current) {
+          throw new Error(`Sync source ${source} is missing`);
+        }
+        const next = sync.sourceAfterAttempt({
+          breaker: {
+            consecutive_failures: current.consecutiveFailures,
+            next_allowed_at: current.nextAllowedAt,
+          },
+          succeeded,
+          now,
+        });
+        if (
+          next.consecutive_failures === current.consecutiveFailures &&
+          next.next_allowed_at?.getTime() === current.nextAllowedAt?.getTime()
+        ) {
+          return { source: current, opened: false };
+        }
+        const [updated] = await tx
+          .update(syncSources)
+          .set({
+            consecutiveFailures: next.consecutive_failures,
+            nextAllowedAt: next.next_allowed_at,
+            updatedAt: new Date(),
+          })
+          .where(eq(syncSources.source, source))
+          .returning();
+        return { source: updated ?? current, opened: next.alert };
+      });
+    },
+
     async setFreshness(
       source: string,
       freshness: Pick<SyncSource, "newestUpstreamAt" | "staleSince">,
@@ -183,7 +357,8 @@ export function syncStoreFor(executor: Executor) {
     },
 
     // Marks the unit terminal or quarantined, and moves the cursor across contiguous terminal units,
-    // in one transaction (SDD 11.4). A skipped unit records its range as an open gap.
+    // in one transaction (SDD 11.4). A skipped unit records an open gap with its range, which may be
+    // empty, and its reason.
     async finish(
       unit: Pick<SyncUnit, "id" | "source">,
       status: "applied" | "skipped" | "quarantined",
@@ -219,15 +394,14 @@ export function syncStoreFor(executor: Executor) {
           .orderBy(asc(syncUnits.seq));
         const position = sync.advanceCursor(later, { seq: current.cursorSeq, cursor: current.cursor });
         let openGaps = current.openGaps;
-        if (status === "skipped" && finished.rangeFrom && finished.rangeTo) {
-          const gap = {
-            from: finished.rangeFrom.toISOString(),
-            to: finished.rangeTo.toISOString(),
+        if (status === "skipped" && !openGaps.some((open) => open.unit_id === finished.unitId)) {
+          const gap: OpenGap = {
+            from: finished.rangeFrom?.toISOString() ?? null,
+            to: finished.rangeTo?.toISOString() ?? null,
             unit_id: finished.unitId,
+            ...(finished.lastError ? { reason: finished.lastError } : {}),
           };
-          if (!openGaps.some((open) => open.from === gap.from && open.to === gap.to)) {
-            openGaps = [...openGaps, gap];
-          }
+          openGaps = [...openGaps, gap];
         }
         const [updated] = await tx
           .update(syncSources)

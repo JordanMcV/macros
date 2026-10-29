@@ -1,5 +1,11 @@
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
+import {
+  advisoryLocks,
+  SYNC_LOCK_KEYS,
+  type SyncConnection,
+  UnknownSyncSource,
+} from "../src/sync/connection.ts";
 import { runTick, type SourceRunner } from "../src/sync/tick.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -127,5 +133,20 @@ describe.skipIf(!testDatabaseKind)(`advisory locks (${testDatabaseKind})`, () =>
     await locks.unlock("off");
     expect(await locks.tryLock("cofid")).toBe(true);
     await locks.unlock("cofid");
+  });
+
+  it("uses a fixed, unique key per registered source, and refuses any other source", async () => {
+    const keys = Object.values(SYNC_LOCK_KEYS);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(Object.keys(SYNC_LOCK_KEYS).sort()).toEqual(["cofid", "off"]);
+    const locks = advisoryLocks(database.db);
+    await expect(locks.tryLock("other")).rejects.toBeInstanceOf(UnknownSyncSource);
+    await expect(locks.tryLock("toString")).rejects.toBeInstanceOf(UnknownSyncSource);
+    expect(await locks.tryLock("off")).toBe(true);
+    const held = (await database.db.execute(
+      sql`select objid::bigint as key from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
+    )) as unknown as { rows: Array<{ key: string | number }> };
+    expect(held.rows.map((row) => Number(row.key))).toEqual([SYNC_LOCK_KEYS.off]);
+    await locks.unlock("off");
   });
 });

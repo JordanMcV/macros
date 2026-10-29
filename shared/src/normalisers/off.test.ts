@@ -194,6 +194,39 @@ describe("normaliseOff rejections", () => {
     expect(normaliseOff(record)).toMatchObject({ kind: "rejection", source: "off", reason });
   });
 
+  it.each([
+    ["name", { product_name: "Brennans\u0000 Bread", product_name_en: null }, "name"],
+    ["brand", { brands: "Bren\u0007nans" }, "brand"],
+    ["serving label", { serving_size: "1 slice\u001b[31m (40 g)" }, "servings[0].label"],
+    [
+      "nutrient unit",
+      { nutriments: { "energy-kcal_100g": 238, "energy-kcal_unit": "kcal\u007f" } },
+      "declared_meta.energy_kcal.original_unit",
+    ],
+  ] as const)("rejects a control character in the %s", (_label, change, field) => {
+    expect(normaliseOff({ ...deltaBread, ...change })).toEqual({
+      kind: "rejection",
+      source: "off",
+      source_id: "5099349001102",
+      reason: "control_characters",
+      detail: `${field} contains a control character`,
+    });
+  });
+
+  it("turns tabs and line breaks in text into spaces", () => {
+    const result = food(
+      normaliseOff({
+        ...deltaBread,
+        product_name: "Brennans\tWholemeal\r\nBread",
+        product_name_en: null,
+        brands: "Brennans\n",
+        serving_size: "1 slice\t(40 g)",
+      }),
+    );
+    expect(result).toMatchObject({ name: "Brennans Wholemeal Bread", brand: "Brennans" });
+    expect(result.servings[0]?.label).toBe("1 slice (40 g)");
+  });
+
   it("explains which values are impossible", () => {
     expect(normaliseOff(deltaImpossible)).toMatchObject({
       source_id: "5098765432109",

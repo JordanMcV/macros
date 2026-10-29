@@ -104,6 +104,23 @@ describe("normaliseCofid", () => {
     expect(normalise(row)).toMatchObject({ kind: "rejection", source: "cofid", reason, detail });
   });
 
+  it("rejects a control character in the name or the food code", () => {
+    expect(normalise({ ...cheddar, FoodName: "Cheese,\u0000 Cheddar" })).toMatchObject({
+      kind: "rejection",
+      source_id: String(cheddar.FoodCode),
+      reason: "control_characters",
+      detail: "name contains a control character",
+    });
+    // The code itself cannot be stored, so the rejection carries none.
+    expect(normalise({ ...cheddar, FoodCode: "12-\u0001321" })).toEqual({
+      kind: "rejection",
+      source: "cofid",
+      source_id: null,
+      reason: "control_characters",
+      detail: "FoodCode contains a control character",
+    });
+  });
+
   it("rejects an invalid number instead of storing a valid-looking value", () => {
     expect(normalise({ ...cheddar, Salt: "-0.1" })).toMatchObject({
       reason: "impossible_values",

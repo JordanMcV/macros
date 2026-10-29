@@ -24,7 +24,7 @@ const rows = async (database: EmptyDatabase, query: ReturnType<typeof sql>) =>
 const snapshot = (basis: string, gramsPerMl: number | null) =>
   JSON.stringify({ basis, per_100: { energy_kcal: 100 }, grams_per_ml: gramsPerMl });
 
-// The diary migrations (0012 to 0017) must apply to a diary that already holds entries.
+// The diary migrations (0012 to 0016) must apply to a diary that already holds entries.
 describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${testDatabaseKind})`, () => {
   let database: EmptyDatabase;
   let older: string;
@@ -160,8 +160,60 @@ describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${
     expect(units).toEqual([{ status: "pending", attempts: 0, read_count: 0 }]);
     expect(await rows(database, sql`select count(*)::int as n from diary_entries`)).toEqual([{ n: 5 }]);
   });
+});
 
-  it("0017 adds stale_since, empty for existing sources", async () => {
-    expect(await rows(database, sql`select stale_since from sync_sources`)).toEqual([{ stale_since: null }]);
+// 0017 must keep the sync state an 0016 release wrote.
+describe.skipIf(!testDatabaseKind)(`sync migration 0017 on existing sync state (${testDatabaseKind})`, () => {
+  let database: EmptyDatabase;
+
+  beforeAll(async () => {
+    database = await startEmptyDatabase();
+    await database.migrateFrom(migrationsUpTo("0016_sync_manifest"));
+  }, 120_000);
+  afterAll(() => database?.close());
+
+  it("adds stale_since as NULL and keeps sources, units, and rejects", async () => {
+    await database.db.execute(sql`
+      insert into sync_sources (source, cursor, cursor_seq, consecutive_failures, next_allowed_at, last_success_at, newest_upstream_at, open_gaps)
+      values ('off', 'c1', 1, 2, '2026-10-29T18:00:00Z', '2026-10-29T12:00:00Z', '2026-10-28T00:00:00Z',
+              '[{"from":"2026-10-02T00:00:00.000Z","to":"2026-10-03T00:00:00.000Z","unit_id":"u2"}]')`);
+    await database.db.execute(sql`
+      insert into sync_units (source, unit_id, seq, status, cursor, applied_at, read_count)
+      values ('off', 'u1', 1, 'applied', 'c1', '2026-10-29T12:00:00Z', 10),
+             ('off', 'u2', 2, 'skipped', 'c2', null, 0)`);
+    await database.db.execute(
+      sql`insert into sync_rejects (source, unit_id, reason) values ('off', 'u1', 'no_name')`,
+    );
+    expect(
+      await rows(
+        database,
+        sql`select column_name from information_schema.columns where table_name = 'sync_sources' and column_name = 'stale_since'`,
+      ),
+    ).toEqual([]);
+
+    await database.migrateFrom(migrationsFolder);
+
+    expect(
+      await rows(
+        database,
+        sql`select cursor, cursor_seq, consecutive_failures, newest_upstream_at::text as newest, open_gaps, stale_since from sync_sources`,
+      ),
+    ).toEqual([
+      {
+        cursor: "c1",
+        cursor_seq: 1,
+        consecutive_failures: 2,
+        newest: "2026-10-28 00:00:00+00",
+        open_gaps: [{ from: "2026-10-02T00:00:00.000Z", to: "2026-10-03T00:00:00.000Z", unit_id: "u2" }],
+        stale_since: null,
+      },
+    ]);
+    expect(
+      await rows(database, sql`select unit_id, status, read_count from sync_units order by seq`),
+    ).toEqual([
+      { unit_id: "u1", status: "applied", read_count: 10 },
+      { unit_id: "u2", status: "skipped", read_count: 0 },
+    ]);
+    expect(await rows(database, sql`select count(*)::int as n from sync_rejects`)).toEqual([{ n: 1 }]);
   });
 });

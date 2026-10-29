@@ -62,7 +62,8 @@ export type RejectionReason =
   | "invalid_revision"
   | "unknown_basis"
   | "unparseable_value"
-  | "impossible_values";
+  | "impossible_values"
+  | "control_characters";
 
 // Written to sync_rejects with the raw payload (SDD 11.5, "Bad record").
 export interface Rejection {
@@ -112,8 +113,50 @@ export function cleanText(value: unknown, max = 200): string | null {
   return cleaned === "" ? null : cleaned;
 }
 
-// Derives only what is missing, then rejects impossible values. A synced food is never clamped.
+// C0 control characters and DEL. The whitespace controls U+0009 to U+000D (tab, newline, carriage
+// return) are not counted: cleanText turns them into spaces.
+export function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code < 0x20 && (code < 0x09 || code > 0x0d)) || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The path of the first text field that holds a control character, or null.
+function controlCharacterField(value: unknown, path: string): string | null {
+  if (typeof value === "string") {
+    return hasControlCharacters(value) ? path : null;
+  }
+  const entries = Array.isArray(value)
+    ? value.map((item, index) => [`${path}[${index}]`, item] as const)
+    : value && typeof value === "object"
+      ? Object.entries(value).map(([key, item]) => [path ? `${path}.${key}` : key, item] as const)
+      : [];
+  for (const [itemPath, item] of entries) {
+    const found = controlCharacterField(item, itemPath);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
+
+// Rejects control characters in any text field first: Postgres refuses NUL in text, and the others
+// are corrupt data. Then derives only what is missing and rejects impossible values. A synced food
+// is never clamped.
 export function finishFood(draft: FoodDraft): NormaliseResult {
+  const field = controlCharacterField(draft, "");
+  if (field !== null) {
+    return reject(
+      draft.source,
+      hasControlCharacters(draft.source_id) ? null : draft.source_id,
+      "control_characters",
+      `${field} contains a control character`,
+    );
+  }
   const { declared, declared_meta, ...rest } = draft;
   if (normaliseSearchText(draft.name) === "") {
     return reject(
