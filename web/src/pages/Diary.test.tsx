@@ -2,7 +2,17 @@ import { mcpSchemas } from "@macros/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Day } from "../api/diary-contract.ts";
-import { ACCOUNT, entry, makeDay, NOW, nutrients, TODAY, undoResult, writeResult } from "../test/diary.ts";
+import {
+  ACCOUNT,
+  entry,
+  makeDay,
+  NOW,
+  nutrients,
+  TODAY,
+  uid,
+  undoResult,
+  writeResult,
+} from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
 import { DELETE_LIMIT } from "./Diary.tsx";
@@ -22,7 +32,7 @@ const BREAD = entry({
   food_label: "Brennans wholemeal bread",
   meal: "lunch",
   version: 3,
-  quantity: { serving_id: "s-slice", count: 2 },
+  quantity: { serving_id: uid("s-slice"), count: 2 },
   serving_label: "1 slice (40 g)",
   nutrients: nutrients({ energy_kcal: 192, protein_g: 8.8, carbohydrate_g: 32, fat_g: 2.4 }),
 });
@@ -126,8 +136,8 @@ describe("day view", () => {
 
   it("edits an entry with its version, then undoes the change by operation id", async () => {
     const fetch = diaryRoutes(DAY, {
-      "POST /api/diary/update-entry": writeResult(DAY, "op-edit"),
-      "POST /api/diary/undo": undoResult(DAY, "op-undo", "op-edit"),
+      "POST /api/diary/update-entry": writeResult(DAY, uid("op-edit")),
+      "POST /api/diary/undo": undoResult(DAY, uid("op-undo"), uid("op-edit")),
     });
     const { user } = renderApp(`/diary/${TODAY}`);
 
@@ -144,7 +154,7 @@ describe("day view", () => {
       idempotency_key: expect.any(String),
       entry_id: BREAD.entry_id,
       version: 3,
-      quantity: { serving_id: "s-slice", count: 3 },
+      quantity: { serving_id: uid("s-slice"), count: 3 },
       meal: "dinner",
     });
 
@@ -152,7 +162,7 @@ describe("day view", () => {
     expect(await screen.findByText("Undone.")).toBeInTheDocument();
     expect(fetch.find("POST", "/api/diary/undo")[0]?.body).toEqual({
       idempotency_key: expect.any(String),
-      operation_id: "op-edit",
+      operation_id: uid("op-edit"),
     });
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
@@ -170,7 +180,7 @@ describe("day view", () => {
   });
 
   it("deletes an entry", async () => {
-    const fetch = diaryRoutes(DAY, { "POST /api/diary/delete-entries": writeResult(DAY, "op-delete") });
+    const fetch = diaryRoutes(DAY, { "POST /api/diary/delete-entries": writeResult(DAY, uid("op-delete")) });
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: /Greek style yogurt/ }));
@@ -190,7 +200,7 @@ describe("day view", () => {
       "POST /api/diary/delete-entries": () => {
         attempts++;
         if (attempts === 1) throw new TypeError("Failed to fetch");
-        return writeResult(DAY, "op-delete");
+        return writeResult(DAY, uid("op-delete"));
       },
     });
     const { user } = renderApp(`/diary/${TODAY}`);
@@ -204,7 +214,7 @@ describe("day view", () => {
   });
 
   it("quick adds to a meal from its menu", async () => {
-    const fetch = diaryRoutes(DAY, { "POST /api/diary/quick-add": writeResult(DAY, "op-quick") });
+    const fetch = diaryRoutes(DAY, { "POST /api/diary/quick-add": writeResult(DAY, uid("op-quick")) });
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: "Dinner options" }));
@@ -228,7 +238,7 @@ describe("day view", () => {
 
   it("copies a meal from another date", async () => {
     const fetch = diaryRoutes(DAY, {
-      "POST /api/diary/copy-meal": writeResult(DAY, "op-copy", [OATS, YOGURT]),
+      "POST /api/diary/copy-meal": writeResult(DAY, uid("op-copy"), [OATS, YOGURT]),
     });
     const { user } = renderApp(`/diary/${TODAY}`);
 
@@ -249,7 +259,9 @@ describe("day view", () => {
   });
 
   it("copies a meal to another date", async () => {
-    const fetch = diaryRoutes(DAY, { "POST /api/diary/copy-meal": writeResult(DAY, "op-copy", [BREAD]) });
+    const fetch = diaryRoutes(DAY, {
+      "POST /api/diary/copy-meal": writeResult(DAY, uid("op-copy"), [BREAD]),
+    });
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: "Lunch options" }));
@@ -264,7 +276,7 @@ describe("day view", () => {
   });
 
   it("removes every entry of a meal after a confirmation", async () => {
-    const fetch = diaryRoutes(DAY, { "POST /api/diary/delete-entries": writeResult(DAY, "op-remove") });
+    const fetch = diaryRoutes(DAY, { "POST /api/diary/delete-entries": writeResult(DAY, uid("op-remove")) });
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: "Breakfast options" }));
@@ -294,7 +306,7 @@ describe("day view", () => {
     const day = makeDay(TODAY, { water_ml: 1250 });
     const setDayResult = (body: Record<string, unknown>) =>
       json({
-        operation_id: "op-day",
+        operation_id: uid("op-day"),
         date: TODAY,
         time_zone: "Europe/Dublin",
         water_ml: (body.water_ml as number | undefined) ?? 1250,
@@ -361,7 +373,7 @@ describe("day view", () => {
           firstFailed();
           throw new TypeError("Failed to fetch");
         }
-        return writeResult(DAY, "op-edit");
+        return writeResult(DAY, uid("op-edit"));
       },
     });
     const { user } = renderApp(`/diary/${TODAY}`);
@@ -378,7 +390,7 @@ describe("day view", () => {
     await screen.findByText("Updated Brennans wholemeal bread.", {}, { timeout: 4000 });
     const [first, second] = fetch.find("POST", "/api/diary/update-entry");
     expect(second?.body).toEqual(first?.body);
-    expect(first?.body).toMatchObject({ quantity: { serving_id: "s-slice", count: 3 } });
+    expect(first?.body).toMatchObject({ quantity: { serving_id: uid("s-slice"), count: 3 } });
   });
 
   it("reloads the entry after a version conflict and saves against the fresh version", async () => {
@@ -388,7 +400,7 @@ describe("day view", () => {
         entries: [
           OATS,
           YOGURT,
-          { ...BREAD, version, quantity: { serving_id: "s-slice", count: version === 3 ? 2 : 5 } },
+          { ...BREAD, version, quantity: { serving_id: uid("s-slice"), count: version === 3 ? 2 : 5 } },
         ],
       });
     const fetch = diaryRoutes(DAY, {
@@ -398,7 +410,7 @@ describe("day view", () => {
           version = 4;
           return json({ error: "version_conflict", message: "stale" }, 409);
         }
-        return writeResult(current(), "op-edit");
+        return writeResult(current(), uid("op-edit"));
       },
     });
     const { user } = renderApp(`/diary/${TODAY}`);
@@ -416,8 +428,8 @@ describe("day view", () => {
 
     await screen.findByText("Updated Brennans wholemeal bread.");
     expect(fetch.find("POST", "/api/diary/update-entry").map((call) => call.body)).toEqual([
-      expect.objectContaining({ version: 3, quantity: { serving_id: "s-slice", count: 3 } }),
-      expect.objectContaining({ version: 4, quantity: { serving_id: "s-slice", count: 6 } }),
+      expect.objectContaining({ version: 3, quantity: { serving_id: uid("s-slice"), count: 3 } }),
+      expect.objectContaining({ version: 4, quantity: { serving_id: uid("s-slice"), count: 6 } }),
     ]);
   });
 
@@ -429,7 +441,7 @@ describe("day view", () => {
         attempts++;
         if (attempts === 1) return json({ error: "internal" }, 500);
         return json({
-          operation_id: "op-day",
+          operation_id: uid("op-day"),
           date: TODAY,
           time_zone: "Europe/Dublin",
           water_ml: null,
@@ -462,7 +474,7 @@ describe("day view", () => {
     });
     const reply = () =>
       json({
-        operation_id: "op-day",
+        operation_id: uid("op-day"),
         date: TODAY,
         time_zone: "Europe/Dublin",
         water_ml: null,
@@ -516,11 +528,12 @@ describe("day view", () => {
   });
 
   it("redoes an undo, and undoes the redo, by the operation ids the service returns", async () => {
+    const undoOf = (operationId: string) => uid(`undo-of-${operationId}`);
     const fetch = diaryRoutes(DAY, {
-      "POST /api/diary/delete-entries": writeResult(DAY, "op-delete"),
+      "POST /api/diary/delete-entries": writeResult(DAY, uid("op-delete")),
       "POST /api/diary/undo": (call: { body: unknown }) => {
         const target = (call.body as { operation_id: string }).operation_id;
-        return undoResult(DAY, `undo-of-${target}`, target);
+        return undoResult(DAY, undoOf(target), target);
       },
     });
     const { user } = renderApp(`/diary/${TODAY}`);
@@ -538,7 +551,7 @@ describe("day view", () => {
       fetch
         .find("POST", "/api/diary/undo")
         .map((call) => (call.body as { operation_id: string }).operation_id),
-    ).toEqual(["op-delete", "undo-of-op-delete", "undo-of-undo-of-op-delete"]);
+    ).toEqual([uid("op-delete"), undoOf(uid("op-delete")), undoOf(undoOf(uid("op-delete")))]);
   });
 
   it("keeps the toast of a newer change when an older undo answers late", async () => {
@@ -548,10 +561,10 @@ describe("day view", () => {
     });
     diaryRoutes(DAY, {
       "POST /api/diary/delete-entries": (call: { body: unknown }) =>
-        writeResult(DAY, `op-${(call.body as { entry_ids: string[] }).entry_ids[0]}`),
+        writeResult(DAY, uid(`op-${(call.body as { entry_ids: string[] }).entry_ids[0]}`)),
       "POST /api/diary/undo": async () => {
         await gate;
-        return undoResult(DAY, "op-undo", `op-${YOGURT.entry_id}`);
+        return undoResult(DAY, uid("op-undo"), uid(`op-${YOGURT.entry_id}`));
       },
     });
     const { user } = renderApp(`/diary/${TODAY}`);

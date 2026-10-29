@@ -2,21 +2,25 @@ import { describe, expect, it } from "vitest";
 import { dateInput, entry, idempotencyKey, quantity, timeZone, totalSummary } from "./common.ts";
 
 describe("quantity", () => {
-  it.each([{ grams: 50 }, { millilitres: 330 }, { serving_id: "s_81", count: 2 }])("accepts %j", (value) => {
+  it.each([
+    { grams: 50 },
+    { millilitres: 330 },
+    { serving_id: "00000000-0000-4000-8000-0000000000c1", count: 2 },
+  ])("accepts %j", (value) => {
     expect(quantity.safeParse(value).success).toBe(true);
   });
 
   it.each([
     { grams: 100, millilitres: 100 },
-    { grams: 100, serving_id: "s", count: 1 },
-    { serving_id: "s" },
+    { grams: 100, serving_id: "00000000-0000-4000-8000-0000000000c3", count: 1 },
+    { serving_id: "00000000-0000-4000-8000-0000000000c3" },
     { count: 2 },
     {},
     { grams: 0 },
     { grams: 5000.5 },
     { millilitres: Number.POSITIVE_INFINITY },
     { grams: Number.NaN },
-    { serving_id: "s", count: 51 },
+    { serving_id: "00000000-0000-4000-8000-0000000000c3", count: 51 },
     { serving_id: "", count: 1 },
     { grams: "100" },
   ])("rejects %j", (value) => {
@@ -58,14 +62,20 @@ describe("totalSummary", () => {
 
 describe("entry", () => {
   const valid = {
-    entry_id: "e_1",
+    entry_id: "00000000-0000-4000-8000-0000000000e1",
     version: 1,
     meal: "lunch",
-    food_id: "f_1",
+    food_id: "00000000-0000-4000-8000-0000000000f3",
     food_label: "Brennans Wholemeal Bread",
     serving_label: "1 slice (40 g)",
-    quantity: { serving_id: "s_81", count: 2 },
-    conversion: { basis: "mass", amount: 80, via: "serving", serving_id: "s_81", grams_per_ml: null },
+    quantity: { serving_id: "00000000-0000-4000-8000-0000000000c1", count: 2 },
+    conversion: {
+      basis: "mass",
+      amount: 80,
+      via: "serving",
+      serving_id: "00000000-0000-4000-8000-0000000000c1",
+      grams_per_ml: null,
+    },
     nutrients: {
       energy_kcal: 190.4,
       energy_kj: 802.4,

@@ -3,7 +3,6 @@ import {
   deleteEntries as deleteEntriesTool,
   deriveNutrients,
   editConsumed,
-  localDate,
   logConsumed,
   logFoods as logFoodsTool,
   quickAdd as quickAddTool,
@@ -78,6 +77,21 @@ const COPIED_FIELDS = [
   "foodId",
 ] as const;
 
+// Every diary entry operation's stored result states its date (the MCP output schemas require it).
+const reportedDate = z.object({ date: z.string() });
+
+// Locking the days, then the entries, retries this many times when an entry moved in between.
+const DAY_LOCK_ATTEMPTS = 3;
+
+class StaleDayLock extends Error {}
+
+// Every locked entry must be on a day this transaction already holds; otherwise retry.
+function assertDaysLocked(entries: readonly Entry[], lockedDays: readonly string[]): void {
+  if (entries.some((entry) => !lockedDays.includes(entry.localDate))) {
+    throw new StaleDayLock("An entry moved to another day before it was locked");
+  }
+}
+
 // The versions an operation left on its entries, read from its stored result.
 const leftVersions = z.object({ items: z.array(z.object({ entry_id: z.string(), version: z.number() })) });
 
@@ -108,14 +122,27 @@ export function diaryService(deps: DiaryServiceDeps) {
     }
     const input = parsed.data as z.infer<T["inputSchema"]> & { idempotency_key: string };
     const now = deps.now();
-    const outcome = await runOperation<Output<T> | DiaryError>(db, scope, {
-      kind,
-      idempotencyKey: input.idempotency_key,
-      request: input,
-      date: date?.(input),
-      now,
-      mutate: (context) => mutate(input, context, now),
-    });
+    const run = () =>
+      runOperation<Output<T> | DiaryError>(db, scope, {
+        kind,
+        idempotencyKey: input.idempotency_key,
+        request: input,
+        date: date?.(input),
+        now,
+        mutate: (context) => mutate(input, context, now),
+      });
+    // An entry that moved between the unlocked read and its row lock was locked under the wrong day.
+    // The whole transaction rolls back (releasing the key) and runs again with the current dates.
+    let outcome: Awaited<ReturnType<typeof run>> | undefined;
+    for (let attempt = 1; outcome === undefined; attempt += 1) {
+      try {
+        outcome = await run();
+      } catch (error) {
+        if (!(error instanceof StaleDayLock) || attempt >= DAY_LOCK_ATTEMPTS) {
+          throw error;
+        }
+      }
+    }
     if (!outcome.ok) {
       return { ok: false, error: { ...outcome.error } };
     }
@@ -145,7 +172,7 @@ export function diaryService(deps: DiaryServiceDeps) {
                 code: "food_not_found",
                 message: "No food with this id.",
                 item: index,
-                food_id: item.food_id,
+                food_ids: [item.food_id],
               });
             }
             // New logs use live servings only (servings() leaves out retired ones).
@@ -259,10 +286,12 @@ export function diaryService(deps: DiaryServiceDeps) {
         (input) => (input.date === undefined ? undefined : { input: input.date, timeZone: zoneOf(input) }),
         async (input, { data, operationId, resolved }) => {
           const [peek] = await data.entries.getMany([input.entry_id]);
-          if (peek) {
-            await data.days.lock([peek.localDate, ...(resolved ? [resolved.date] : [])]);
-          }
+          const lockedDays = await data.days.lock([
+            ...(peek ? [peek.localDate] : []),
+            ...(resolved ? [resolved.date] : []),
+          ]);
           const [entry] = await data.entries.getMany([input.entry_id], { lock: true });
+          assertDaysLocked(entry ? [entry] : [], lockedDays);
           if (!entry) {
             return reject({
               code: "not_found",
@@ -335,8 +364,11 @@ export function diaryService(deps: DiaryServiceDeps) {
 
     deleteEntries: (raw: Input<typeof deleteEntriesTool>) =>
       execute(deleteEntriesTool, "delete_entries", raw, null, async (input, { data, operationId }) => {
-        await data.days.lock((await data.entries.getMany(input.entry_ids)).map((entry) => entry.localDate));
+        const lockedDays = await data.days.lock(
+          (await data.entries.getMany(input.entry_ids)).map((entry) => entry.localDate),
+        );
         const entries = await data.entries.getMany(input.entry_ids, { lock: true });
+        assertDaysLocked(entries, lockedDays);
         if (entries.length !== input.entry_ids.length) {
           const found = new Set(entries.map((entry) => entry.id));
           return reject({
@@ -478,12 +510,17 @@ export function diaryService(deps: DiaryServiceDeps) {
           leftVersions.parse(target.result).items.map((item) => [item.entry_id, item.version]),
         );
         const images = new Map((target.beforeImages as Entry[]).map((image) => [image.id, image]));
+        // The date the operation reported. For an operation that touched no entries (an empty copy) it
+        // is the only date, and an undo reports it too, so the whole undo chain keeps it.
+        const targetDate = reportedDate.safeParse(target.result).data?.date ?? target.resolvedDate;
         const peek = await data.entries.getMany(target.affected, { includeDeleted: true });
-        await data.days.lock([
+        const lockedDays = await data.days.lock([
+          ...(targetDate ? [targetDate] : []),
           ...peek.map((entry) => entry.localDate),
           ...[...images.values()].map((image) => image.localDate),
         ]);
         const current = await data.entries.getMany(target.affected, { includeDeleted: true, lock: true });
+        assertDaysLocked(current, lockedDays);
         const changed = target.affected.filter(
           (id) => current.find((entry) => entry.id === id)?.version !== left.get(id),
         );
@@ -529,8 +566,8 @@ export function diaryService(deps: DiaryServiceDeps) {
         }
         // An operation that touched no entries (copying an empty meal) reports the day it targeted.
         const dates = unique([...current, ...restored].map((entry) => entry.localDate));
-        if (dates.length === 0) {
-          dates.push(target.resolvedDate ?? localDate(now, deps.timeZone));
+        if (dates.length === 0 && targetDate) {
+          dates.push(targetDate);
         }
         await markCompletedDaysEdited(data, dates);
         return {

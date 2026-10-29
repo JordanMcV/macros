@@ -30,15 +30,27 @@ export const GOAL: GoalRow = {
 
 export const GOALS: Goals = { today: TODAY, current: GOAL, history: [GOAL] };
 
+// A stable UUID for a readable fixture name, since the shared schemas take UUID ids only.
+export function uid(name: string) {
+  let hash = 0x811c9dc5;
+  const hex: string[] = [];
+  for (let round = 0; round < 4; round += 1) {
+    for (const char of `${round}:${name}`) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0;
+    hex.push(hash.toString(16).padStart(8, "0"));
+  }
+  const digits = hex.join("");
+  return `${digits.slice(0, 8)}-${digits.slice(8, 12)}-4${digits.slice(13, 16)}-8${digits.slice(17, 20)}-${digits.slice(20, 32)}`;
+}
+
 let nextEntry = 1;
 
 export function entry(overrides: Partial<Entry> & { food_label: string }): Entry {
-  const id = `e${nextEntry++}`;
+  const id = uid(`entry-${nextEntry++}`);
   return {
     entry_id: id,
     version: 1,
     meal: "breakfast",
-    food_id: `f-${id}`,
+    food_id: uid(`food-of-${id}`),
     serving_label: null,
     quantity: { grams: 100 },
     conversion: null,
@@ -115,7 +127,7 @@ export function undoResult(day: Day, operationId: string, undoneOperationId: str
 }
 
 // A diary write result for the day, as every diary write returns it.
-export function writeResult(day: Day, operationId = "op1", items: Entry[] = []) {
+export function writeResult(day: Day, operationId = uid("op1"), items: Entry[] = []) {
   return json({
     operation_id: operationId,
     date: day.date,
@@ -127,12 +139,12 @@ export function writeResult(day: Day, operationId = "op1", items: Entry[] = []) 
 
 export function food(overrides: Partial<Food> & { name: string }): Food {
   return {
-    food_id: "food-bread",
+    food_id: uid("food-bread"),
     brand: "Brennans",
     barcode: null,
     basis: "mass",
     per_100: nutrients({ energy_kcal: 240, protein_g: 11, carbohydrate_g: 40, fat_g: 3, fibre_g: 6 }),
-    servings: [{ serving_id: "s-slice", label: "1 slice", grams: 40, ml: null }],
+    servings: [{ serving_id: uid("s-slice"), label: "1 slice", grams: 40, ml: null }],
     source: "off",
     source_revision: "rev-7",
     food_revision: "fp-bread-7",

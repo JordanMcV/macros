@@ -20,7 +20,8 @@ function buildServer(deps: GateDeps, authInfo: AuthInfo | undefined) {
   return server;
 }
 
-// The diary records each write's client by the connected app's name, for example "Claude".
+// The diary keys each write by the verified client_id and labels it with the connected app's name,
+// for example "Claude".
 async function callerOf(deps: GateDeps, userId: string, grantId: string, clientId: string, scopes: string[]) {
   const [[profile], [client]] = await Promise.all([
     deps.db
@@ -31,7 +32,8 @@ async function callerOf(deps: GateDeps, userId: string, grantId: string, clientI
   ]);
   if (!profile) throw new Error("MCP caller without a profile");
   const clientName = (client?.name || clientId).slice(0, mcpSchemas.LABEL_MAX);
-  return { scope: mcpScope({ userId, grantId }, clientName), timeZone: profile.timeZone, scopes };
+  // The token's azp keys idempotency and operations; the name is what entries show.
+  return { scope: mcpScope({ userId, grantId }, clientId, clientName), timeZone: profile.timeZone, scopes };
 }
 
 // Stateless Streamable HTTP, POST only.

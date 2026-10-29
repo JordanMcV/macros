@@ -1,17 +1,42 @@
-// The sync loop arrives in M3. Until then the worker container stays up and idle, so compose,
-// limits, and shutdown can be exercised.
-const IDLE_LOG_MS = 60 * 60 * 1000;
+import {
+  databaseUrl,
+  describeError,
+  log,
+  pinnedConnection,
+  runTick,
+  type SourceRunner,
+} from "@macros/server/sync";
+import { startLoop } from "./loop.ts";
 
-const log = (message: string, extra: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ time: new Date().toISOString(), level: "info", message, ...extra }));
+// The source adapters (OFF delta and seed, CoFID) arrive with plan steps 3.5 to 3.7. Until then the
+// loop runs with no sources, so the lock, connection, and shutdown paths can be exercised.
+const runners: SourceRunner[] = [];
 
-log("[Worker] Started", { mode: "idle" });
-const timer = setInterval(() => log("[Worker] Idle"), IDLE_LOG_MS);
+const url = databaseUrl.safeParse(process.env.DATABASE_URL);
+if (!url.success) {
+  log.error("[Sync] Invalid DATABASE_URL");
+  process.exit(1);
+}
+
+const connect = pinnedConnection(url.data);
+log.info("[Sync] Worker started", { sources: runners.map((runner) => runner.source) });
+const loop = startLoop({
+  tick: (stopping) => runTick({ connect, runners, stopping }),
+  onError: (error) => log.error("[Sync] Tick failed", describeError(error)),
+});
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    clearInterval(timer);
-    log("[Worker] Stopped", { signal });
-    process.exit(0);
+    log.info("[Sync] Stopping after the current step", { signal });
+    loop
+      .stop()
+      .then(() => {
+        log.info("[Sync] Worker stopped", { signal });
+        process.exit(0);
+      })
+      .catch((error: unknown) => {
+        log.error("[Sync] Worker did not stop cleanly", describeError(error));
+        process.exit(1);
+      });
   });
 }

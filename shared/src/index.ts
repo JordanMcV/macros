@@ -13,4 +13,5 @@ export * from "./rounding.ts";
 export * from "./scaling.ts";
 export * from "./search.ts";
 export * from "./stats.ts";
+export * as sync from "./sync/index.ts";
 export * from "./totals.ts";

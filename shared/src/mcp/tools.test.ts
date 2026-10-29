@@ -23,8 +23,17 @@ const validInputs: Record<string, Record<string, unknown>> = {
     date: "2026-10-26",
     meal: "lunch",
     items: [
-      { food_id: "f_bread", serving_id: "s_81", count: 2 },
-      { food_id: "f_coke", serving_id: "s_12", count: 1, food_revision: "001792700000.0000000112" },
+      {
+        food_id: "00000000-0000-4000-8000-0000000000f1",
+        serving_id: "00000000-0000-4000-8000-0000000000c1",
+        count: 2,
+      },
+      {
+        food_id: "00000000-0000-4000-8000-0000000000f2",
+        serving_id: "00000000-0000-4000-8000-0000000000c2",
+        count: 1,
+        food_revision: "001792700000.0000000112",
+      },
     ],
   },
   quick_add: { idempotency_key: key, date: "today", meal: "snacks", label: "Office cake", energy_kcal: 350 },
@@ -35,11 +44,19 @@ const validInputs: Record<string, Record<string, unknown>> = {
     nutrients: { energy_kcal: 260, protein_g: 10, salt_g: 1.1 },
     servings: [{ label: "1 slice", grams: 45 }],
   },
-  update_entry: { idempotency_key: key, entry_id: "e_1", version: 3, quantity: { grams: 60 } },
-  delete_entries: { idempotency_key: key, entry_ids: ["e_1", "e_2"] },
+  update_entry: {
+    idempotency_key: key,
+    entry_id: "00000000-0000-4000-8000-0000000000e1",
+    version: 3,
+    quantity: { grams: 60 },
+  },
+  delete_entries: {
+    idempotency_key: key,
+    entry_ids: ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2"],
+  },
   copy_meal: { idempotency_key: key, from_date: "yesterday", to_date: "today", meal: "breakfast" },
   set_day: { idempotency_key: key, date: "2026-10-26", water_ml: 1250 },
-  undo: { idempotency_key: key, operation_id: "op_1" },
+  undo: { idempotency_key: key, operation_id: "00000000-0000-4000-8000-0000000000a1" },
   get_day: { date: "2026-10-26", time_zone: "Europe/Dublin" },
   get_summary: { from: "2026-10-01", to: "2026-10-31" },
 };
@@ -125,7 +142,7 @@ describe("search_foods", () => {
 
   it("bounds untrusted names in results", () => {
     const food = {
-      food_id: "f_1",
+      food_id: "00000000-0000-4000-8000-0000000000f3",
       name: "x".repeat(201),
       brand: null,
       barcode: null,
@@ -158,7 +175,7 @@ describe("search_foods", () => {
 
 describe("log_foods", () => {
   const valid = validInputs.log_foods ?? {};
-  const item = { food_id: "f_bread", grams: 50 };
+  const item = { food_id: "00000000-0000-4000-8000-0000000000f1", grams: 50 };
 
   it("accepts 1 to 20 items", () => {
     expect(accepts(logFoods.inputSchema, { ...valid, items: [item] })).toBe(true);
@@ -168,9 +185,23 @@ describe("log_foods", () => {
   it.each([
     ["no items", { items: [] }],
     ["21 items", { items: Array(21).fill(item) }],
-    ["a mixed quantity", { items: [{ food_id: "f", grams: 100, millilitres: 100 }] }],
-    ["330 servings", { items: [{ food_id: "f", serving_id: "s_12", count: 330 }] }],
-    ["over 5,000 g", { items: [{ food_id: "f", grams: 5001 }] }],
+    [
+      "a mixed quantity",
+      { items: [{ food_id: "00000000-0000-4000-8000-0000000000f4", grams: 100, millilitres: 100 }] },
+    ],
+    [
+      "330 servings",
+      {
+        items: [
+          {
+            food_id: "00000000-0000-4000-8000-0000000000f4",
+            serving_id: "00000000-0000-4000-8000-0000000000c2",
+            count: 330,
+          },
+        ],
+      },
+    ],
+    ["over 5,000 g", { items: [{ food_id: "00000000-0000-4000-8000-0000000000f4", grams: 5001 }] }],
     ["no food id", { items: [{ grams: 50 }] }],
     ["an unknown meal", { meal: "brunch" }],
     ["an invalid date", { date: "2026-02-30" }],
@@ -216,16 +247,24 @@ describe("create_food", () => {
 
 describe("update_entry", () => {
   it("needs at least one change and a version", () => {
-    expect(accepts(updateEntry.inputSchema, { idempotency_key: key, entry_id: "e_1", version: 3 })).toBe(
-      false,
-    );
-    expect(accepts(updateEntry.inputSchema, { idempotency_key: key, entry_id: "e_1", meal: "dinner" })).toBe(
-      false,
-    );
     expect(
       accepts(updateEntry.inputSchema, {
         idempotency_key: key,
-        entry_id: "e_1",
+        entry_id: "00000000-0000-4000-8000-0000000000e1",
+        version: 3,
+      }),
+    ).toBe(false);
+    expect(
+      accepts(updateEntry.inputSchema, {
+        idempotency_key: key,
+        entry_id: "00000000-0000-4000-8000-0000000000e1",
+        meal: "dinner",
+      }),
+    ).toBe(false);
+    expect(
+      accepts(updateEntry.inputSchema, {
+        idempotency_key: key,
+        entry_id: "00000000-0000-4000-8000-0000000000e1",
         version: 3,
         date: "yesterday",
       }),
@@ -235,9 +274,12 @@ describe("update_entry", () => {
 
 describe("delete_entries", () => {
   it("rejects duplicate and missing ids", () => {
-    expect(accepts(deleteEntries.inputSchema, { idempotency_key: key, entry_ids: ["e_1", "e_1"] })).toBe(
-      false,
-    );
+    expect(
+      accepts(deleteEntries.inputSchema, {
+        idempotency_key: key,
+        entry_ids: ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e1"],
+      }),
+    ).toBe(false);
     expect(accepts(deleteEntries.inputSchema, { idempotency_key: key, entry_ids: [] })).toBe(false);
   });
 });
@@ -304,14 +346,53 @@ describe("undo output", () => {
       remaining: null,
     }));
     const result = {
-      operation_id: "op_2",
+      operation_id: "00000000-0000-4000-8000-0000000000a2",
       date: "2026-10-26",
       time_zone: "Europe/Dublin",
       items: [],
       days,
-      undone_operation_id: "op_1",
+      undone_operation_id: "00000000-0000-4000-8000-0000000000a1",
     };
     expect(undo.outputSchema.safeParse(result).success).toBe(true);
     expect(undo.outputSchema.safeParse({ ...result, days: [...days, days[0]] }).success).toBe(false);
+  });
+});
+
+describe("ids", () => {
+  it.each([
+    [
+      "update_entry",
+      updateEntry,
+      { idempotency_key: "req-2026-10-26-0001", entry_id: "e_1", version: 1, meal: "lunch" },
+    ],
+    ["undo", undo, { idempotency_key: "req-2026-10-26-0001", operation_id: "not-a-uuid" }],
+    [
+      "delete_entries",
+      deleteEntries,
+      { idempotency_key: "req-2026-10-26-0001", entry_ids: ["1; drop table"] },
+    ],
+    [
+      "log_foods",
+      logFoods,
+      {
+        idempotency_key: "req-2026-10-26-0001",
+        date: "today",
+        meal: "lunch",
+        items: [{ food_id: "x", grams: 1 }],
+      },
+    ],
+  ] as const)("refuses a malformed id in %s", (_name, tool, input) => {
+    expect(tool.inputSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("accepts upper and lower case UUIDs", () => {
+    for (const operation_id of [
+      "00000000-0000-4000-8000-0000000000a1",
+      "00000000-0000-4000-8000-0000000000A1",
+    ]) {
+      expect(
+        undo.inputSchema.safeParse({ idempotency_key: "req-2026-10-26-0001", operation_id }).success,
+      ).toBe(true);
+    }
   });
 });

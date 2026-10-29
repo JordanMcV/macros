@@ -1,18 +1,18 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACCOUNT, food, makeDay, NOW, nutrients, TODAY, writeResult } from "../test/diary.ts";
+import { ACCOUNT, food, makeDay, NOW, nutrients, TODAY, uid, writeResult } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
 
 const BREAD = food({ name: "Wholemeal bread, sliced pan", logged_before: true });
 const THICK = food({
-  food_id: "food-thick",
+  food_id: uid("food-thick"),
   name: "Wholemeal bread, thick sliced",
-  servings: [{ serving_id: "s-thick", label: "1 slice", grams: 50, ml: null }],
+  servings: [{ serving_id: uid("s-thick"), label: "1 slice", grams: 50, ml: null }],
   quality_notes: ["Fibre and salt unknown"],
 });
 const MILK = food({
-  food_id: "food-milk",
+  food_id: uid("food-milk"),
   name: "Semi-skimmed milk",
   brand: null,
   basis: "volume",
@@ -30,7 +30,7 @@ function addRoutes(overrides = {}) {
   return mockFetch({
     "GET /api/account": json(ACCOUNT),
     "GET /api/foods/search": json({ foods: [BREAD, THICK] }),
-    "POST /api/diary/log-foods": writeResult(DAY, "op-log", []),
+    "POST /api/diary/log-foods": writeResult(DAY, uid("op-log"), []),
     [`GET /api/diary/days/${TODAY}`]: json(DAY),
     ...overrides,
   });
@@ -74,7 +74,9 @@ describe("add food", () => {
       idempotency_key: expect.any(String),
       date: TODAY,
       meal: "lunch",
-      items: [{ food_id: "food-bread", food_revision: "fp-bread-7", serving_id: "s-slice", count: 2 }],
+      items: [
+        { food_id: uid("food-bread"), food_revision: "fp-bread-7", serving_id: uid("s-slice"), count: 2 },
+      ],
     });
   });
 
@@ -92,7 +94,7 @@ describe("add food", () => {
 
     await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
-      items: [{ food_id: "food-bread", food_revision: "fp-new" }],
+      items: [{ food_id: uid("food-bread"), food_revision: "fp-new" }],
     });
   });
 
@@ -110,7 +112,7 @@ describe("add food", () => {
 
     await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
-      items: [{ food_id: "food-bread", food_revision: "fp-bread-7", grams: 150 }],
+      items: [{ food_id: uid("food-bread"), food_revision: "fp-bread-7", grams: 150 }],
     });
   });
 
@@ -128,7 +130,7 @@ describe("add food", () => {
     await screen.findByText("Added Semi-skimmed milk to breakfast.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
       meal: "breakfast",
-      items: [{ food_id: "food-milk", food_revision: "fp-milk", millilitres: 200 }],
+      items: [{ food_id: uid("food-milk"), food_revision: "fp-milk", millilitres: 200 }],
     });
   });
 
@@ -150,7 +152,7 @@ describe("add food", () => {
         foods: [
           {
             food: BREAD,
-            last_quantity: { serving_id: "s-slice", count: 3 },
+            last_quantity: { serving_id: uid("s-slice"), count: 3 },
             last_logged_at: NOW.toISOString(),
           },
         ],
@@ -178,7 +180,7 @@ describe("add food", () => {
   });
 
   it("quick adds from the add page", async () => {
-    const fetch = addRoutes({ "POST /api/diary/quick-add": writeResult(DAY, "op-quick") });
+    const fetch = addRoutes({ "POST /api/diary/quick-add": writeResult(DAY, uid("op-quick")) });
     const { user, router } = renderApp(ADD_LUNCH);
 
     await user.click(await screen.findByRole("button", { name: "Quick add" }));

@@ -1,7 +1,6 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "src",
     "composite": false,
     "declaration": false,
     "emitDeclarationOnly": false,

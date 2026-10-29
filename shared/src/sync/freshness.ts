@@ -1,4 +1,4 @@
-import type { Result } from "@macros/shared";
+import type { Result } from "../result.ts";
 
 export const FRESHNESS_LIMIT_MS = 72 * 60 * 60 * 1000;
 export const SEED_OVERLAP_MS = 48 * 60 * 60 * 1000;

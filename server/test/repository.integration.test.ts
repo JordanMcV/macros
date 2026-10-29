@@ -11,8 +11,8 @@ const BARCODE = "5099349001102";
 
 describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const alice: UserScope = { userId: randomUUID(), client: "web", grantId: null };
-  const bob: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const alice: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+  const bob: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let a: DataAccess;
   let b: DataAccess;
   const ids = {
@@ -112,16 +112,18 @@ describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, ()
       expect(await a.foods.servings(ids.bobsFood)).toEqual([]);
     });
 
-    it("hides retired and out-of-scope foods from direct lookups", async () => {
+    it("finds out-of-scope foods by id but hides retired ones", async () => {
       expect(await a.foods.find(ids.bread)).toMatchObject({ id: ids.bread });
       expect(await a.foods.find(ids.retired)).toBeNull();
-      expect(await a.foods.find(ids.outOfScope)).toBeNull();
+      expect(await a.foods.find(ids.outOfScope)).toMatchObject({ id: ids.outOfScope, inScope: false });
     });
 
-    it("applies the same rules to barcode lookups", async () => {
-      expect((await a.foods.findByBarcode(BARCODE)).map((food) => food.id)).toEqual([ids.bread]);
+    it("finds out-of-scope foods on an exact barcode, but not retired or other users' foods", async () => {
+      expect((await a.foods.findByBarcode(BARCODE)).map((food) => food.id).sort()).toEqual(
+        [ids.bread, ids.outOfScope].sort(),
+      );
       expect((await b.foods.findByBarcode(BARCODE)).map((food) => food.id).sort()).toEqual(
-        [ids.bread, ids.bobsFood].sort(),
+        [ids.bread, ids.bobsFood, ids.outOfScope].sort(),
       );
     });
 

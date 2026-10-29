@@ -45,7 +45,7 @@ function offStub(products: Map<string, Record<string, unknown>>) {
 
 describe.skipIf(!testDatabaseKind)(`barcode lookup (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const scope: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   const products = new Map<string, Record<string, unknown>>();
   let fetch: ReturnType<typeof offStub>;
 
@@ -104,15 +104,23 @@ describe.skipIf(!testDatabaseKind)(`barcode lookup (${testDatabaseKind})`, () =>
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("stores an out-of-scope product without returning it, and does not ask again", async () => {
+  it("returns an out-of-scope product on its exact barcode, and does not ask again", async () => {
     products.set(
       "3017620422003",
       offProduct("3017620422003", { product_name: "Pate", countries_tags: ["en:france"] }),
     );
-    expect(await service().search({ barcode: "3017620422003" })).toEqual({ ok: true, value: { foods: [] } });
+    expect(await service().search({ barcode: "3017620422003" })).toMatchObject({
+      ok: true,
+      value: { foods: [{ name: "Pate", barcode: "3017620422003" }] },
+    });
     const [stored] = await database.db.select().from(foods).where(eq(foods.barcode, "3017620422003"));
     expect(stored).toMatchObject({ inScope: false, kind: "synced" });
-    expect(await service().search({ barcode: "3017620422003" })).toEqual({ ok: true, value: { foods: [] } });
+    expect(await service().search({ barcode: "3017620422003" })).toMatchObject({
+      ok: true,
+      value: { foods: [{ name: "Pate" }] },
+    });
+    // Text search still hides it.
+    expect(await service().search({ query: "pate" })).toEqual({ ok: true, value: { foods: [] } });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

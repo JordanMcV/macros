@@ -321,6 +321,15 @@ function perHundred(input: z.infer<typeof createFoodTool.inputSchema>): { basis:
     : { basis: "volume", factor: 100 / (ml ?? 100) };
 }
 
+// Where each stored value came from: the declared label field and its unit. A derived value names the
+// field it was derived from (kJ from kcal, or the reverse; salt from sodium in mg).
+const DERIVED_FROM: Partial<Record<NutrientKey, string>> = {
+  energy_kcal: "energy_kj",
+  energy_kj: "energy_kcal",
+  salt_g: "sodium_mg",
+};
+const DECLARED_UNIT: Record<string, string> = { energy_kcal: "kcal", energy_kj: "kJ", sodium_mg: "mg" };
+
 function metaFor(
   values: Nutrients,
   derived: readonly NutrientKey[],
@@ -329,10 +338,12 @@ function metaFor(
   const meta: Partial<Record<NutrientKey, NutrientMeta>> = {};
   for (const key of NUTRIENT_KEYS) {
     if (values[key] !== null) {
+      const isDerived = derived.includes(key);
+      const field = (isDerived ? DERIVED_FROM[key] : undefined) ?? key;
       meta[key] = {
-        source_field: `label per ${valuesPer}`,
-        original_unit: key.startsWith("energy") ? (key === "energy_kj" ? "kJ" : "kcal") : "g",
-        qualifier: derived.includes(key) ? "derived" : null,
+        source_field: `${field} (label per ${valuesPer})`,
+        original_unit: DECLARED_UNIT[field] ?? "g",
+        qualifier: isDerived ? "derived" : null,
         preparation: "as_sold",
       };
     }

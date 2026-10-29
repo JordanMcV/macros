@@ -24,7 +24,12 @@ export const MAX_WATER_ML = 20_000;
 export const MEALS = ["breakfast", "lunch", "dinner", "snacks"] as const;
 export const SCOPES = ["macros:read", "macros:write"] as const;
 
-export const id = z.string().min(1).max(ID_MAX);
+// Food, serving, entry, and operation ids are database UUIDs. Anything else is refused here, before
+// it can reach a uuid column as a server error.
+export const id = z
+  .string()
+  .max(ID_MAX)
+  .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "must be a UUID");
 export const idempotencyKey = z
   .string()
   .min(8)

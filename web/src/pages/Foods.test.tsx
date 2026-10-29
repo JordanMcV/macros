@@ -1,10 +1,10 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ACCOUNT, food, TODAY } from "../test/diary.ts";
+import { ACCOUNT, food, TODAY, uid } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
 
-const MINE = food({ food_id: "mine-1", name: "Granny's brown bread", brand: null, source: "custom" });
+const MINE = food({ food_id: uid("mine-1"), name: "Granny's brown bread", brand: null, source: "custom" });
 
 describe("my foods", () => {
   it("lists the user's own foods with energy per 100 g", async () => {
@@ -22,7 +22,7 @@ describe("create a food", () => {
     const fetch = mockFetch({
       "GET /api/account": json(ACCOUNT),
       "POST /api/foods": json({
-        operation_id: "op-food",
+        operation_id: uid("op-food"),
         food: MINE,
         warnings: [{ code: "sugars_above_carbohydrate", nutrient: "sugars_g", value: 12, limit: 10 }],
       }),
@@ -52,13 +52,13 @@ describe("create a food", () => {
 
     await user.click(screen.getByRole("button", { name: "Add it to lunch" }));
     expect(router.state.location.pathname).toBe(`/diary/${TODAY}/add`);
-    expect(router.state.location.search).toEqual({ meal: "lunch", tab: "mine", food: "mine-1" });
+    expect(router.state.location.search).toEqual({ meal: "lunch", tab: "mine", food: uid("mine-1") });
   });
 
   it("adds a serving to a per-100 ml food as an extra serving", async () => {
     const fetch = mockFetch({
       "GET /api/account": json(ACCOUNT),
-      "POST /api/foods": json({ operation_id: "op-food", food: MINE, warnings: [] }),
+      "POST /api/foods": json({ operation_id: uid("op-food"), food: MINE, warnings: [] }),
     });
     const { user } = renderApp("/foods/new");
 
@@ -93,7 +93,7 @@ describe("create a food", () => {
           firstFailed();
           throw new TypeError("Failed to fetch");
         }
-        return json({ operation_id: "op-food", food: MINE, warnings: [] });
+        return json({ operation_id: uid("op-food"), food: MINE, warnings: [] });
       },
     });
     const { user } = renderApp("/foods/new");

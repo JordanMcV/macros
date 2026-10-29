@@ -25,7 +25,7 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
   const zone = "Europe/Dublin";
 
   const newUser = async () => {
-    const scope: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+    const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
     await database.db
       .insert(user)
       .values({ id: scope.userId, name: "User", email: `${scope.userId}@users.macros.invalid` });

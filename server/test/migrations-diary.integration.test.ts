@@ -24,7 +24,7 @@ const rows = async (database: EmptyDatabase, query: ReturnType<typeof sql>) =>
 const snapshot = (basis: string, gramsPerMl: number | null) =>
   JSON.stringify({ basis, per_100: { energy_kcal: 100 }, grams_per_ml: gramsPerMl });
 
-// The diary migrations (0012 to 0015) must apply to a diary that already holds entries.
+// The diary migrations (0012 to 0016) must apply to a diary that already holds entries.
 describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${testDatabaseKind})`, () => {
   let database: EmptyDatabase;
   let older: string;
@@ -146,5 +146,18 @@ describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${
         sql`update operations set undone_by = gen_random_uuid() where id = '00000000-0000-0000-0000-0000000000f1'`,
       ),
     ).rejects.toThrow();
+  });
+
+  it("0016 adds the sync manifest beside the populated diary", async () => {
+    await database.db.execute(sql`insert into sync_sources (source) values ('off')`);
+    await database.db.execute(
+      sql`insert into sync_units (source, unit_id, seq, cursor) values ('off', 'u1', 1, 'c1')`,
+    );
+    await database.db.execute(
+      sql`insert into sync_rejects (source, unit_id, reason) values ('off', 'u1', 'no_name')`,
+    );
+    const units = await rows(database, sql`select status, attempts, read_count from sync_units`);
+    expect(units).toEqual([{ status: "pending", attempts: 0, read_count: 0 }]);
+    expect(await rows(database, sql`select count(*)::int as n from diary_entries`)).toEqual([{ n: 5 }]);
   });
 });

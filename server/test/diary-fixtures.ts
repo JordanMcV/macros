@@ -54,7 +54,12 @@ export async function seedFoods(db: Db) {
 
 // A custom food only its owner may see or log.
 export async function seedCustomFood(db: Db, userId: string, name = "Private flapjack") {
-  const custom = await dataFor(db, { userId, client: "web", grantId: null }).foods.createCustom({
+  const custom = await dataFor(db, {
+    userId,
+    client: "web",
+    clientLabel: "web",
+    grantId: null,
+  }).foods.createCustom({
     name,
     basis: "mass",
     energyKcal: 450,

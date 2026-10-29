@@ -16,7 +16,8 @@ import { dayRecords, diaryEntries, foodServings, foods, goals, operations, user 
 import { foodFingerprint } from "../src/diary/fingerprint.ts";
 import { nutrientsOf } from "../src/diary/present.ts";
 import { type DiaryService, diaryService } from "../src/diary/service.ts";
-import { dataFor, type UserScope } from "../src/repository/index.ts";
+import type { SessionUser } from "../src/http/session.ts";
+import { dataFor, mcpScope, type UserScope, webScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 type Tool = { outputSchema: z.ZodType };
@@ -38,8 +39,13 @@ const key = () => `test-key-${String(++keyCounter).padStart(6, "0")}`;
 
 describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const alice: UserScope = { userId: randomUUID(), client: "claude-client", grantId: null };
-  const bob: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const alice: UserScope = {
+    userId: randomUUID(),
+    client: "claude-client",
+    clientLabel: "Claude",
+    grantId: null,
+  };
+  const bob: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let clock = new Date("2026-10-26T12:00:00Z");
   let a: DiaryService;
   let b: DiaryService;
@@ -62,7 +68,7 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         basisSnapshot: { basis: "mass", per_100: perHundredBread(), grams_per_ml: null },
         conversion: { via: "direct", grams_per_ml: null },
         foodLabel: "Wholemeal bread",
-        client: "claude-client",
+        client: "Claude",
         operationId,
         resolvedTimeZone: "Europe/Dublin",
       })
@@ -203,7 +209,7 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         quantity: { serving_id: ids.slice, count: 2 },
         conversion: { basis: "mass", amount: 80, via: "serving", serving_id: ids.slice, grams_per_ml: null },
         nutrients: { energy_kcal: 190, protein_g: 9.1 },
-        client: "claude-client",
+        client: "Claude",
         revision_changed: false,
       });
       expect(result.items[1]).toMatchObject({ conversion: { basis: "volume", amount: 200, via: "direct" } });
@@ -307,7 +313,10 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         meal: "lunch",
         items: [{ food_id: ids.bobsFood, grams: 50 }],
       });
-      expect(result).toMatchObject({ ok: false, error: { code: "food_not_found", food_id: ids.bobsFood } });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "food_not_found", food_ids: [ids.bobsFood], item: 0 },
+      });
     });
   });
 
@@ -705,6 +714,12 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         await a.undo({ idempotency_key: key(), operation_id: copied.operation_id }),
       );
       expect(undone).toMatchObject({ date: "2026-09-30", items: [] });
+      // The undo of the undo keeps the copy's date: each operation's result carries it.
+      const redone = output(
+        undo,
+        await a.undo({ idempotency_key: key(), operation_id: undone.operation_id }),
+      );
+      expect(redone).toMatchObject({ date: "2026-09-30", items: [], days: [{ date: "2026-09-30" }] });
     });
   });
 
@@ -742,6 +757,64 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       expect(await data.days.lock([])).toEqual([]);
       expect(await data.days.get("2026-09-03")).toMatchObject({ userId: alice.userId });
       expect(await dataFor(database.db, bob).days.get("2026-09-03")).toBeNull();
+    });
+  });
+
+  describe("idempotency scope", () => {
+    const grant = { userId: "", grantId: randomUUID() };
+    const via = (clientId: string, label: string) =>
+      diaryService({
+        db: database.db,
+        scope: mcpScope({ ...grant, userId: alice.userId }, clientId, label),
+        timeZone: "Europe/Dublin",
+        now: () => clock,
+      });
+    const request = (idempotency_key: string, grams: number) => ({
+      idempotency_key,
+      date: "2026-09-25",
+      meal: "lunch" as const,
+      items: [{ food_id: ids.bread, grams }],
+    });
+
+    it("keeps keys apart for two clients that share a display name", async () => {
+      const shared = key();
+      const first = output(
+        logFoods,
+        await via("https://claude.ai/oauth/mcp-oauth-client-metadata", "Claude").logFoods(
+          request(shared, 40),
+        ),
+      );
+      const second = output(
+        logFoods,
+        await via("https://claude.example/other-client.json", "Claude").logFoods(request(shared, 60)),
+      );
+      expect(second.operation_id).not.toBe(first.operation_id);
+      expect(first.items[0]?.client).toBe("Claude");
+      expect(second.items[0]?.client).toBe("Claude");
+    });
+
+    it("keeps an MCP client named web apart from the browser", async () => {
+      const shared = key();
+      const browser = diaryService({
+        db: database.db,
+        scope: webScope({ id: alice.userId } as SessionUser),
+        timeZone: "Europe/Dublin",
+        now: () => clock,
+      });
+      const fromBrowser = output(logFoods, await browser.logFoods(request(shared, 40)));
+      const fromClient = output(
+        logFoods,
+        await via("https://web.example/client.json", "web").logFoods(request(shared, 60)),
+      );
+      expect(fromClient.operation_id).not.toBe(fromBrowser.operation_id);
+    });
+
+    it("refuses the browser's key as an MCP client id", () => {
+      expect(() => mcpScope({ ...grant, userId: alice.userId }, "web", "web")).toThrow();
+      expect(mcpScope({ ...grant, userId: alice.userId }, "https://c.example/c.json", "")).toMatchObject({
+        client: "https://c.example/c.json",
+        clientLabel: "https://c.example/c.json",
+      });
     });
   });
 

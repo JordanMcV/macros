@@ -22,8 +22,16 @@ function ok<T>(result: { ok: true; value: T } | { ok: false; error: unknown }): 
 describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseKind})`, () => {
   let database: TestDatabase;
   const people: Record<"alice" | "bob", { scope: UserScope; foodId: string; entryId: string }> = {
-    alice: { scope: { userId: randomUUID(), client: "web", grantId: null }, foodId: "", entryId: "" },
-    bob: { scope: { userId: randomUUID(), client: "web", grantId: null }, foodId: "", entryId: "" },
+    alice: {
+      scope: { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null },
+      foodId: "",
+      entryId: "",
+    },
+    bob: {
+      scope: { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null },
+      foodId: "",
+      entryId: "",
+    },
   };
 
   beforeAll(async () => {

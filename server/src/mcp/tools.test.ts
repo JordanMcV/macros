@@ -22,7 +22,12 @@ function registered() {
     },
   ) as Db;
   registerDiaryTools(server as never, failing, {
-    scope: { userId: "u1", client: "Claude", grantId: "g1" },
+    scope: {
+      userId: "u1",
+      client: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+      clientLabel: "Claude",
+      grantId: "g1",
+    },
     timeZone: "Europe/London",
     scopes: ["macros:read", "macros:write"],
   });

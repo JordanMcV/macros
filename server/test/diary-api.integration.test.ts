@@ -339,7 +339,7 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
     const result = await readDay(
       {
         db,
-        scope: { userId, client: "web", grantId: null },
+        scope: { userId, client: "web", clientLabel: "web", grantId: null },
         timeZone: "Europe/London",
         now: () => new Date(),
       },
@@ -374,7 +374,7 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
         meal: "lunch",
         items: [{ food_id: custom, grams: 50 }],
       });
-      expect(res).toMatchObject({ status: 404, body: { error: "food_not_found", food_id: custom } });
+      expect(res).toMatchObject({ status: 404, body: { error: "food_not_found", food_ids: [custom] } });
     });
 
     it("cannot update, delete, or undo another user's entries and operations", async () => {

@@ -455,3 +455,110 @@ export const dayRecords = pgTable(
     check("day_records_notes_check", sql`length(${table.notes}) <= 2000`),
   ],
 );
+
+// One row per sync source (SDD 10.1, 11.4). The cursor moves only with contiguous terminal units;
+// cursor_seq is the seq of the last unit it covers. open_gaps lists skipped intervals that still need
+// a re-seed. The breaker uses consecutive_failures and next_allowed_at (SDD 11.5).
+export const syncSources = pgTable(
+  "sync_sources",
+  {
+    source: text("source").primaryKey(),
+    enabled: boolean("enabled").notNull().default(true),
+    cursor: text("cursor"),
+    cursorSeq: integer("cursor_seq").notNull().default(0),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    nextAllowedAt: timestamp("next_allowed_at", { withTimezone: true }),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    newestUpstreamAt: timestamp("newest_upstream_at", { withTimezone: true }),
+    openGaps: jsonb("open_gaps")
+      .$type<Array<{ from: string; to: string; unit_id: string }>>()
+      .notNull()
+      .default([]),
+    ...timestamps,
+  },
+  (table) => [
+    check("sync_sources_source_check", sql`${table.source} ~ '^[a-z][a-z0-9_-]{0,31}$'`),
+    check("sync_sources_cursor_seq_check", sql`${table.cursorSeq} >= 0`),
+    check("sync_sources_failures_check", sql`${table.consecutiveFailures} >= 0`),
+    check("sync_sources_open_gaps_check", sql`jsonb_typeof(${table.openGaps}) = 'array'`),
+  ],
+);
+
+// The manifest: one row per unit of work, in source order. applied and skipped are terminal.
+export const syncUnits = pgTable(
+  "sync_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    source: text("source")
+      .notNull()
+      .references(() => syncSources.source),
+    unitId: text("unit_id").notNull(),
+    seq: integer("seq").notNull(),
+    status: text("status", { enum: ["pending", "running", "applied", "quarantined", "skipped"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAllowedAt: timestamp("next_allowed_at", { withTimezone: true }),
+    url: text("url"),
+    size: bigint("size", { mode: "number" }),
+    etag: text("etag"),
+    // The cursor value once this unit is applied, and the time range it covers (for open gaps).
+    cursor: text("cursor").notNull(),
+    rangeFrom: timestamp("range_from", { withTimezone: true }),
+    rangeTo: timestamp("range_to", { withTimezone: true }),
+    readCount: integer("read_count").notNull().default(0),
+    insertedCount: integer("inserted_count").notNull().default(0),
+    updatedCount: integer("updated_count").notNull().default(0),
+    unchangedCount: integer("unchanged_count").notNull().default(0),
+    rejectedCount: integer("rejected_count").notNull().default(0),
+    lastError: text("last_error"),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    unique("sync_units_source_unit_id_unique").on(table.source, table.unitId),
+    unique("sync_units_source_seq_unique").on(table.source, table.seq),
+    check(
+      "sync_units_status_check",
+      sql`${table.status} in ('pending', 'running', 'applied', 'quarantined', 'skipped')`,
+    ),
+    check("sync_units_seq_check", sql`${table.seq} > 0`),
+    check("sync_units_attempts_check", sql`${table.attempts} >= 0`),
+    check(
+      "sync_units_counts_check",
+      sql`${table.readCount} >= 0 and ${table.insertedCount} >= 0 and ${table.updatedCount} >= 0 and ${table.unchangedCount} >= 0 and ${table.rejectedCount} >= 0`,
+    ),
+    check("sync_units_size_check", sql`${table.size} is null or ${table.size} >= 0`),
+    check(
+      "sync_units_range_check",
+      sql`${table.rangeFrom} is null or ${table.rangeTo} is null or ${table.rangeFrom} <= ${table.rangeTo}`,
+    ),
+    check("sync_units_applied_check", sql`(${table.status} = 'applied') = (${table.appliedAt} is not null)`),
+    index("sync_units_source_open_idx")
+      .on(table.source, table.seq)
+      .where(sql`${table.status} not in ('applied', 'skipped')`),
+  ],
+);
+
+// Bad records (SDD 11.5): written and skipped, so the unit continues.
+export const syncRejects = pgTable(
+  "sync_rejects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    source: text("source").notNull(),
+    unitId: text("unit_id").notNull(),
+    sourceId: text("source_id"),
+    reason: text("reason").notNull(),
+    detail: text("detail"),
+    payload: jsonb("payload").$type<unknown>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "sync_rejects_unit_fk",
+      columns: [table.source, table.unitId],
+      foreignColumns: [syncUnits.source, syncUnits.unitId],
+    }),
+    index("sync_rejects_source_unit_idx").on(table.source, table.unitId),
+  ],
+);
