@@ -4,6 +4,7 @@ import { createAdminApp, createEdge, createPublicApp } from "./app.ts";
 import { createAuth } from "./auth/auth.ts";
 import { ADMIN_PORT, loadConfig, PUBLIC_PORT } from "./config.ts";
 import { createDb } from "./db/client.ts";
+import { barcodeLookupFromConfig } from "./foods/barcode-lookup.ts";
 import { createShutdown } from "./lifecycle.ts";
 import { describeError, log } from "./log.ts";
 
@@ -15,6 +16,7 @@ const deps = {
   auth: createAuth(config, db),
   edge: createEdge(),
   jwksUrl: `http://127.0.0.1:${PUBLIC_PORT}/jwks`,
+  barcodeLookup: barcodeLookupFromConfig(config, db, fetch),
 };
 
 const bootstrapLink = await ensureBootstrap(db, config).catch((error: unknown) => {

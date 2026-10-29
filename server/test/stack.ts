@@ -4,12 +4,18 @@ import { serve } from "@hono/node-server";
 import { createAdminApp, createPublicApp } from "../src/app.ts";
 import type { AuthOverrides } from "../src/auth/auth.ts";
 import type { Db } from "../src/db/client.ts";
+import type { BarcodeLookup } from "../src/foods/barcode-lookup.ts";
 import { TestBrowser } from "./browser.ts";
 import { depsFor } from "./deps.ts";
 import { testEnv } from "./env.ts";
 
 // The public app on a loopback port, so the MCP gate fetches /jwks the way production does.
-export async function startStack(db: Db, env: Record<string, string> = {}, overrides: AuthOverrides = {}) {
+export async function startStack(
+  db: Db,
+  env: Record<string, string> = {},
+  overrides: AuthOverrides = {},
+  extra: { barcodeLookup?: BarcodeLookup } = {},
+) {
   let publicApp: ReturnType<typeof createPublicApp> | undefined;
   const server = serve({
     fetch: (request, bindings) => (publicApp as NonNullable<typeof publicApp>).fetch(request, bindings),
@@ -18,7 +24,7 @@ export async function startStack(db: Db, env: Record<string, string> = {}, overr
   });
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
-  const deps = depsFor(db, env, overrides, `http://127.0.0.1:${port}/jwks`);
+  const deps = depsFor(db, env, overrides, `http://127.0.0.1:${port}/jwks`, extra);
   publicApp = createPublicApp(deps);
   const adminApp = createAdminApp(deps);
   return {

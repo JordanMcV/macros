@@ -4,6 +4,7 @@ import { MCP_SCOPES, mcpResource } from "../auth/auth.ts";
 import { isGrantActive } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
+import type { BarcodeLookup } from "../foods/barcode-lookup.ts";
 import { FixedWindowCounter } from "../http/rate.ts";
 import { addLogContext, log } from "../log.ts";
 
@@ -30,6 +31,9 @@ export interface GateDeps {
   auth: Auth;
   // Loopback URL of this server's /jwks, so token checks never hairpin through Funnel.
   jwksUrl: string;
+  // The Open Food Facts lookup on a barcode miss, one per process so its rate limits hold.
+  // Undefined while OFF_USER_AGENT_CONTACT is unset.
+  barcodeLookup?: BarcodeLookup;
 }
 
 function invalidToken(config: Config, description: string): Response {

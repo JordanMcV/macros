@@ -35,6 +35,15 @@ function registered() {
 }
 
 describe("diary tool errors", () => {
+  it("returns the fixed internal_error from the food tools too", async () => {
+    const handler = registered().get("search_foods") as Handler;
+    const result = await handler({ query: "Secret label" });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content.map((part) => part.text).join(""))).toMatchObject({
+      error: "internal_error",
+    });
+  });
+
   it("returns a fixed internal_error for an unexpected exception, without its text", async () => {
     const handler = registered().get("quick_add") as Handler;
     const result = await handler({

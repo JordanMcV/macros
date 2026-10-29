@@ -92,15 +92,18 @@ describe.skipIf(!testDatabaseKind)(`MCP diary tools (${testDatabaseKind})`, () =
       items: [{ food_id: food.bread, serving_id: food.slice, count: 2 }],
     });
 
-  it("lists the diary tools with the shared descriptions and annotations", async () => {
+  it("lists every tool with the shared descriptions and annotations", async () => {
     const { client } = await connected();
     const tools = new Map((await client.listTools()).tools.map((tool) => [tool.name, tool]));
     expect([...tools.keys()].sort()).toEqual([
       "copy_meal",
+      "create_food",
       "delete_entries",
       "get_day",
+      "get_summary",
       "log_foods",
       "quick_add",
+      "search_foods",
       "set_day",
       "undo",
       "update_entry",

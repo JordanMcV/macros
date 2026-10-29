@@ -37,10 +37,13 @@ describe.skipIf(!testDatabaseKind)(`MCP over Streamable HTTP (${testDatabaseKind
     expect(res.status, String(res.error)).toBe(200);
     expect(res.tools?.sort()).toEqual([
       "copy_meal",
+      "create_food",
       "delete_entries",
       "get_day",
+      "get_summary",
       "log_foods",
       "quick_add",
+      "search_foods",
       "set_day",
       "undo",
       "update_entry",

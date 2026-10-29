@@ -1,10 +1,13 @@
 import {
   copyMeal,
+  createFood,
   deleteEntries,
   getDay,
+  getSummary,
   logFoods,
   quickAdd,
   type Result,
+  searchFoods,
   setDay,
   type ToolDefinition,
   undo,
@@ -13,9 +16,12 @@ import {
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
+import { type DiaryService, diaryService } from "../diary/service.ts";
+import type { BarcodeLookup } from "../foods/barcode-lookup.ts";
+import { type FoodService, foodService } from "../foods/service.ts";
 import { readDay } from "../http/diary-read.ts";
 import { describeError, log } from "../log.ts";
+import { type ReportService, reportService } from "../reports/service.ts";
 import type { UserScope } from "../repository/index.ts";
 import { isScopeSatisfied } from "./gate.ts";
 
@@ -27,13 +33,19 @@ export interface McpCaller {
 
 type Output<T extends ToolDefinition> = z.infer<T["outputSchema"]>;
 
+type ToolError = { code: string } & Record<string, unknown>;
+
+// The services a call may use, built per call for the caller's scope and time zone.
+interface Services {
+  diary: DiaryService;
+  foods: FoodService;
+  reports: ReportService;
+  read: ReadDeps;
+}
+
 interface DiaryTool<T extends ToolDefinition = ToolDefinition> {
   tool: T;
-  run(
-    diary: DiaryService,
-    input: z.infer<T["inputSchema"]>,
-    deps: ReadDeps,
-  ): Promise<Result<Output<T>, DiaryError>>;
+  run(services: Services, input: z.infer<T["inputSchema"]>): Promise<Result<Output<T>, ToolError>>;
   // The text beside structuredContent. It states counts, dates, and ids only: food names, labels, and
   // notes are untrusted and stay in the structured data fields (SDD 13.1).
   summary(result: Output<T>): string;
@@ -49,44 +61,44 @@ const define = <T extends ToolDefinition>(tool: DiaryTool<T>) => tool as unknown
 export const DIARY_TOOLS: DiaryTool[] = [
   define({
     tool: logFoods,
-    run: (diary, input) => diary.logFoods(input),
+    run: ({ diary }, input) => diary.logFoods(input),
     summary: (r) =>
       `Logged ${entries(r.items.length)} to ${r.items[0]?.meal ?? "the diary"} on ${where(r)}. Operation ${r.operation_id}.`,
   }),
   define({
     tool: quickAdd,
-    run: (diary, input) => diary.quickAdd(input),
+    run: ({ diary }, input) => diary.quickAdd(input),
     summary: (r) => `Logged a quick add on ${where(r)}. Operation ${r.operation_id}.`,
   }),
   define({
     tool: updateEntry,
-    run: (diary, input) => diary.updateEntry(input),
+    run: ({ diary }, input) => diary.updateEntry(input),
     summary: (r) => `Updated ${entries(r.items.length)} on ${where(r)}. Operation ${r.operation_id}.`,
   }),
   define({
     tool: deleteEntries,
-    run: (diary, input) => diary.deleteEntries(input),
+    run: ({ diary }, input) => diary.deleteEntries(input),
     summary: (r) => `Deleted ${entries(r.items.length)}. Operation ${r.operation_id}; undo reverses it.`,
   }),
   define({
     tool: copyMeal,
-    run: (diary, input) => diary.copyMeal(input),
+    run: ({ diary }, input) => diary.copyMeal(input),
     summary: (r) => `Copied ${entries(r.items.length)} to ${where(r)}. Operation ${r.operation_id}.`,
   }),
   define({
     tool: setDay,
-    run: (diary, input) => diary.setDay(input),
+    run: ({ diary }, input) => diary.setDay(input),
     summary: (r) => `Saved the day details for ${where(r)}. Operation ${r.operation_id}.`,
   }),
   define({
     tool: undo,
-    run: (diary, input) => diary.undo(input),
+    run: ({ diary }, input) => diary.undo(input),
     summary: (r) =>
       `Undid operation ${r.undone_operation_id}: ${entries(r.items.length)} restored or removed. Operation ${r.operation_id}.`,
   }),
   define({
     tool: getDay,
-    run: (_diary, input, deps) => readDay(deps, input),
+    run: ({ read }, input) => readDay(read, input),
     summary: (r) => {
       const energy = r.totals.nutrients.energy_kcal;
       const kcal =
@@ -97,6 +109,28 @@ export const DIARY_TOOLS: DiaryTool[] = [
             : "unknown energy";
       return `${where(r)}: ${entries(r.totals.entries)}, ${kcal}.`;
     },
+  }),
+  define({
+    tool: searchFoods,
+    run: ({ foods }, input) => foods.search(input),
+    summary: (r) =>
+      `Found ${r.foods.length} ${r.foods.length === 1 ? "food" : "foods"}. Names and servings are in the data.`,
+  }),
+  define({
+    tool: createFood,
+    run: ({ foods }, input) => foods.createFood(input),
+    summary: (r) =>
+      `Created a custom food, id ${r.food.food_id}, with ${r.warnings.length} ${r.warnings.length === 1 ? "warning" : "warnings"}. Operation ${r.operation_id}.`,
+  }),
+  define({
+    tool: getSummary,
+    // The report service adds web fields (each day's goal and adherence); the tool's schema strips them.
+    run: async ({ reports }, input) => {
+      const result = await reports.summary(input);
+      return result.ok ? { ok: true, value: getSummary.outputSchema.parse(result.value) } : result;
+    },
+    summary: (r) =>
+      `${r.from} to ${r.to} (${r.time_zone}): ${r.stats.logged_days} logged and ${r.stats.completed_days} completed of ${r.stats.days} days.`,
   }),
 ];
 
@@ -181,7 +215,12 @@ export function sanitisedInput<S extends ToolDefinition["inputSchema"]>(schema: 
   return wrapper;
 }
 
-export function registerDiaryTools(server: McpServer, db: Db, caller: McpCaller) {
+export function registerDiaryTools(
+  server: McpServer,
+  db: Db,
+  caller: McpCaller,
+  options: { barcodeLookup?: BarcodeLookup } = {},
+) {
   const granted = new Set(caller.scopes);
   for (const { tool, run, summary } of DIARY_TOOLS) {
     server.registerTool(
@@ -200,7 +239,13 @@ export function registerDiaryTools(server: McpServer, db: Db, caller: McpCaller)
         const deps = { db, scope: caller.scope, timeZone: caller.timeZone, now: () => new Date() };
         let result: Awaited<ReturnType<typeof run>>;
         try {
-          result = await run(diaryService(deps), input as never, deps);
+          const services: Services = {
+            diary: diaryService(deps),
+            foods: foodService({ ...deps, barcodeLookup: options.barcodeLookup }),
+            reports: reportService(deps),
+            read: deps,
+          };
+          result = await run(services, input as never);
         } catch (error) {
           // The service's transaction has rolled back. The error text can hold SQL and the user's
           // own labels, so the model gets a fixed message and the log gets the class only.

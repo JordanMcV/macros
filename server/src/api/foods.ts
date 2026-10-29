@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/client.ts";
+import type { BarcodeLookup } from "../foods/barcode-lookup.ts";
 import { foodService, LIST_LIMIT_MAX, SEARCH_DEFAULT_LIMIT } from "../foods/service.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
 import { intQuery, invalidQuery, serviceError, webDeps } from "./responses.ts";
@@ -8,6 +9,7 @@ import { intQuery, invalidQuery, serviceError, webDeps } from "./responses.ts";
 interface Deps {
   db: Db;
   auth: Auth;
+  barcodeLookup?: BarcodeLookup;
 }
 
 // The food routes of web/src/api/diary-contract.ts on m4/web. Search and create take the
@@ -18,7 +20,8 @@ export function foodRoutes(deps: Deps) {
   const app = new Hono<SessionEnv>();
   app.use("/api/foods", requireUser(deps));
   app.use("/api/foods/*", requireUser(deps));
-  const foods = (user: Parameters<typeof webDeps>[1]) => foodService(webDeps(deps.db, user));
+  const foods = (user: Parameters<typeof webDeps>[1]) =>
+    foodService({ ...webDeps(deps.db, user), barcodeLookup: deps.barcodeLookup });
 
   // ?q=<text> or ?barcode=<digits>, and limit 1..20. The tool schema checks exactly one of them.
   app.get("/api/foods/search", async (c) => {
