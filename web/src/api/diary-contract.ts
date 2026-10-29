@@ -10,16 +10,24 @@
 // Common rules:
 // - Every route needs a session: 401 unauthenticated otherwise (see contract.ts).
 // - Every write carries an idempotency_key. The same key with the same body returns the stored
-//   result. The same key with a different body answers 409 idempotency_conflict. The SPA makes one
-//   key per user action and reuses it when it retries that action.
+//   result. The same key with a different body answers 409 idempotency_conflict. The SPA builds the
+//   whole body with a new key when the user acts, and a retry resends that body unchanged.
 // - Every diary write answers with the operation id, the resolved date and time zone, the affected
 //   entries, and the new day totals and remaining values with completeness (DiaryWriteResult).
 // - The SPA always sends explicit ISO dates. "today" and "yesterday" stay MCP conveniences.
-// - Write errors: 400 invalid_request with zod issues, 400 with a QuantityError code from
-//   shared/src/quantity.ts (no_conversion, unknown_serving, above_limit, ...), 404 not_found for an
-//   entry or food the user cannot see, 409 version_conflict when update_entry's version is stale,
-//   409 undo_conflict when an entry changed since the operation, 409 undo_expired after 7 days,
-//   409 not_undoable for set_day and create_food operations.
+// - Error codes and statuses, as the diary and food services on m2/diary return them
+//   (server/src/diary, server/src/foods, server/src/ledger):
+//   - 400 invalid_request, with the zod issues in the message.
+//   - 400 invalid_date and invalid_time_zone (shared/src/dates.ts).
+//   - 400 the QuantityError codes of shared/src/quantity.ts: invalid_shape, not_finite,
+//     not_positive, above_limit, unknown_serving, no_conversion, conflicting_density,
+//     invalid_conversion.
+//   - 400 not_rescalable: a quantity change on a quick-add entry.
+//   - 404 not_found: an entry or an operation the user cannot see.
+//   - 404 food_not_found: a food the user cannot see, with food_ids.
+//   - 409 version_conflict (with current_version), undo_conflict, undo_expired (after 7 days),
+//     not_undoable (set_day and create_food), already_undone, idempotency_conflict.
+// - Undo of an undo is a redo: the SPA offers Redo with the undo result's operation_id.
 
 import type {
   copyMeal,

@@ -784,6 +784,11 @@ button:disabled {
   color: var(--color-text);
 }
 
+.row-menu__note {
+  padding: 4px 12px 8px;
+  max-width: 220px;
+}
+
 .row-menu button:hover {
   background: var(--color-bg);
 }
@@ -1512,7 +1517,7 @@ button:disabled {
 
 .stepper__value {
   width: 48px;
-  min-height: 42px;
+  min-height: var(--target-min);
   border: none;
   text-align: center;
   font: inherit;
@@ -1637,7 +1642,7 @@ button:disabled {
 }
 
 .segmented label {
-  min-height: 40px;
+  min-height: var(--target-min);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;

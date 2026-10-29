@@ -1,9 +1,11 @@
+import { mcpSchemas } from "@macros/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Day } from "../api/diary-contract.ts";
-import { ACCOUNT, entry, makeDay, NOW, nutrients, TODAY, writeResult } from "../test/diary.ts";
+import { ACCOUNT, entry, makeDay, NOW, nutrients, TODAY, undoResult, writeResult } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
+import { DELETE_LIMIT } from "./Diary.tsx";
 
 const OATS = entry({
   food_label: "Porridge oats",
@@ -125,7 +127,7 @@ describe("day view", () => {
   it("edits an entry with its version, then undoes the change by operation id", async () => {
     const fetch = diaryRoutes(DAY, {
       "POST /api/diary/update-entry": writeResult(DAY, "op-edit"),
-      "POST /api/diary/undo": writeResult(DAY, "op-undo"),
+      "POST /api/diary/undo": undoResult(DAY, "op-undo", "op-edit"),
     });
     const { user } = renderApp(`/diary/${TODAY}`);
 
@@ -344,5 +346,217 @@ describe("day view", () => {
     renderApp("/diary/2026-02-30");
 
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+
+  it("resends the submitted request on retry, even when the form changed meanwhile", async () => {
+    let attempts = 0;
+    let firstFailed = () => {};
+    const failed = new Promise<void>((resolve) => {
+      firstFailed = resolve;
+    });
+    const fetch = diaryRoutes(DAY, {
+      "POST /api/diary/update-entry": () => {
+        attempts++;
+        if (attempts === 1) {
+          firstFailed();
+          throw new TypeError("Failed to fetch");
+        }
+        return writeResult(DAY, "op-edit");
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: /Brennans wholemeal bread/ }));
+    const count = screen.getByLabelText("Count of 1 slice (40 g)");
+    await user.clear(count);
+    await user.type(count, "3");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await failed;
+    await user.clear(count);
+    await user.type(count, "7");
+
+    await screen.findByText("Updated Brennans wholemeal bread.", {}, { timeout: 4000 });
+    const [first, second] = fetch.find("POST", "/api/diary/update-entry");
+    expect(second?.body).toEqual(first?.body);
+    expect(first?.body).toMatchObject({ quantity: { serving_id: "s-slice", count: 3 } });
+  });
+
+  it("reloads the entry after a version conflict and saves against the fresh version", async () => {
+    let version = 3;
+    const current = () =>
+      makeDay(TODAY, {
+        entries: [
+          OATS,
+          YOGURT,
+          { ...BREAD, version, quantity: { serving_id: "s-slice", count: version === 3 ? 2 : 5 } },
+        ],
+      });
+    const fetch = diaryRoutes(DAY, {
+      [`GET /api/diary/days/${TODAY}`]: () => json(current()),
+      "POST /api/diary/update-entry": (call: { body: unknown }) => {
+        if ((call.body as { version: number }).version === 3) {
+          version = 4;
+          return json({ error: "version_conflict", message: "stale" }, 409);
+        }
+        return writeResult(current(), "op-edit");
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: /Brennans wholemeal bread/ }));
+    await user.clear(screen.getByLabelText("Count of 1 slice (40 g)"));
+    await user.type(screen.getByLabelText("Count of 1 slice (40 g)"), "3");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The editor now shows the latest version.");
+    await waitFor(() => expect(screen.getByLabelText("Count of 1 slice (40 g)")).toHaveValue(5));
+    await user.clear(screen.getByLabelText("Count of 1 slice (40 g)"));
+    await user.type(screen.getByLabelText("Count of 1 slice (40 g)"), "6");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("Updated Brennans wholemeal bread.");
+    expect(fetch.find("POST", "/api/diary/update-entry").map((call) => call.body)).toEqual([
+      expect.objectContaining({ version: 3, quantity: { serving_id: "s-slice", count: 3 } }),
+      expect.objectContaining({ version: 4, quantity: { serving_id: "s-slice", count: 6 } }),
+    ]);
+  });
+
+  it("lets a failed notes save be sent again with the same text", async () => {
+    let attempts = 0;
+    const day = makeDay(TODAY);
+    const fetch = diaryRoutes(day, {
+      "POST /api/diary/set-day": () => {
+        attempts++;
+        if (attempts === 1) return json({ error: "internal" }, 500);
+        return json({
+          operation_id: "op-day",
+          date: TODAY,
+          time_zone: "Europe/Dublin",
+          water_ml: null,
+          exercise_kcal: null,
+          completed: false,
+          edited_after_completion: false,
+          day: { date: TODAY, totals: day.totals, remaining: day.remaining },
+        });
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.type(await screen.findByLabelText("Notes"), "Long run");
+    await user.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong.");
+    await user.click(screen.getByLabelText("Notes"));
+    await user.tab();
+
+    await screen.findByText("Notes saved.");
+    expect(
+      fetch.find("POST", "/api/diary/set-day").map((call) => (call.body as { notes: string }).notes),
+    ).toEqual(["Long run", "Long run"]);
+  });
+
+  it("words an overage with unknown energy as a minimum", async () => {
+    diaryRoutes(
+      makeDay(TODAY, {
+        entries: [
+          entry({ food_label: "Big dinner", meal: "dinner", nutrients: nutrients({ energy_kcal: 2300 }) }),
+          entry({ food_label: "Mystery snack", meal: "snacks", nutrients: nutrients({ energy_kcal: null }) }),
+        ],
+      }),
+    );
+    renderApp(`/diary/${TODAY}`);
+
+    const summary = await screen.findByRole("region", { name: "Day summary" });
+    expect(within(summary).getByText("Over by")).toBeInTheDocument();
+    expect(within(summary).getByText("kcal, at least")).toBeInTheDocument();
+    expect(within(summary).getByText("− at least 2,300")).toBeInTheDocument();
+  });
+
+  it("redoes an undo, and undoes the redo, by the operation ids the service returns", async () => {
+    const fetch = diaryRoutes(DAY, {
+      "POST /api/diary/delete-entries": writeResult(DAY, "op-delete"),
+      "POST /api/diary/undo": (call: { body: unknown }) => {
+        const target = (call.body as { operation_id: string }).operation_id;
+        return undoResult(DAY, `undo-of-${target}`, target);
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: /Greek style yogurt/ }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Redo" }));
+    expect(await screen.findByText("Redone.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText("Undone.");
+
+    expect(
+      fetch
+        .find("POST", "/api/diary/undo")
+        .map((call) => (call.body as { operation_id: string }).operation_id),
+    ).toEqual(["op-delete", "undo-of-op-delete", "undo-of-undo-of-op-delete"]);
+  });
+
+  it("keeps the toast of a newer change when an older undo answers late", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    diaryRoutes(DAY, {
+      "POST /api/diary/delete-entries": (call: { body: unknown }) =>
+        writeResult(DAY, `op-${(call.body as { entry_ids: string[] }).entry_ids[0]}`),
+      "POST /api/diary/undo": async () => {
+        await gate;
+        return undoResult(DAY, "op-undo", `op-${YOGURT.entry_id}`);
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: /Greek style yogurt/ }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: /Porridge oats/ }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Deleted Porridge oats.")).toBeInTheDocument();
+    release();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("Deleted Porridge oats.")).toBeInTheDocument();
+    expect(screen.queryByText("Undone.")).not.toBeInTheDocument();
+  });
+
+  it("limits Remove all to one delete operation of at most 50 entries", async () => {
+    const many = Array.from({ length: DELETE_LIMIT + 1 }, (_, index) =>
+      entry({ food_label: `Sweet ${index}`, meal: "snacks", nutrients: nutrients({ energy_kcal: 10 }) }),
+    );
+    diaryRoutes(makeDay(TODAY, { entries: many }));
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: "Snacks options" }));
+    expect(screen.getByRole("button", { name: "Remove all" })).toBeDisabled();
+    expect(
+      screen.getByText("Remove all works for up to 50 entries. Delete some entries one by one first."),
+    ).toBeInTheDocument();
+    expect(DELETE_LIMIT).toBe(mcpSchemas.MAX_DELETE_ENTRIES);
+  });
+
+  it("moves focus into the meal panel the user opened", async () => {
+    diaryRoutes();
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: "Lunch options" }));
+    await user.click(screen.getByRole("button", { name: "Quick add" }));
+    expect(screen.getByLabelText("Label *")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Lunch options" })).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Lunch options" }));
+    await user.click(screen.getByRole("button", { name: "Copy from a date" }));
+    expect(screen.getByLabelText("Copy lunch from")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: "Lunch options" }));
+    await user.click(screen.getByRole("button", { name: "Remove all" }));
+    expect(screen.getByText(/Remove all 1 entry from lunch\?/)).toHaveFocus();
   });
 });

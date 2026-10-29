@@ -34,8 +34,17 @@ describe("goals page", () => {
     expect(screen.getByLabelText("Starts on")).toHaveValue(TODAY);
   });
 
-  it("saves a goal from today without a warning", async () => {
-    const fetch = goalRoutes({ "POST /api/goals": json(GOALS) });
+  it("saves a goal from today without a warning, and keeps the message after the form reloads", async () => {
+    const saved = {
+      effective_from: TODAY,
+      energy_kcal: 2100,
+      protein_g: 160,
+      carbohydrate_g: 220,
+      fat_g: null,
+    };
+    const fetch = goalRoutes({
+      "POST /api/goals": json({ today: TODAY, current: saved, history: [saved, GOAL, OLDER] }),
+    });
     const { user } = renderApp("/goals");
 
     const energy = await screen.findByLabelText("Energy, kcal *");
@@ -45,7 +54,9 @@ describe("goals page", () => {
     expect(screen.queryByText(/before today/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save goal" }));
 
-    expect(await screen.findByText("Goal saved.")).toBeInTheDocument();
+    const message = await screen.findByText("Goal saved, from Mon 26 Oct 2026.");
+    expect(message).toHaveFocus();
+    expect(screen.getByText("2,100 kcal · P 160 g · C 220 g, from Mon 26 Oct 2026")).toBeInTheDocument();
     expect(fetch.find("POST", "/api/goals")[0]?.body).toEqual({
       idempotency_key: expect.any(String),
       effective_from: TODAY,
@@ -59,7 +70,12 @@ describe("goals page", () => {
   it("warns how many logged days a backdated goal restates before it saves", async () => {
     const fetch = goalRoutes({
       "GET /api/goals/impact": json({ effective_from: "2026-10-10", logged_days: 12 }),
-      "POST /api/goals": json(GOALS),
+      "POST /api/goals": json({
+        ...GOALS,
+        history: [GOAL, { ...GOAL, effective_from: "2026-10-10" }, OLDER].sort((a, b) =>
+          b.effective_from.localeCompare(a.effective_from),
+        ),
+      }),
     });
     const { user } = renderApp("/goals");
 
@@ -76,7 +92,7 @@ describe("goals page", () => {
       "/api/goals/impact?effective_from=2026-10-10",
     );
     await user.click(screen.getByRole("button", { name: "Save and restate past days" }));
-    await screen.findByText("Goal saved.");
+    await screen.findByText("Goal saved, from Sat 10 Oct 2026.");
     expect(fetch.find("POST", "/api/goals")[0]?.body).toMatchObject({ effective_from: "2026-10-10" });
   });
 

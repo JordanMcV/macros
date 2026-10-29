@@ -78,4 +78,35 @@ describe("create a food", () => {
       servings: [{ label: "1 glass", ml: 250 }],
     });
   });
+
+  it("resends the submitted food on retry, even when the form changed meanwhile", async () => {
+    let attempts = 0;
+    let firstFailed = () => {};
+    const failed = new Promise<void>((resolve) => {
+      firstFailed = resolve;
+    });
+    const fetch = mockFetch({
+      "GET /api/account": json(ACCOUNT),
+      "POST /api/foods": () => {
+        attempts++;
+        if (attempts === 1) {
+          firstFailed();
+          throw new TypeError("Failed to fetch");
+        }
+        return json({ operation_id: "op-food", food: MINE, warnings: [] });
+      },
+    });
+    const { user } = renderApp("/foods/new");
+
+    await user.type(await screen.findByLabelText("Name *"), "Soda bread");
+    await user.type(screen.getByLabelText("Energy, kcal *"), "250");
+    await user.click(screen.getByRole("button", { name: "Create food" }));
+    await failed;
+    await user.type(screen.getByLabelText("Name *"), " changed");
+
+    await screen.findByRole("heading", { name: "Food created" }, { timeout: 4000 });
+    const [first, second] = fetch.find("POST", "/api/foods");
+    expect(second?.body).toEqual(first?.body);
+    expect(first?.body).toMatchObject({ name: "Soda bread" });
+  });
 });

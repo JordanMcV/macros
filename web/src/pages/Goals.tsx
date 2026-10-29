@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { diaryApi } from "../api/diary.ts";
-import type { GoalRow } from "../api/diary-contract.ts";
+import type { GoalRow, SetGoalRequest } from "../api/diary-contract.ts";
 import { isApiError } from "../api/http.ts";
 import { AppShell } from "../components/AppShell.tsx";
-import { ErrorMessage, Loading, SuccessMessage, WarningNotice } from "../components/ui.tsx";
+import { ErrorMessage, Loading, WarningNotice } from "../components/ui.tsx";
 import {
   formatDay,
   formatKcal,
@@ -14,6 +14,7 @@ import {
   newIdempotencyKey,
 } from "../lib/diary.ts";
 import { describeError } from "../lib/errors.ts";
+import { focusElement } from "../lib/focus.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { writeError } from "../lib/writes.tsx";
@@ -30,7 +31,15 @@ const describeGoal = (goal: GoalRow) =>
     .filter(Boolean)
     .join(" · ");
 
-function GoalForm({ today, current }: { today: string; current: GoalRow | null }) {
+function GoalForm({
+  today,
+  current,
+  onSaved,
+}: {
+  today: string;
+  current: GoalRow | null;
+  onSaved: (effectiveFrom: string) => void;
+}) {
   const queryClient = useQueryClient();
   const prefix = useId();
   const [form, setForm] = useState({
@@ -45,18 +54,9 @@ function GoalForm({ today, current }: { today: string; current: GoalRow | null }
   const impact = useQuery({ ...queries.goalImpact(form.effective_from), enabled: backdated });
   const save = useMutation({
     retry: (failures, error) => failures < 1 && isApiError(error, 0),
-    mutationFn: (key: string) => {
-      const optional = (value: string) => (value.trim() === "" ? null : Number(value));
-      return diaryApi.setGoal({
-        idempotency_key: key,
-        effective_from: form.effective_from,
-        energy_kcal: Number(form.energy_kcal),
-        protein_g: optional(form.protein_g),
-        carbohydrate_g: optional(form.carbohydrate_g),
-        fat_g: optional(form.fat_g),
-      });
-    },
-    onSuccess: async (goals) => {
+    mutationFn: (body: SetGoalRequest) => diaryApi.setGoal(body),
+    onSuccess: async (goals, body) => {
+      onSaved(body.effective_from);
       queryClient.setQueryData(queries.goals.queryKey, goals);
       await Promise.all(
         [["diary"], ["reports"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
@@ -72,7 +72,17 @@ function GoalForm({ today, current }: { today: string; current: GoalRow | null }
     Number(form.energy_kcal) <= 10_000;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (valid) save.mutate(newIdempotencyKey());
+    if (!valid) return;
+    // The whole request is built once, so the retry resends exactly what was submitted.
+    const optional = (value: string) => (value.trim() === "" ? null : Number(value));
+    save.mutate({
+      idempotency_key: newIdempotencyKey(),
+      effective_from: form.effective_from,
+      energy_kcal: Number(form.energy_kcal),
+      protein_g: optional(form.protein_g),
+      carbohydrate_g: optional(form.carbohydrate_g),
+      fat_g: optional(form.fat_g),
+    });
   };
   const input = (name: keyof typeof form, label: string, extra: Record<string, unknown> = {}) => (
     <div className="field">
@@ -115,7 +125,6 @@ function GoalForm({ today, current }: { today: string; current: GoalRow | null }
       <button type="submit" className="btn btn--primary btn--medium" disabled={!valid || save.isPending}>
         {backdated ? "Save and restate past days" : "Save goal"}
       </button>
-      {save.isSuccess && <SuccessMessage>Goal saved.</SuccessMessage>}
       <ErrorMessage>{save.isError && writeError(save.error)}</ErrorMessage>
     </form>
   );
@@ -124,6 +133,12 @@ function GoalForm({ today, current }: { today: string; current: GoalRow | null }
 export function GoalsPage() {
   usePageTitle("Daily goals");
   const goals = useQuery(queries.goals);
+  // Outside the form: a save with a new start date remounts the form, and the message must stay.
+  const [saved, setSaved] = useState<string>();
+  const savedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved) focusElement(savedRef.current);
+  }, [saved]);
 
   return (
     <AppShell>
@@ -144,7 +159,13 @@ export function GoalsPage() {
         {goals.isError && <ErrorMessage>{describeError(goals.error)}</ErrorMessage>}
         {goals.data && (
           <>
+            {saved && (
+              <p ref={savedRef} role="status" className="message message--success">
+                Goal saved, from {formatDay(saved)}.
+              </p>
+            )}
             <GoalForm
+              onSaved={setSaved}
               key={goals.data.current?.effective_from ?? "none"}
               today={goals.data.today}
               current={goals.data.current}

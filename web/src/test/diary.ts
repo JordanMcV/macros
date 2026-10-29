@@ -102,6 +102,18 @@ export function makeDay(date: string, options: DayOptions = {}): Day {
   };
 }
 
+// The undo result: a diary write result that also names the operation it reversed.
+export function undoResult(day: Day, operationId: string, undoneOperationId: string) {
+  return json({
+    operation_id: operationId,
+    undone_operation_id: undoneOperationId,
+    date: day.date,
+    time_zone: day.time_zone,
+    items: [],
+    days: [{ date: day.date, totals: day.totals, remaining: day.remaining }],
+  });
+}
+
 // A diary write result for the day, as every diary write returns it.
 export function writeResult(day: Day, operationId = "op1", items: Entry[] = []) {
   return json({

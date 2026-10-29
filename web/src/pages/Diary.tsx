@@ -3,16 +3,21 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { diaryApi } from "../api/diary.ts";
 import type {
+  CopyMealRequest,
   CopyMealResult,
   Day,
+  DeleteEntriesRequest,
   DeleteEntriesResult,
   Entry,
   Meal,
+  QuickAddRequest,
   QuickAddResult,
   SetDayRequest,
   SetDayResult,
+  UpdateEntryRequest,
   UpdateEntryResult,
 } from "../api/diary-contract.ts";
+import { ApiError, isApiError } from "../api/http.ts";
 import { AppShell } from "../components/AppShell.tsx";
 import {
   AlertIcon,
@@ -217,6 +222,8 @@ function DateBar({ date, today }: { date: string; today: string | undefined }) {
 
 function Summary({ day }: { day: Day }) {
   const energy = day.remaining?.energy_kcal ?? null;
+  // With unknown entries the food total is a minimum: what remains is a maximum, an overage a minimum.
+  const bound = energy && energy.remaining < 0 ? "at least" : "at most";
   const note = unknownNote(
     (["energy_kcal", ...MACROS] as const).map((key) => [key, day.totals.nutrients[key]]),
   );
@@ -228,10 +235,10 @@ function Summary({ day }: { day: Day }) {
           <div className="summary__remaining">
             <span className="small muted">{energy.remaining < 0 ? "Over by" : "Remaining"}</span>
             <span className={energy.remaining < 0 ? "summary__big summary__big--over" : "summary__big"}>
-              {energy.unknown_entries > 0 && <span className="visually-hidden">at most </span>}
+              {energy.unknown_entries > 0 && <span className="visually-hidden">{bound} </span>}
               {formatKcal(Math.abs(energy.remaining))}
             </span>
-            <span className="small muted">{energy.unknown_entries > 0 ? "kcal, at most" : "kcal"}</span>
+            <span className="small muted">{energy.unknown_entries > 0 ? `kcal, ${bound}` : "kcal"}</span>
           </div>
           <dl className="summary__sum">
             <dt>Goal</dt>
@@ -291,7 +298,17 @@ function Summary({ day }: { day: Day }) {
 
 // --- Entries ---
 
-function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
+function EntryEditor({
+  entry,
+  conflict,
+  onConflict,
+  onDone,
+}: {
+  entry: Entry;
+  conflict: boolean;
+  onConflict: () => void;
+  onDone: () => void;
+}) {
   const parts = entry.quantity ? quantityParts(entry.quantity) : null;
   const initialAmount = !parts ? "" : String(parts.kind === "serving" ? parts.count : parts.value);
   const [amount, setAmount] = useState(initialAmount);
@@ -299,30 +316,16 @@ function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
   const amountId = useId();
   const mealId = useId();
 
-  const update = useDiaryWrite<void, UpdateEntryResult>({
-    send: (_, key) => {
-      const value = Number(amount);
-      const next =
-        !parts || amount === initialAmount
-          ? undefined
-          : parts.kind === "serving"
-            ? { serving_id: parts.servingId, count: value }
-            : parts.kind === "grams"
-              ? { grams: value }
-              : { millilitres: value };
-      return diaryApi.updateEntry({
-        idempotency_key: key,
-        entry_id: entry.entry_id,
-        version: entry.version,
-        ...(next ? { quantity: next } : {}),
-        ...(meal !== entry.meal ? { meal } : {}),
-      });
-    },
+  const update = useDiaryWrite<UpdateEntryRequest, UpdateEntryResult>({
+    send: diaryApi.updateEntry,
     describe: () => `Updated ${entry.food_label}.`,
     onSuccess: onDone,
+    onError: (error) => {
+      if (isApiError(error, 409) && error.code === "version_conflict") onConflict();
+    },
   });
-  const remove = useDiaryWrite<void, DeleteEntriesResult>({
-    send: (_, key) => diaryApi.deleteEntries({ idempotency_key: key, entry_ids: [entry.entry_id] }),
+  const remove = useDiaryWrite<DeleteEntriesRequest, DeleteEntriesResult>({
+    send: diaryApi.deleteEntries,
     describe: () => `Deleted ${entry.food_label}.`,
     onSuccess: onDone,
   });
@@ -331,8 +334,24 @@ function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
   const invalid = parts !== null && !(Number(amount) > 0);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!unchanged && !invalid) update.run();
+    if (unchanged || invalid) return;
+    const value = Number(amount);
+    const quantity =
+      !parts || amount === initialAmount
+        ? undefined
+        : parts.kind === "serving"
+          ? { serving_id: parts.servingId, count: value }
+          : parts.kind === "grams"
+            ? { grams: value }
+            : { millilitres: value };
+    update.run({
+      entry_id: entry.entry_id,
+      version: entry.version,
+      ...(quantity ? { quantity } : {}),
+      ...(meal !== entry.meal ? { meal } : {}),
+    });
   };
+  // A conflict reloads the day; this editor then mounts again with the fresh entry.
   const error = update.error ?? remove.error;
 
   return (
@@ -389,7 +408,7 @@ function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
           className="btn btn--danger-outline"
           disabled={remove.isPending}
           aria-busy={remove.isPending}
-          onClick={() => remove.run()}
+          onClick={() => remove.run({ entry_ids: [entry.entry_id] })}
         >
           Delete
         </button>
@@ -397,13 +416,16 @@ function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => void }) {
           Cancel
         </button>
       </div>
-      <ErrorMessage>{error ? writeError(error) : null}</ErrorMessage>
+      <ErrorMessage>
+        {error ? writeError(error) : conflict ? writeError(new ApiError(409, "version_conflict", "")) : null}
+      </ErrorMessage>
     </form>
   );
 }
 
 function EntryRow({ entry }: { entry: Entry }) {
   const [editing, setEditing] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const energy = entry.nutrients.energy_kcal;
   const details = [describeQuantity(entry), describeClient(entry.client), entryUnknowns(entry)]
@@ -411,6 +433,7 @@ function EntryRow({ entry }: { entry: Entry }) {
     .join(" · ");
   const close = () => {
     setEditing(false);
+    setConflict(false);
     button.current?.focus();
   };
   return (
@@ -431,41 +454,57 @@ function EntryRow({ entry }: { entry: Entry }) {
           <span className="visually-hidden"> kcal</span>
         </span>
       </button>
-      {editing && <EntryEditor entry={entry} onDone={close} />}
+      {editing && (
+        <EntryEditor
+          key={entry.version}
+          entry={entry}
+          conflict={conflict}
+          onConflict={() => setConflict(true)}
+          onDone={close}
+        />
+      )}
     </li>
   );
 }
 
 // --- Meal menu ---
 
+// MAX_DELETE_ENTRIES in shared/src/mcp/common.ts. Importing it would bundle zod; a test checks it.
+export const DELETE_LIMIT = 50;
+
 type MealAction = "quick-add" | "copy-from" | "copy-to" | "remove-all";
 
 function QuickAddForm({ date, meal, onDone }: { date: string; meal: Meal; onDone: () => void }) {
   const [values, setValues] = useState({ label: "", energy: "", protein: "", carbs: "", fat: "" });
   const prefix = useId();
-  const quickAdd = useDiaryWrite<void, QuickAddResult>({
-    send: (_, key) => {
-      const optional = (value: string) => (value.trim() === "" ? undefined : Number(value));
-      return diaryApi.quickAdd({
-        idempotency_key: key,
-        date,
-        meal,
-        label: values.label.trim(),
-        energy_kcal: Number(values.energy),
-        protein_g: optional(values.protein),
-        carbohydrate_g: optional(values.carbs),
-        fat_g: optional(values.fat),
-      });
-    },
-    describe: () => `Quick added ${values.label.trim()} to ${MEAL_LABEL[meal].toLowerCase()}.`,
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const quickAdd = useDiaryWrite<QuickAddRequest, QuickAddResult>({
+    send: diaryApi.quickAdd,
+    describe: (_, body) => `Quick added ${body.label} to ${MEAL_LABEL[meal].toLowerCase()}.`,
     onSuccess: onDone,
   });
+  const submit = () => {
+    // Empty macros are left out: the tool's schema has no null for them.
+    const macro = (key: "protein_g" | "carbohydrate_g" | "fat_g", value: string) =>
+      value.trim() === "" ? {} : { [key]: Number(value) };
+    quickAdd.run({
+      date,
+      meal,
+      label: values.label.trim(),
+      energy_kcal: Number(values.energy),
+      ...macro("protein_g", values.protein),
+      ...macro("carbohydrate_g", values.carbs),
+      ...macro("fat_g", values.fat),
+    });
+  };
   const valid = values.label.trim() !== "" && values.energy.trim() !== "" && Number(values.energy) >= 0;
   const field = (name: keyof typeof values, label: string, numeric = true) => (
     <div className="field">
       <label htmlFor={`${prefix}-${name}`}>{label}</label>
       <input
         id={`${prefix}-${name}`}
+        ref={name === "label" ? first : undefined}
         className="input"
         type={numeric ? "number" : "text"}
         inputMode={numeric ? "decimal" : undefined}
@@ -483,7 +522,7 @@ function QuickAddForm({ date, meal, onDone }: { date: string; meal: Meal; onDone
       aria-label={`Quick add to ${MEAL_LABEL[meal].toLowerCase()}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) quickAdd.run();
+        if (valid) submit();
       }}
     >
       {field("label", "Label *", false)}
@@ -519,20 +558,15 @@ function CopyForm({
 }) {
   const [other, setOther] = useState(addDays(date, direction === "from" ? -1 : 1));
   const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
   const mealName = MEAL_LABEL[meal].toLowerCase();
-  const copy = useDiaryWrite<void, CopyMealResult>({
-    send: (_, key) =>
-      diaryApi.copyMeal({
-        idempotency_key: key,
-        from_date: direction === "from" ? other : date,
-        to_date: direction === "from" ? date : other,
-        meal,
-        to_meal: meal,
-      }),
-    describe: (result) =>
+  const copy = useDiaryWrite<CopyMealRequest, CopyMealResult>({
+    send: diaryApi.copyMeal,
+    describe: (result, body) =>
       result.items.length === 0
-        ? `There was nothing to copy in ${mealName} on ${formatShortDay(direction === "from" ? other : date)}.`
-        : `Copied ${entriesText(result.items.length)} to ${mealName} on ${formatShortDay(direction === "from" ? date : other)}.`,
+        ? `There was nothing to copy in ${mealName} on ${formatShortDay(body.from_date)}.`
+        : `Copied ${entriesText(result.items.length)} to ${mealName} on ${formatShortDay(body.to_date)}.`,
     onSuccess: onDone,
   });
   return (
@@ -541,13 +575,20 @@ function CopyForm({
       aria-label={direction === "from" ? `Copy ${mealName} from a date` : `Copy ${mealName} to a date`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (other && other !== date) copy.run();
+        if (!other || other === date) return;
+        copy.run({
+          from_date: direction === "from" ? other : date,
+          to_date: direction === "from" ? date : other,
+          meal,
+          to_meal: meal,
+        });
       }}
     >
       <div className="field">
         <label htmlFor={id}>{direction === "from" ? `Copy ${mealName} from` : `Copy ${mealName} to`}</label>
         <input
           id={id}
+          ref={field}
           className="input"
           type="date"
           value={other}
@@ -574,15 +615,16 @@ function CopyForm({
 
 function RemoveAll({ meal, entries, onDone }: { meal: Meal; entries: Entry[]; onDone: () => void }) {
   const mealName = MEAL_LABEL[meal].toLowerCase();
-  const remove = useDiaryWrite<void, DeleteEntriesResult>({
-    send: (_, key) =>
-      diaryApi.deleteEntries({ idempotency_key: key, entry_ids: entries.map((entry) => entry.entry_id) }),
-    describe: () => `Removed ${entriesText(entries.length)} from ${mealName}.`,
+  const question = useRef<HTMLParagraphElement>(null);
+  useEffect(() => focusElement(question.current), []);
+  const remove = useDiaryWrite<DeleteEntriesRequest, DeleteEntriesResult>({
+    send: diaryApi.deleteEntries,
+    describe: (_, body) => `Removed ${entriesText(body.entry_ids.length)} from ${mealName}.`,
     onSuccess: onDone,
   });
   return (
     <div className="meal-panel">
-      <p className="text-14">
+      <p className="text-14" ref={question}>
         Remove all {entriesText(entries.length)} from {mealName}? You can undo this afterwards.
       </p>
       <div className="button-row">
@@ -590,7 +632,7 @@ function RemoveAll({ meal, entries, onDone }: { meal: Meal; entries: Entry[]; on
           type="button"
           className="btn btn--danger"
           disabled={remove.isPending}
-          onClick={() => remove.run()}
+          onClick={() => remove.run({ entry_ids: entries.map((entry) => entry.entry_id) })}
         >
           Remove all
         </button>
@@ -612,6 +654,8 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
   const headingId = `meal-${meal}`;
   const energy = section.totals.nutrients.energy_kcal;
   const empty = section.entries.length === 0;
+  // One operation, so one undo: delete_entries takes at most DELETE_LIMIT ids.
+  const tooMany = section.entries.length > DELETE_LIMIT;
   const choose = (next: MealAction) => {
     setMenuOpen(false);
     setAction(next);
@@ -655,9 +699,14 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
             <button type="button" onClick={() => choose("copy-to")} disabled={empty}>
               Copy to a date
             </button>
-            <button type="button" onClick={() => choose("remove-all")} disabled={empty}>
+            <button type="button" onClick={() => choose("remove-all")} disabled={empty || tooMany}>
               Remove all
             </button>
+            {tooMany && (
+              <p className="small muted row-menu__note">
+                Remove all works for up to {DELETE_LIMIT} entries. Delete some entries one by one first.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -696,33 +745,52 @@ function DayFooter({ day }: { day: Day }) {
   const exerciseId = useId();
   const notesId = useId();
   const water = day.water_ml ?? 0;
-  const setDay = useDiaryWrite<Omit<SetDayRequest, "idempotency_key" | "date">, SetDayResult>({
-    send: (values, key) => diaryApi.setDay({ idempotency_key: key, date: day.date, ...values }),
-    describe: (result, values) => {
-      if (values.completed !== undefined) {
+  // Per field: the value the server has, and the value in flight. A value is sent once while it is in
+  // flight (Enter then blur), and again after a failure, so a failed save can be retried.
+  const field = useRef({
+    exercise: { saved: day.exercise_kcal ?? 0, pending: undefined as number | undefined },
+    notes: { saved: day.notes ?? null, pending: undefined as string | null | undefined },
+  });
+  const settle = (body: SetDayRequest, ok: boolean) => {
+    const { exercise: exerciseField, notes: notesField } = field.current;
+    if (body.exercise_kcal !== undefined) {
+      if (ok) exerciseField.saved = body.exercise_kcal;
+      exerciseField.pending = undefined;
+    }
+    if (body.notes !== undefined) {
+      if (ok) notesField.saved = body.notes;
+      notesField.pending = undefined;
+    }
+  };
+  const setDay = useDiaryWrite<SetDayRequest, SetDayResult>({
+    send: diaryApi.setDay,
+    describe: (result, body) => {
+      if (body.completed !== undefined) {
         return result.completed ? `Diary complete for ${formatShortDay(day.date)}.` : "Diary reopened.";
       }
-      if (values.water_ml !== undefined)
+      if (body.water_ml !== undefined)
         return `Water ${new Intl.NumberFormat("en-GB").format(result.water_ml ?? 0)} ml.`;
-      if (values.exercise_kcal !== undefined) return "Exercise saved.";
+      if (body.exercise_kcal !== undefined) return "Exercise saved.";
       return "Notes saved.";
     },
     undoable: false,
+    onSuccess: (_, body) => settle(body, true),
+    onError: (_, body) => settle(body, false),
   });
 
-  // The last value sent, so Enter followed by blur, or a blur before the refetch, sends it once.
-  const saved = useRef({ exercise: day.exercise_kcal ?? 0, notes: day.notes ?? null });
   const saveExercise = () => {
     const value = Number(exercise);
-    if (exercise.trim() === "" || !(value >= 0) || value === saved.current.exercise) return;
-    saved.current.exercise = value;
-    setDay.run({ exercise_kcal: value });
+    const state = field.current.exercise;
+    if (exercise.trim() === "" || !(value >= 0) || value === state.saved || value === state.pending) return;
+    state.pending = value;
+    setDay.run({ date: day.date, exercise_kcal: value });
   };
   const saveNotes = () => {
     const value = notes.trim() === "" ? null : notes;
-    if (value === saved.current.notes) return;
-    saved.current.notes = value;
-    setDay.run({ notes: value });
+    const state = field.current.notes;
+    if (value === state.saved || value === state.pending) return;
+    state.pending = value;
+    setDay.run({ date: day.date, notes: value });
   };
 
   return (
@@ -736,7 +804,7 @@ function DayFooter({ day }: { day: Day }) {
             type="button"
             className="btn btn--small"
             disabled={setDay.isPending}
-            onClick={() => setDay.run({ water_ml: water + WATER_STEP_ML })}
+            onClick={() => setDay.run({ date: day.date, water_ml: water + WATER_STEP_ML })}
           >
             + {WATER_STEP_ML} ml
           </button>
@@ -785,7 +853,7 @@ function DayFooter({ day }: { day: Day }) {
             type="button"
             className="btn btn--medium"
             disabled={setDay.isPending}
-            onClick={() => setDay.run({ completed: false })}
+            onClick={() => setDay.run({ date: day.date, completed: false })}
           >
             Reopen diary
           </button>
@@ -795,7 +863,7 @@ function DayFooter({ day }: { day: Day }) {
           type="button"
           className="btn btn--primary btn--medium btn--block"
           disabled={setDay.isPending}
-          onClick={() => setDay.run({ completed: true })}
+          onClick={() => setDay.run({ date: day.date, completed: true })}
         >
           Complete diary
         </button>

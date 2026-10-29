@@ -165,7 +165,8 @@ describe("add food", () => {
     await user.click(await screen.findByRole("button", { name: "Quick add" }));
     const form = screen.getByRole("form", { name: "Quick add" });
     await user.type(within(form).getByLabelText("Label *"), "Sandwich");
-    await user.type(within(form).getByLabelText("Energy, kcal *"), "420");
+    await user.type(within(form).getByLabelText("Energy, kcal *"), "420.5");
+    expect(within(form).getByLabelText("Energy, kcal *")).toBeValid();
     await user.click(within(form).getByRole("button", { name: "Quick add" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
@@ -174,7 +175,7 @@ describe("add food", () => {
       date: TODAY,
       meal: "lunch",
       label: "Sandwich",
-      energy_kcal: 420,
+      energy_kcal: 420.5,
     });
   });
 

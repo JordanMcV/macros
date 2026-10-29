@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/http.ts";
 import { nutrients } from "../test/diary.ts";
 import {
   describeQuantity,
@@ -9,6 +12,7 @@ import {
   servingText,
   unknownNote,
 } from "./diary.ts";
+import { writeError } from "./writes.tsx";
 
 describe("diary display helpers", () => {
   it("formats with the shared rounding, compact unless fixed", () => {
@@ -61,4 +65,28 @@ describe("diary display helpers", () => {
   it("formats calendar dates without moving them across time zones", () => {
     expect(formatDay("2026-10-26")).toBe("Mon 26 Oct 2026");
   });
+});
+
+describe("write errors", () => {
+  it.each([
+    ["food_not_found", "This food is no longer available. Search for it again."],
+    ["already_undone", "This change was already undone."],
+    ["not_rescalable", "This entry has no amount to change, because it was quick added."],
+    ["idempotency_conflict", "This change was already sent with different values. Try again."],
+    ["invalid_date", "That date is not valid."],
+  ])("explains %s", (code, text) => {
+    expect(writeError(new ApiError(409, code, code))).toBe(text);
+  });
+});
+
+describe("touch targets", () => {
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
+  const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split("}")[0];
+
+  it.each([".segmented label", ".stepper__value", ".stepper button"])(
+    "gives %s the 44 px minimum",
+    (selector) => {
+      expect(rule(selector)).toMatch(/(min-height|height): var\(--target-min\)/);
+    },
+  );
 });

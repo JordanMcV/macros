@@ -108,36 +108,39 @@ export function CreateFoodPage({ date, meal }: { date?: string; meal?: Meal }) {
   // One key per submit, kept for the automatic retry, so a lost response does not create two foods.
   const create = useMutation({
     retry: (failures, error) => failures < 1 && isApiError(error, 0),
-    mutationFn: (key: string) => {
-      const nutrients = Object.fromEntries(
-        NUTRIENT_FIELDS.filter((field) => values[field].trim() !== "").map((field) => [
-          field,
-          Number(values[field]),
-        ]),
-      ) as CreateFoodRequest["nutrients"];
-      const serving = hasServing
-        ? {
-            label: form.servingLabel.trim(),
-            [servingUnit === "ml" ? "ml" : "grams"]: Number(form.servingSize),
-          }
-        : undefined;
-      return diaryApi.createFood({
-        idempotency_key: key,
-        name: form.name.trim(),
-        ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
-        ...(form.barcode.trim() ? { barcode: form.barcode.trim() } : {}),
-        values_per: form.valuesPer,
-        nutrients,
-        ...(form.valuesPer === "serving" && serving ? { serving } : {}),
-        ...(form.valuesPer !== "serving" && serving ? { servings: [serving] } : {}),
-      } as CreateFoodRequest);
-    },
+    mutationFn: (body: CreateFoodRequest) => diaryApi.createFood(body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["foods"] }),
   });
 
+  // The whole request is built once, at submit, so the retry sends exactly what the user submitted.
+  const request = (): CreateFoodRequest => {
+    const nutrients = Object.fromEntries(
+      NUTRIENT_FIELDS.filter((field) => values[field].trim() !== "").map((field) => [
+        field,
+        Number(values[field]),
+      ]),
+    ) as CreateFoodRequest["nutrients"];
+    const serving = hasServing
+      ? {
+          label: form.servingLabel.trim(),
+          [servingUnit === "ml" ? "ml" : "grams"]: Number(form.servingSize),
+        }
+      : undefined;
+    return {
+      idempotency_key: newIdempotencyKey(),
+      name: form.name.trim(),
+      ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
+      ...(form.barcode.trim() ? { barcode: form.barcode.trim() } : {}),
+      values_per: form.valuesPer,
+      nutrients,
+      ...(form.valuesPer === "serving" && serving ? { serving } : {}),
+      ...(form.valuesPer !== "serving" && serving ? { servings: [serving] } : {}),
+    } as CreateFoodRequest;
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (valid) create.mutate(newIdempotencyKey());
+    if (valid) create.mutate(request());
   };
 
   if (create.data) {

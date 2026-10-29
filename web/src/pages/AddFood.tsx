@@ -3,7 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { diaryApi } from "../api/diary.ts";
-import type { Food, LogFoodsResult, Meal, QuickAddResult } from "../api/diary-contract.ts";
+import type {
+  Food,
+  LogFoodsRequest,
+  LogFoodsResult,
+  Meal,
+  QuickAddRequest,
+  QuickAddResult,
+} from "../api/diary-contract.ts";
 import { AlertIcon, ChevronLeftIcon, SearchIcon } from "../components/icons.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
 import { foodMeta, formatDay, formatKcal, formatNutrient, MEAL_LABEL, servingText } from "../lib/diary.ts";
@@ -113,20 +120,8 @@ function SelectedFood({
   const result = valid ? preview(food, quantity) : null;
   const mealName = MEAL_LABEL[meal].toLowerCase();
 
-  const log = useDiaryWrite<void, LogFoodsResult>({
-    send: (_, key) =>
-      diaryApi.logFoods({
-        idempotency_key: key,
-        date,
-        meal,
-        items: [
-          {
-            food_id: food.food_id,
-            ...(food.source_revision ? { food_revision: food.source_revision } : {}),
-            ...quantity,
-          } as Parameters<typeof diaryApi.logFoods>[0]["items"][number],
-        ],
-      }),
+  const log = useDiaryWrite<LogFoodsRequest, LogFoodsResult>({
+    send: diaryApi.logFoods,
     describe: (logged) =>
       logged.items.some((item) => item.revision_changed)
         ? `Added ${food.name} to ${mealName}. Its values changed since the search.`
@@ -268,7 +263,19 @@ function SelectedFood({
         className="btn btn--primary btn--medium btn--block"
         disabled={!valid || (result !== null && "error" in result) || log.isPending}
         aria-busy={log.isPending}
-        onClick={() => log.run()}
+        onClick={() =>
+          log.run({
+            date,
+            meal,
+            items: [
+              {
+                food_id: food.food_id,
+                ...(food.source_revision ? { food_revision: food.source_revision } : {}),
+                ...quantity,
+              } as LogFoodsRequest["items"][number],
+            ],
+          })
+        }
       >
         Add to {mealName}
       </button>
@@ -356,16 +363,9 @@ function QuickAddPanel({ date, meal, onDone }: { date: string; meal: Meal; onDon
   const [energy, setEnergy] = useState("");
   const labelId = useId();
   const energyId = useId();
-  const quickAdd = useDiaryWrite<void, QuickAddResult>({
-    send: (_, key) =>
-      diaryApi.quickAdd({
-        idempotency_key: key,
-        date,
-        meal,
-        label: label.trim(),
-        energy_kcal: Number(energy),
-      }),
-    describe: () => `Quick added ${label.trim()} to ${MEAL_LABEL[meal].toLowerCase()}.`,
+  const quickAdd = useDiaryWrite<QuickAddRequest, QuickAddResult>({
+    send: diaryApi.quickAdd,
+    describe: (_, body) => `Quick added ${body.label} to ${MEAL_LABEL[meal].toLowerCase()}.`,
     onSuccess: onDone,
   });
   const valid = label.trim() !== "" && energy.trim() !== "" && Number(energy) >= 0;
@@ -375,7 +375,7 @@ function QuickAddPanel({ date, meal, onDone }: { date: string; meal: Meal; onDon
       aria-label="Quick add"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) quickAdd.run();
+        if (valid) quickAdd.run({ date, meal, label: label.trim(), energy_kcal: Number(energy) });
       }}
     >
       <div className="field">
@@ -397,6 +397,7 @@ function QuickAddPanel({ date, meal, onDone }: { date: string; meal: Meal; onDon
           inputMode="decimal"
           min={0}
           max={10000}
+          step="any"
           value={energy}
           onChange={(event) => setEnergy(event.target.value)}
         />
