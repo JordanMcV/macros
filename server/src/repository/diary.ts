@@ -37,17 +37,22 @@ export function entriesFor(executor: Executor, scope: UserScope) {
       return row ?? null;
     },
 
-    async getMany(ids: readonly string[], options: { includeDeleted?: boolean } = {}): Promise<Entry[]> {
+    // `lock` holds the rows FOR UPDATE until the transaction ends, so checks made on them stay true.
+    async getMany(
+      ids: readonly string[],
+      options: { includeDeleted?: boolean; lock?: boolean } = {},
+    ): Promise<Entry[]> {
       if (ids.length === 0) {
         return [];
       }
-      return executor
+      const query = executor
         .select()
         .from(diaryEntries)
         .where(
           and(inArray(diaryEntries.id, [...ids]), owned(scope), options.includeDeleted ? undefined : live),
         )
         .orderBy(asc(diaryEntries.id));
+      return options.lock ? query.for("update") : query;
     },
 
     async listForDates(from: string, to: string): Promise<Entry[]> {
@@ -81,20 +86,29 @@ export function entriesFor(executor: Executor, scope: UserScope) {
 
     // Applies the patch only if the entry is the user's, live, and still at `expectedVersion`, and
     // gives it the next version.
+    // `includeDeleted` lets undo restore a deleted entry.
     async update(
       id: string,
       expectedVersion: number,
       patch: EntryPatch,
+      options: { includeDeleted?: boolean } = {},
     ): Promise<Result<Entry, EntryWriteError>> {
       const [row] = await executor
         .update(diaryEntries)
         .set({ ...patch, version: sql`${diaryEntries.version} + 1` })
-        .where(and(eq(diaryEntries.id, id), owned(scope), live, eq(diaryEntries.version, expectedVersion)))
+        .where(
+          and(
+            eq(diaryEntries.id, id),
+            owned(scope),
+            options.includeDeleted ? undefined : live,
+            eq(diaryEntries.version, expectedVersion),
+          ),
+        )
         .returning();
       if (row) {
         return { ok: true, value: row };
       }
-      const current = await this.get(id);
+      const current = await this.get(id, options);
       return current
         ? { ok: false, error: { code: "version_conflict", current_version: current.version } }
         : { ok: false, error: { code: "not_found" } };

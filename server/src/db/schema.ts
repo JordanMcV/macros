@@ -1,4 +1,4 @@
-import type { BasisSnapshot, NutrientKey, NutrientMeta } from "@macros/shared";
+import type { BasisSnapshot, NutrientKey, NutrientMeta, ResolvedAmount } from "@macros/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -306,6 +306,8 @@ export const diaryEntries = pgTable(
     amount: doublePrecision("amount"),
     ...nutrientColumns(),
     basisSnapshot: jsonb("basis_snapshot").$type<BasisSnapshot>(),
+    // How the quantity became `amount` at log or edit time: directly, by a serving, or by density.
+    conversion: jsonb("conversion").$type<Pick<ResolvedAmount, "via" | "grams_per_ml">>(),
     foodLabel: text("food_label").notNull(),
     servingLabel: text("serving_label"),
     sourceRevision: text("source_revision"),
@@ -330,7 +332,7 @@ export const diaryEntries = pgTable(
     // A food entry has a quantity, an amount, and a snapshot; a quick-add entry has none of them.
     check(
       "diary_entries_food_shape_check",
-      sql`(${table.foodId} is null) = (${table.quantity} is null) and (${table.foodId} is null) = (${table.quantityUnit} is null) and (${table.foodId} is null) = (${table.amount} is null) and (${table.foodId} is null) = (${table.basisSnapshot} is null)`,
+      sql`(${table.foodId} is null) = (${table.quantity} is null) and (${table.foodId} is null) = (${table.quantityUnit} is null) and (${table.foodId} is null) = (${table.amount} is null) and (${table.foodId} is null) = (${table.basisSnapshot} is null) and (${table.foodId} is null) = (${table.conversion} is null)`,
     ),
     // MATCH SIMPLE skips the composite key when food_id is null, so a serving needs a food here.
     check(

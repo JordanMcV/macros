@@ -1,0 +1,3 @@
+ALTER TABLE "diary_entries" DROP CONSTRAINT "diary_entries_food_shape_check";--> statement-breakpoint
+ALTER TABLE "diary_entries" ADD COLUMN "conversion" jsonb;--> statement-breakpoint
+ALTER TABLE "diary_entries" ADD CONSTRAINT "diary_entries_food_shape_check" CHECK (("diary_entries"."food_id" is null) = ("diary_entries"."quantity" is null) and ("diary_entries"."food_id" is null) = ("diary_entries"."quantity_unit" is null) and ("diary_entries"."food_id" is null) = ("diary_entries"."amount" is null) and ("diary_entries"."food_id" is null) = ("diary_entries"."basis_snapshot" is null) and ("diary_entries"."food_id" is null) = ("diary_entries"."conversion" is null));

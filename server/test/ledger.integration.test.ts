@@ -28,6 +28,7 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
         amount: 50,
         energyKcal: 119,
         basisSnapshot: { basis: "mass", per_100: perHundred(), grams_per_ml: null },
+        conversion: { via: "direct", grams_per_ml: null },
         foodLabel: "Wholemeal bread",
         operationId,
         resolvedTimeZone: resolved?.time_zone ?? "UTC",

@@ -76,6 +76,18 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .then((rows) => rows.map((row) => row.serving));
     },
 
+    // Every serving, live or retired, of a food the user may reference. An entry edit converts with
+    // the serving the entry already names, even after it is retired.
+    async referenceServings(foodId: string): Promise<FoodServing[]> {
+      return executor
+        .select({ serving: foodServings })
+        .from(foodServings)
+        .innerJoin(foods, eq(foods.id, foodServings.foodId))
+        .where(and(eq(foodServings.foodId, foodId), foodAccessible(scope)))
+        .orderBy(asc(foodServings.createdAt), asc(foodServings.id))
+        .then((rows) => rows.map((row) => row.serving));
+    },
+
     // The ids among `ids` the user may reference, locked against change for the rest of the
     // transaction. Entry writes check this in the same transaction (SDD 10.1).
     async lockAccessible(ids: readonly string[]): Promise<Set<string>> {

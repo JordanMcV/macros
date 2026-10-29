@@ -43,6 +43,7 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
     amount: 80,
     energyKcal: 190.4,
     basisSnapshot: { basis: "mass", per_100: emptyPer100(), grams_per_ml: null },
+    conversion: { via: "direct", grams_per_ml: null },
     foodLabel: "Brennans Wholemeal Bread",
     servingLabel: "1 slice (40 g)",
     client: "claude",
@@ -206,6 +207,7 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
           quantityUnit: null,
           amount: null,
           basisSnapshot: null,
+          conversion: null,
           servingLabel: null,
           foodLabel: "Office cake",
           energyKcal: 350,
@@ -231,11 +233,16 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
 
     it("rejects a serving without a food", async () => {
       await violates(
-        database.db
-          .insert(diaryEntries)
-          .values(
-            entry({ foodId: null, quantity: null, quantityUnit: null, amount: null, basisSnapshot: null }),
-          ),
+        database.db.insert(diaryEntries).values(
+          entry({
+            foodId: null,
+            quantity: null,
+            quantityUnit: null,
+            amount: null,
+            basisSnapshot: null,
+            conversion: null,
+          }),
+        ),
         "diary_entries_serving_check",
       );
     });
@@ -257,10 +264,18 @@ describe.skipIf(!testDatabaseKind)(`schema part 2 (${testDatabaseKind})`, () => 
       ],
       ["a serving quantity without a serving id", { servingId: null }, "diary_entries_serving_check"],
       ["a food entry without a snapshot", { basisSnapshot: null }, "diary_entries_food_shape_check"],
+      ["a food entry without a conversion", { conversion: null }, "diary_entries_food_shape_check"],
       ["a food entry without an amount", { amount: null }, "diary_entries_food_shape_check"],
       [
         "a quick add with a quantity",
-        { foodId: null, servingId: null, quantityUnit: null, amount: null, basisSnapshot: null },
+        {
+          foodId: null,
+          servingId: null,
+          quantityUnit: null,
+          amount: null,
+          basisSnapshot: null,
+          conversion: null,
+        },
         "diary_entries_food_shape_check",
       ],
       ["a negative consumed nutrient", { proteinG: -0.1 }, "diary_entries_protein_g_check"],
