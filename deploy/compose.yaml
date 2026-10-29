@@ -5,7 +5,8 @@
 #
 # MACROS_EXPOSURE selects the Serve config: unset or "tailnet" serves both ports on the tailnet only
 # (serve-tailnet.json, no AllowFunnel); "funnel" also opens :443 to the internet (serve-funnel.json).
-# Any other value stops the deploy at exposure-check. Rollout phases P2 to P4 in docs/runbook.md.
+# The sidecar's entrypoint, tailscale/start-sidecar.sh, checks the value on every start and refuses
+# any other; exposure-check runs the same check once per deploy. Rollout phases in docs/runbook.md.
 name: macros
 
 x-app: &app
@@ -81,11 +82,11 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # One-shot gate for the sidecar: refuses any MACROS_EXPOSURE except tailnet and funnel.
+  # One-shot deploy-time gate: the sidecar's own check, run before the sidecar is created.
   exposure-check:
     image: tailscale/tailscale:v1.104.4
     restart: "no"
-    entrypoint: ["sh", "/config/check-exposure.sh"]
+    entrypoint: ["sh", "/config/start-sidecar.sh", "serve", "--check"]
     environment:
       MACROS_EXPOSURE: ${MACROS_EXPOSURE:-tailnet}
     volumes:
@@ -96,13 +97,15 @@ services:
     image: tailscale/tailscale:v1.104.4
     hostname: macros
     restart: unless-stopped
+    # Checks MACROS_EXPOSURE, sets TS_SERVE_CONFIG, then runs the image's containerboot.
+    entrypoint: ["sh", "/config/start-sidecar.sh", "serve"]
     environment:
       TS_AUTHKEY: ${TS_AUTHKEY:?set TS_AUTHKEY}
       TS_AUTH_ONCE: "true"
       TS_HOSTNAME: macros
       TS_EXTRA_ARGS: --advertise-tags=tag:macros
       TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve-${MACROS_EXPOSURE:-tailnet}.json
+      MACROS_EXPOSURE: ${MACROS_EXPOSURE:-tailnet}
       TS_USERSPACE: "true"
       TS_ENABLE_HEALTH_CHECK: "true"
       TS_LOCAL_ADDR_PORT: 127.0.0.1:9002

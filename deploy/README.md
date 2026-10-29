@@ -8,7 +8,7 @@
 | `tailscale/serve-tailnet.json` | The default `TS_SERVE_CONFIG` for option A. Serve on 443 to `server:3001` and on 8443 to `server:3000`, tailnet only. It has no `AllowFunnel` key. |
 | `tailscale/serve-funnel.json` | The same, plus Funnel on 443. Used only when `MACROS_EXPOSURE=funnel`. |
 | `tailscale/option-b-tailnet.json`, `tailscale/option-b-funnel.json` | The same pair for option B, with loopback targets. |
-| `tailscale/check-exposure.sh` | The `exposure-check` script. It accepts only `tailnet` and `funnel`. |
+| `tailscale/start-sidecar.sh` | The sidecar's entrypoint. On every start it checks `MACROS_EXPOSURE`, sets `TS_SERVE_CONFIG`, and runs `containerboot`. `exposure-check` runs the same checks once per deploy. |
 
 Persistent data lives under `/home/user/data/macros` (`postgres/`, `tailscale/`), outside the
 checkout. The Komodo stack Environment provides `POSTGRES_PASSWORD` (hex, from
@@ -24,7 +24,7 @@ optionally `CIMD_CLIENT_IDS` and `MCP_LEGACY`.
 |---|---|---|
 | unset, empty, or `tailnet` | `serve-tailnet.json` | Tailnet only: 443 (public listener) and 8443 (admin listener). |
 | `funnel` | `serve-funnel.json` | 443 also on the internet through Funnel. 8443 stays tailnet only. |
-| anything else | none | `exposure-check` fails, the sidecar does not start, and the deploy fails. |
+| anything else | none | `exposure-check` fails and the deploy fails. The sidecar refuses to start as well, also after `up --no-deps` or a restart. |
 
 The two configs differ only in the `AllowFunnel` key, so the switch changes nothing else. Funnel
 also needs the `funnel` node attribute for `tag:macros` in the tailnet policy. Do not add the

@@ -14,10 +14,12 @@ services:
         condition: service_healthy
         restart: true
 
+  # The same MACROS_EXPOSURE switch as compose.yaml, with the option-b configs (loopback targets).
+  exposure-check:
+    entrypoint: ["sh", "/config/start-sidecar.sh", "option-b", "--check"]
+
   tailscale:
-    environment:
-      # The same MACROS_EXPOSURE switch as compose.yaml, with loopback targets.
-      TS_SERVE_CONFIG: /config/option-b-${MACROS_EXPOSURE:-tailnet}.json
+    entrypoint: ["sh", "/config/start-sidecar.sh", "option-b"]
     # The default network gives the shared namespace a route to postgres and to the internet.
     networks: !reset
       default: {}

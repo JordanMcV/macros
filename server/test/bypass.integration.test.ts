@@ -251,38 +251,93 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
   // Tailscale Serve (phase P2) adds identity headers for tailnet users; Funnel does not. The app must
   // not read them: passkeys and sessions are the only identity.
   describe("Tailscale Serve identity headers grant nothing", () => {
+    // One sentinel per header, so a leak of any single header shows up.
     const serveIdentity = {
-      "tailscale-user-login": "owner@example.com",
-      "tailscale-user-name": "Owner",
-      "tailscale-user-profile-pic": "https://example.com/owner.png",
-      "tailscale-headers-info": "https://tailscale.com/s/serve-headers",
-      "tailscale-app-capabilities": JSON.stringify({ "example.com/cap/admin": [{}] }),
+      "tailscale-user-login": "sentinel-login-4e1d@example.com",
+      "tailscale-user-name": "sentinel-name-9b27",
+      "tailscale-user-profile-pic": "https://example.com/sentinel-pic-c3f0.png",
+      "tailscale-headers-info": "https://example.com/sentinel-info-58aa",
+      "tailscale-app-capabilities": JSON.stringify({
+        "example.com/cap/sentinel-cap-0d6e": [{ role: "admin" }],
+      }),
+    };
+    const sentinels = [
+      "sentinel-login-4e1d",
+      "sentinel-name-9b27",
+      "sentinel-pic-c3f0",
+      "sentinel-info-58aa",
+      "sentinel-cap-0d6e",
+    ];
+
+    // Every console sink the logger and libraries write to.
+    async function captured(run: () => Promise<string[]>) {
+      const lines: string[] = [];
+      const spies = (["log", "info", "warn", "error"] as const).map((method) =>
+        vi
+          .spyOn(console, method)
+          .mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" "))),
+      );
+      try {
+        const bodies = await run();
+        return { lines, bodies };
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }
+    const expectNoSentinel = (text: string, where: string) => {
+      for (const sentinel of sentinels) expect(text, `${sentinel} in ${where}`).not.toContain(sentinel);
     };
 
-    it("without a session, on both listeners", async () => {
-      for (const [app, path] of [
-        [stack.publicApp, "/api/account"],
-        [stack.adminApp, "/api/account"],
-        [stack.adminApp, "/api/admin/users"],
-      ] as const) {
-        const res = await app.request(path, { headers: serveIdentity });
-        expect(res.status, path).toBe(401);
-      }
-    });
-
-    it("with a member session, for an admin route, and never in the logs", async () => {
+    it("anonymous, member, successful, and refused requests on both listeners", async () => {
       const { authenticator } = await seedUser(database.db);
       const member = stack.admin();
       expect((await signIn(member, authenticator)).status).toBe(200);
-      const logs: string[] = [];
-      const spy = vi.spyOn(console, "log").mockImplementation((line) => void logs.push(String(line)));
-      try {
-        const res = await member.fetch("/api/admin/users", { headers: serveIdentity });
-        expect(res.status).toBe(403);
-      } finally {
-        spy.mockRestore();
-      }
-      expect(logs.join("\n")).not.toContain("owner@example.com");
+
+      const { lines, bodies } = await captured(async () => {
+        const bodies: string[] = [];
+        const check = async (res: Response, status: number, label: string) => {
+          const body = await res.text();
+          expect(res.status, `${label}: ${body}`).toBe(status);
+          bodies.push(body);
+        };
+        // Anonymous: refused on both listeners.
+        for (const [app, path] of [
+          [stack.publicApp, "/api/account"],
+          [stack.adminApp, "/api/account"],
+          [stack.adminApp, "/api/admin/users"],
+        ] as const) {
+          await check(await app.request(path, { headers: serveIdentity }), 401, `anonymous ${path}`);
+        }
+        // Member: a successful read shows the member's own identity, not the header's.
+        const account = await member.fetch("/api/account", { headers: serveIdentity });
+        await check(account, 200, "member /api/account");
+        // Member: refused on an admin route, and on a cross-site write (which logs a warning).
+        await check(
+          await member.fetch("/api/admin/users", { headers: serveIdentity }),
+          403,
+          "member admin route",
+        );
+        await check(
+          await stack.adminApp.request("/api/account/step-up", {
+            method: "POST",
+            headers: {
+              ...serveIdentity,
+              "content-type": "application/json",
+              "sec-fetch-site": "cross-site",
+              origin: "https://evil.example",
+            },
+            body: "{}",
+          }),
+          403,
+          "cross-site write",
+        );
+        return bodies;
+      });
+
+      expect(JSON.parse(bodies[3] ?? "{}")).toMatchObject({ display_name: "Sam", role: "member" });
+      expect(lines.length).toBeGreaterThan(0);
+      expectNoSentinel(lines.join("\n"), "the logs");
+      expectNoSentinel(bodies.join("\n"), "a response body");
     });
   });
 

@@ -100,17 +100,28 @@ Production runs on the tailnet only until the user approves public access (plan,
 `MACROS_EXPOSURE` in the Komodo stack Environment controls the Tailscale sidecar. See
 `deploy/README.md`, "Exposure".
 
+The node keeps its last serve config in its state volume. On each start, `containerboot` clears that
+config and then applies the selected file, but tailscaled has already loaded the old config by
+then. For a few seconds after a start, a previous Funnel config can be live again if the tailnet
+policy still gives `tag:macros` the `funnel` node attribute. The order below prevents that.
+
+### Check after every exposure change
+
+Run this on host after each deploy that sets or changes `MACROS_EXPOSURE`:
+
+```
+docker exec macros-tailscale-1 tailscale serve status --json
+docker exec macros-tailscale-1 tailscale funnel status
+```
+
+For `tailnet`, the JSON has no `AllowFunnel` key, and `funnel status` shows no Funnel. For `funnel`,
+`AllowFunnel` lists only `macros.example.ts.net:443`.
+
 ### P2 and P3: tailnet only
 
 1. Leave `MACROS_EXPOSURE` unset, or set it to `tailnet`.
 2. Do not add the `funnel` node attribute to the tailnet policy.
-3. Deploy. On host, check the Serve config:
-
-   ```
-   docker exec macros-tailscale-1 tailscale serve status
-   ```
-
-   The output lists 443 and 8443 and no Funnel.
+3. Deploy, then do the check above.
 
 ### P4: public
 
@@ -118,10 +129,16 @@ Do these steps only after the user approves P4.
 
 1. Add the `funnel` node attribute for `tag:macros` to the tailnet policy.
 2. Set `MACROS_EXPOSURE=funnel` in the Komodo stack Environment. Change nothing else.
-3. Redeploy. `tailscale serve status` now shows Funnel on 443 only.
+3. Redeploy, then do the check above.
 
-To turn Funnel off again, remove `MACROS_EXPOSURE` (or set `tailnet`) and redeploy, then remove the
-node attribute.
+### Turn Funnel off
 
-An unknown value, such as a typo, stops the deploy at `exposure-check`. The sidecar does not start,
-so nothing is exposed. Correct the value and redeploy.
+Do the steps in this order:
+
+1. Remove the `funnel` node attribute for `tag:macros` from the tailnet policy. From this point the
+   coordination server sends no Funnel traffic to the node, even if an old config is still active.
+2. Remove `MACROS_EXPOSURE` from the Komodo stack Environment, or set it to `tailnet`.
+3. Redeploy, then do the check above.
+
+An unknown value, such as a typo, stops the deploy at `exposure-check`, and the sidecar refuses to
+start. Nothing new is exposed. Correct the value and redeploy.
