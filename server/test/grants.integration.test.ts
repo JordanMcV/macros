@@ -8,6 +8,7 @@ import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
 import {
+  type Authorization,
   authorize,
   CLAUDE,
   exchangeCode,
@@ -263,7 +264,11 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     });
   });
 
-  // Real lock contention needs real Postgres; PGlite serializes every connection.
+  // Real lock contention needs real Postgres; PGlite serializes every connection. The barrier starts
+  // the three requests together but cannot force their locks to interleave, so this is a smoke test
+  // for deadlocks, not a proof of the lock order. A 500 from the refresh, when Better Auth's own
+  // unordered family delete is the deadlock victim, is accepted (grants.ts, lockRows): the token is
+  // not rotated, so the client's retry succeeds. The test allows that one 500 and checks the retry.
   it.skipIf(testDatabaseKind !== "postgres")(
     "revokes concurrently from the app and from Better Auth without deadlocking",
     async () => {
@@ -294,9 +299,11 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
           start.then(() => refresh(browser, refreshToken)),
         ]);
         go();
-        const [revoked, revocation, refreshed] = await pending;
+        const [revoked, revocation, first] = await pending;
         expect(typeof revoked).toBe("boolean");
         expect(revocation.status, await revocation.text()).toBe(200);
+        // The accepted deadlock-victim case: the same token, retried, must get a normal answer.
+        const refreshed = first.status === 500 ? await refresh(browser, refreshToken) : first;
         if (refreshed.status !== 200) {
           expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(400);
           expect(refreshed.body.error).toBe("invalid_grant");
@@ -306,6 +313,84 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     },
     120_000,
   );
+
+  describe("a token response that never reaches the client", () => {
+    const rawExchange = (browser: ReturnType<Stack["browser"]>, grant: Authorization, signal?: AbortSignal) =>
+      browser.fetch("/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: grant.code,
+          code_verifier: grant.verifier,
+          client_id: grant.clientId,
+          redirect_uri: grant.redirectUri,
+          resource: MCP_RESOURCE,
+        }).toString(),
+        signal,
+      });
+    const grantsOf = (userId: string) =>
+      database.db.select().from(oauthGrants).where(eq(oauthGrants.userId, userId));
+
+    it("revokes the grant when the client aborts the request after the grant was made", async () => {
+      const browser = raced.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const grant = await authorize(browser, authenticator);
+      const aborter = new AbortController();
+      const gate = barrier.arm("after-claims");
+      const pending = rawExchange(browser, grant, aborter.signal);
+      await gate.reached;
+      aborter.abort();
+      gate.release();
+      await pending.catch(() => undefined);
+      expect((await grantsOf(userId)).map((row) => row.revokedReason)).toEqual(["exchange_aborted"]);
+    });
+
+    it("revokes the grant when the client drops a real connection after the grant was made", async () => {
+      const browser = raced.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const grant = await authorize(browser, authenticator);
+      const aborter = new AbortController();
+      const gate = barrier.arm("after-claims");
+      const pending = fetch(raced.mcpUrl.replace(/\/mcp$/, "/oauth2/token"), {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: grant.code,
+          code_verifier: grant.verifier,
+          client_id: grant.clientId,
+          redirect_uri: grant.redirectUri,
+          resource: MCP_RESOURCE,
+        }).toString(),
+        signal: aborter.signal,
+      }).catch(() => undefined);
+      await gate.reached;
+      aborter.abort();
+      await pending;
+      gate.release();
+      await expect
+        .poll(async () => (await grantsOf(userId)).map((row) => row.revokedReason), { timeout: 5000 })
+        .toEqual(["exchange_aborted"]);
+    });
+
+    it("revokes the grant when the response body is cancelled before delivery", async () => {
+      const browser = stack.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const res = await rawExchange(browser, await authorize(browser, authenticator));
+      expect(res.status).toBe(200);
+      await res.body?.cancel();
+      expect((await grantsOf(userId)).map((row) => row.revokedReason)).toEqual(["exchange_aborted"]);
+    });
+
+    it("keeps the grant when the body is read to the end", async () => {
+      const browser = stack.browser();
+      const { userId, authenticator } = await seedUser(database.db);
+      const res = await rawExchange(browser, await authorize(browser, authenticator));
+      expect((await res.json()).access_token).toBeTruthy();
+      expect((await grantsOf(userId)).map((row) => row.revokedReason)).toEqual([null]);
+    });
+  });
 
   it("revokes the grant when the token response fails after the claims (undecryptable signing key)", async () => {
     await connectedUser();

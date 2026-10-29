@@ -11,9 +11,10 @@ there. Do the steps below after the first deploy of the `macros` stack (step 1.1
 In `~/projects/host-stacks` on your workstation:
 
 1. Open `scripts/backup/backup.sh`.
-2. Copy the functions from `deploy/backup/macros-backup-items.sh` in this repository: the
-   `MACROS_PG_CONTAINER` line, `backup_macros_db`, `prune_macros_dumps`, and
-   `backup_macros_tailscale`. Paste them after `backup_other_app`.
+2. Copy everything below the header comment of `deploy/backup/macros-backup-items.sh` in this
+   repository: the `MACROS_PG_CONTAINER` and `MACROS_LOCK_WAIT` lines, `backup_macros_db`,
+   `publish_macros_dump`, `prune_macros_dumps`, and `backup_macros_tailscale`. Paste them after
+   `backup_other_app`. The items need `flock` (util-linux), which Raspberry Pi OS includes.
 3. Add these lines at the end of `backup_host()`:
 
    ```
@@ -47,6 +48,10 @@ ls -l /mnt/nas/backups/host/macros-db/daily/
 The run logs `ok  macros postgres` and `ok  macros tailscale`. If the container has another name,
 set `MACROS_PG_CONTAINER` in the pasted block.
 
+`pg_restore --list` reads the dump's table of contents only. It catches a truncated or corrupt
+file, but it does not prove that the data restores. The restore test (step 5) is the real check of
+the data.
+
 To check a dump by hand:
 
 ```
@@ -57,7 +62,9 @@ docker exec -i macros-postgres-1 pg_restore --list < /mnt/nas/backups/host/macro
 
 `backup.sh` has no alert of its own. A failed item makes the run exit non-zero, and the run logs
 `ERROR: N item(s) failed: ...` to `~/backup.log`. A macros dump that `pg_restore --list` cannot
-read is deleted, not kept, so a bad night never replaces a good dump in the retention window. To
+read is deleted, not kept, so a bad night never replaces a good dump in the retention window.
+Overlapping runs take turns on `macros-db/.lock`; a run that waits longer than `MACROS_LOCK_WAIT`
+seconds (default 600) fails the item. To
 get an alert, wire the cron line to `ALERT_WEBHOOK_URL` or to the heartbeat script. That is a
 `host-stacks` change and is not part of this step.
 

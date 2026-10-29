@@ -1,29 +1,82 @@
 #!/usr/bin/env bash
-# A stand-in for the docker CLI in script tests. It records every call and answers from environment
-# variables, so deploy scripts can be exercised without a Docker daemon.
+# A stand-in for the docker CLI in script tests, so the deploy scripts run without a Docker daemon.
+# It accepts only the calls the scripts are meant to make, with their arguments, and in the restore
+# test's order. Anything else is refused with exit 97 (unexpected) or 98 (out of order). It logs
+# each call, and the phase it matched, to FAKE_DOCKER_LOG. FAKE_FAIL_PHASE=<phase> makes that phase
+# fail.
+#
+# Restore-test phases, in order: config, cleanup, up, list, restore, migrate, checks, probe (any
+# number), revoke, verify, cleanup. cleanup (compose down -v) is allowed at any point after config,
+# because the script's exit trap runs it on every failure.
+# Backup phases, no order: dump, dump-list.
 all="$*"
-printf '%s\n' "${all//$'\n'/ }" >> "${FAKE_DOCKER_LOG:-/dev/null}"
-args=" $* "
 input=""
 if [ ! -t 0 ]; then input="$(cat)"; fi
 
-case "${args}" in
-  *" config --format json "*)
-    printf '{"name": "%s", "services": {}}\n' "${FAKE_PROJECT_NAME:-macros-restore-test}" ;;
-  *" pg_dump "*)
-    [ -n "${FAKE_PG_DUMP_FAIL:-}" ] && exit 1
+log() { printf '%s\n' "$1" >> "${FAKE_DOCKER_LOG:-/dev/null}"; }
+refuse() {
+  log "REFUSED($1) ${all//$'\n'/ }"
+  echo "fake docker: $2: ${all//$'\n'/ }" >&2
+  exit "$1"
+}
+
+COMPOSE="compose --project-name macros-restore-test -f "
+PSQL="exec -T postgres psql -U macros -d macros -v ON_ERROR_STOP=1 -At"
+CONTAINER="${MACROS_PG_CONTAINER:-macros-postgres-1}"
+
+phase=""
+if [[ "${all}" == "${COMPOSE}"* ]]; then
+  rest="${all#"${COMPOSE}"}"
+  file="${rest%% *}"
+  [[ "${file}" == */deploy/compose.restore-test.yaml ]] || refuse 97 "wrong compose file"
+  command="${rest#"${file} "}"
+  case "${command}" in
+    "config --format json") phase=config ;;
+    "--profile migrate down -v") phase=cleanup ;;
+    "up -d --wait postgres") phase=up ;;
+    "exec -T postgres pg_restore --list") phase=list ;;
+    "exec -T postgres pg_restore -U macros -d macros --no-owner --exit-on-error") phase=restore ;;
+    "--profile migrate run --rm migrate") phase=migrate ;;
+    "${PSQL}")
+      if [[ "${input}" == *"WITH checks"* ]]; then phase=checks; fi ;;
+    "${PSQL} -q")
+      if [[ "${input}" == *"UPDATE user_profiles SET auth_epoch"* && "${input}" == *"COMMIT;"* ]]; then
+        phase=revoke
+      fi ;;
+    "${PSQL} -c select to_regclass("*) phase=probe ;;
+    "${PSQL} -c "*"no sessions left"*) phase=verify ;;
+  esac
+elif [ "${all}" = "exec ${CONTAINER} pg_dump -U macros -d macros -Fc" ]; then
+  phase=dump
+elif [ "${all}" = "exec -i ${CONTAINER} pg_restore --list" ]; then
+  phase=dump-list
+fi
+[ -n "${phase}" ] || refuse 97 "unexpected call"
+
+# The restore test's order, kept in a state file beside the log.
+if [[ "${phase}" != dump* ]]; then
+  state="${FAKE_DOCKER_LOG:-/dev/null}.phase"
+  last="$(cat "${state}" 2>/dev/null || echo start)"
+  case "${phase}:${last}" in
+    cleanup:start) refuse 98 "cleanup before config" ;;
+    config:start | cleanup:* | up:cleanup | list:up | restore:list | migrate:restore | checks:migrate) ;;
+    probe:checks | probe:probe | revoke:checks | revoke:probe | verify:revoke) ;;
+    *) refuse 98 "${phase} after ${last}" ;;
+  esac
+  # The first cleanup is a step of its own; later ones are the exit trap and leave the order alone.
+  if [ "${phase}" != cleanup ] || [ "${last}" = config ]; then echo "${phase}" > "${state}"; fi
+fi
+log "${phase} ${all//$'\n'/ }"
+[ "${FAKE_FAIL_PHASE:-}" = "${phase}" ] && { echo "fake docker: ${phase} failed" >&2; exit 1; }
+
+case "${phase}" in
+  config) printf '{"name": "%s", "services": {}}\n' "${FAKE_PROJECT_NAME:-macros-restore-test}" ;;
+  dump)
+    sleep "${FAKE_PG_DUMP_SLEEP:-0}"
     printf 'PGDMP fake dump\n' ;;
-  *" pg_restore "*)
-    [ -n "${FAKE_PG_RESTORE_FAIL:-}" ] && exit 1
-    exit 0 ;;
-  *" psql "*)
-    [ -n "${FAKE_PSQL_FAIL:-}" ] && { echo "ERROR: fake failure" >&2; exit 2; }
-    if [[ "${args}" == *"to_regclass"* ]]; then
-      printf 'f\n'
-    elif [[ "${input}" == *"WITH checks"* ]]; then
-      for name in one two three four five six; do printf '%s|true|ok\n' "${name}"; done | head -n "${FAKE_CHECK_ROWS:-6}"
-    elif [[ "${args}" == *"no sessions left"* ]]; then
-      printf 'no sessions left|true|0 sessions\nno active grants left|true|0 active\nno refresh tokens left|true|0 tokens\n'
-    fi ;;
-  *) exit 0 ;;
+  checks)
+    for name in one two three four five six; do printf '%s|true|ok\n' "${name}"; done | head -n "${FAKE_CHECK_ROWS:-6}" ;;
+  probe) printf 'f\n' ;;
+  verify) printf 'no sessions left|true|0 sessions\nno active grants left|true|0 active\nno refresh tokens left|true|0 tokens\n' ;;
 esac
+exit 0

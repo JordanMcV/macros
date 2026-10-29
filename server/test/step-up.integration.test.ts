@@ -1,9 +1,14 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { stepUpRoutes } from "../src/accounts/step-up.ts";
+import type { Db } from "../src/db/client.ts";
 import { oauthGrants, passkey } from "../src/db/schema.ts";
+import { log } from "../src/log.ts";
 import type { SoftAuthenticator } from "./authenticator.ts";
-import type { TestBrowser } from "./browser.ts";
+import { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { testEnv } from "./env.ts";
 import {
   authorize,
   exchangeCode,
@@ -50,6 +55,41 @@ describe.skipIf(!testDatabaseKind)(`step-up (${testDatabaseKind})`, () => {
     (await database.db.select().from(passkey).where(eq(passkey.userId, userId))).map((row) => row.id);
 
   describe("device link creation", () => {
+    it("logs the issued link once, after the commit, when the transaction is retried", async () => {
+      const { browser, authenticator } = await signedIn();
+      // The first armed transaction runs its work, then fails as a deadlock would; the retry succeeds.
+      let failNext = false;
+      const db = new Proxy(database.db, {
+        get(target, property, receiver) {
+          if (property !== "transaction") return Reflect.get(target, property, receiver);
+          return (run: Parameters<Db["transaction"]>[0]) => {
+            if (!failNext) return target.transaction(run);
+            failNext = false;
+            return target.transaction(async (tx) => {
+              await run(tx);
+              throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+            });
+          };
+        },
+      });
+      const app = new Hono().route("/", stepUpRoutes({ ...stack.deps, db }));
+      const flaky = new TestBrowser(app, testEnv.PUBLIC_ORIGIN, browser.ip);
+      for (const [name, value] of browser.cookies) flaky.cookies.set(name, value);
+      const assertion = await stepUp(flaky, authenticator, "device_link.create");
+      const info = vi.spyOn(log, "info");
+      try {
+        failNext = true;
+        const res = await flaky.json("/api/account/device-links", { step_up: assertion });
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        expect(failNext).toBe(false);
+        expect(
+          info.mock.calls.filter(([message]) => message === "[Accounts] Device link issued"),
+        ).toHaveLength(1);
+      } finally {
+        info.mockRestore();
+      }
+    });
+
     it("needs a step-up", async () => {
       const { browser } = await signedIn();
       expect((await browser.json("/api/account/device-links", {})).body.error).toBe("step_up_required");
