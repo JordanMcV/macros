@@ -27,6 +27,10 @@ if (bootstrapLink) {
   });
 }
 
+if (!config.OFF_USER_AGENT_CONTACT) {
+  log.info("[Foods] Open Food Facts barcode lookup is disabled: OFF_USER_AGENT_CONTACT is not set");
+}
+
 const hostname = "0.0.0.0";
 const servers = [
   serve({ fetch: createPublicApp(deps).fetch, hostname, port: PUBLIC_PORT }, (info) =>

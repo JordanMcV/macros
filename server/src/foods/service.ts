@@ -24,12 +24,15 @@ import type { FoodHistory } from "../repository/diary.ts";
 import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
 import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
+import type { BarcodeLookup } from "./barcode-lookup.ts";
 import { matchFlags, queryTerms } from "./match.ts";
 
 export interface FoodServiceDeps {
   db: Executor;
   scope: UserScope;
   now: () => Date;
+  // The Open Food Facts lookup on a barcode miss; undefined when disabled.
+  barcodeLookup?: BarcodeLookup;
 }
 
 export type FoodError = { code: string; message: string } & Record<string, unknown>;
@@ -66,6 +69,17 @@ export function foodService(deps: FoodServiceDeps) {
     return foods.map((food) => presentFood(food, servings.get(food.id) ?? [], history.has(food.id)));
   }
 
+  // A local miss asks Open Food Facts once, then reads again through the same visibility rules, so
+  // a stored product that is out of scope stays hidden like any other.
+  async function findBarcode(barcode: string): Promise<Food[]> {
+    const local = await data.foods.findByBarcode(barcode);
+    if (local.length > 0 || !deps.barcodeLookup) {
+      return local;
+    }
+    const outcome = await deps.barcodeLookup.lookup(scope.userId, barcode);
+    return outcome === "stored" ? data.foods.findByBarcode(barcode) : local;
+  }
+
   return {
     // Text or barcode search (SDD 11.6): visibility and scope in the repository, trigram candidates,
     // then the tiered re-ranker with the user's history.
@@ -80,7 +94,7 @@ export function foodService(deps: FoodServiceDeps) {
       }
       const candidates: Array<Food & { similarity: number }> =
         barcode !== undefined
-          ? (await data.foods.findByBarcode(barcode)).map((food) => ({ ...food, similarity: 1 }))
+          ? (await findBarcode(barcode)).map((food) => ({ ...food, similarity: 1 }))
           : await data.foods.search(query ?? "", SEARCH_CANDIDATES);
       const history = await data.history.forFoods(candidates.map((food) => food.id));
       const terms = queryTerms(query ?? "");

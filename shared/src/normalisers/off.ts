@@ -1,4 +1,5 @@
-import type { Basis, NutrientKey } from "@macros/shared";
+import type { NutrientKey } from "../nutrients.ts";
+import type { Basis } from "../quantity.ts";
 import {
   cleanText,
   type FoodDraft,

@@ -1,12 +1,22 @@
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { auditEvents, oauthGrants, passkey, userProfiles } from "../db/schema.ts";
+import {
+  auditEvents,
+  dayRecords,
+  diaryEntries,
+  foodServings,
+  foods,
+  goals,
+  oauthGrants,
+  passkey,
+  userProfiles,
+} from "../db/schema.ts";
 
 type Executor = Pick<Db, "select">;
 type Row = Record<string, unknown>;
 
-// One section per kind of data the user owns. M2 adds the diary, foods, goals, and day records here;
-// both formats pick new sections up without other changes.
+// One section per kind of data the user owns; both formats pick new sections up without other
+// changes. Every query filters on the user, and no section carries key material or tokens.
 export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => Promise<Row[]>> = {
   profile: (db, userId) =>
     db
@@ -42,6 +52,115 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
       })
       .from(oauthGrants)
       .where(eq(oauthGrants.userId, userId)),
+  // Every entry, deleted ones included, with the snapshot it was computed from.
+  diary_entries: (db, userId) =>
+    db
+      .select({
+        id: diaryEntries.id,
+        local_date: diaryEntries.localDate,
+        meal: diaryEntries.meal,
+        food_id: diaryEntries.foodId,
+        serving_id: diaryEntries.servingId,
+        quantity: diaryEntries.quantity,
+        quantity_unit: diaryEntries.quantityUnit,
+        amount: diaryEntries.amount,
+        energy_kcal: diaryEntries.energyKcal,
+        energy_kj: diaryEntries.energyKj,
+        fat_g: diaryEntries.fatG,
+        saturates_g: diaryEntries.saturatesG,
+        carbohydrate_g: diaryEntries.carbohydrateG,
+        sugars_g: diaryEntries.sugarsG,
+        fibre_g: diaryEntries.fibreG,
+        protein_g: diaryEntries.proteinG,
+        salt_g: diaryEntries.saltG,
+        basis_snapshot: diaryEntries.basisSnapshot,
+        conversion: diaryEntries.conversion,
+        food_label: diaryEntries.foodLabel,
+        serving_label: diaryEntries.servingLabel,
+        source_revision: diaryEntries.sourceRevision,
+        normaliser_version: diaryEntries.normaliserVersion,
+        client: diaryEntries.client,
+        operation_id: diaryEntries.operationId,
+        version: diaryEntries.version,
+        deleted_at: diaryEntries.deletedAt,
+        recorded_at: diaryEntries.recordedAt,
+        resolved_time_zone: diaryEntries.resolvedTimeZone,
+        created_at: diaryEntries.createdAt,
+      })
+      .from(diaryEntries)
+      .where(eq(diaryEntries.userId, userId))
+      .orderBy(asc(diaryEntries.localDate), asc(diaryEntries.recordedAt), asc(diaryEntries.id)),
+  day_records: (db, userId) =>
+    db
+      .select({
+        id: dayRecords.localDate,
+        local_date: dayRecords.localDate,
+        water_ml: dayRecords.waterMl,
+        exercise_kcal: dayRecords.exerciseKcal,
+        notes: dayRecords.notes,
+        completed_at: dayRecords.completedAt,
+        edited_after_completion: dayRecords.editedAfterCompletion,
+        created_at: dayRecords.createdAt,
+      })
+      .from(dayRecords)
+      .where(eq(dayRecords.userId, userId))
+      .orderBy(asc(dayRecords.localDate)),
+  goals: (db, userId) =>
+    db
+      .select({
+        id: goals.effectiveFrom,
+        effective_from: goals.effectiveFrom,
+        energy_kcal: goals.energyKcal,
+        protein_g: goals.proteinG,
+        carbohydrate_g: goals.carbohydrateG,
+        fat_g: goals.fatG,
+        created_at: goals.createdAt,
+      })
+      .from(goals)
+      .where(eq(goals.userId, userId))
+      .orderBy(asc(goals.effectiveFrom)),
+  custom_foods: (db, userId) =>
+    db
+      .select({
+        id: foods.id,
+        name: foods.name,
+        brand: foods.brand,
+        barcode: foods.barcode,
+        basis: foods.basis,
+        energy_kcal: foods.energyKcal,
+        energy_kj: foods.energyKj,
+        fat_g: foods.fatG,
+        saturates_g: foods.saturatesG,
+        carbohydrate_g: foods.carbohydrateG,
+        sugars_g: foods.sugarsG,
+        fibre_g: foods.fibreG,
+        protein_g: foods.proteinG,
+        salt_g: foods.saltG,
+        nutrient_meta: foods.nutrientMeta,
+        preparation: foods.preparation,
+        retired_at: foods.retiredAt,
+        created_at: foods.createdAt,
+      })
+      .from(foods)
+      .where(eq(foods.ownerUserId, userId))
+      .orderBy(asc(foods.name), asc(foods.id)),
+  custom_food_servings: (db, userId) =>
+    db
+      .select({
+        id: foodServings.id,
+        food_id: foodServings.foodId,
+        label: foodServings.label,
+        amount: foodServings.amount,
+        unit: foodServings.unit,
+        grams: foodServings.grams,
+        ml: foodServings.ml,
+        retired_at: foodServings.retiredAt,
+        created_at: foodServings.createdAt,
+      })
+      .from(foodServings)
+      .innerJoin(foods, eq(foods.id, foodServings.foodId))
+      .where(eq(foods.ownerUserId, userId))
+      .orderBy(asc(foodServings.foodId), asc(foodServings.createdAt), asc(foodServings.id)),
   audit: (db, userId) =>
     db
       .select({
@@ -65,15 +184,15 @@ export async function collectExport(db: Executor, userId: string): Promise<Recor
   return Object.fromEntries(entries);
 }
 
-const csvCell = (value: unknown) => {
+export const csvCell = (value: unknown) => {
   const text =
     value instanceof Date
       ? value.toISOString()
       : typeof value === "object" && value !== null
         ? JSON.stringify(value)
         : String(value ?? "");
-  // A leading =, +, - or @ would run as a formula in a spreadsheet.
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  // A leading =, +, -, @, tab, or carriage return would run as a formula in a spreadsheet.
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 

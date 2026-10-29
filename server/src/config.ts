@@ -82,6 +82,19 @@ const configSchema = z
       )
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
+    // The contact in the User-Agent of Open Food Facts lookups, as OFF asks: an email address or an
+    // https URL the user chooses. Unset or empty disables the on-demand barcode lookup.
+    OFF_USER_AGENT_CONTACT: z
+      .string()
+      .optional()
+      .transform((value) => value?.trim() || undefined)
+      .pipe(
+        z
+          .string()
+          .max(200)
+          .regex(/^[\x21-\x27\x2a-\x7e]+$/, "must be one printable token, without spaces or parentheses")
+          .optional(),
+      ),
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()

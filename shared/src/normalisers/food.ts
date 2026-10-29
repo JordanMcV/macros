@@ -1,5 +1,4 @@
 import {
-  type Basis,
   checkNutrients,
   type DeclaredNutrients,
   deriveNutrients,
@@ -8,9 +7,10 @@ import {
   type NutrientKey,
   type NutrientMeta,
   type Nutrients,
-  normaliseSearchText,
   type Preparation,
-} from "@macros/shared";
+} from "../nutrients.ts";
+import type { Basis } from "../quantity.ts";
+import { normaliseSearchText } from "../search.ts";
 
 export type SourceId = "off" | "cofid";
 
