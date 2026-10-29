@@ -7,8 +7,11 @@ import type { SessionUser } from "../http/session.ts";
 // is built from it once per request; no method takes a user id, so every user-owned query is scoped.
 export interface UserScope {
   userId: string;
-  // "web", or the OAuth client id of an MCP connection.
+  // The stable client key that scopes idempotency keys and operations: "web" for the browser, or the
+  // verified OAuth client_id of an MCP connection. Never a display name, which two clients can share.
   client: string;
+  // What entries show as their source, for example "Claude". Display only.
+  clientLabel: string;
   grantId: string | null;
 }
 
@@ -16,12 +19,28 @@ export interface UserScope {
 // savepoint when the executor is already one.
 export type Executor = Pick<Db, "select" | "insert" | "update" | "execute" | "transaction">;
 
+export const WEB_CLIENT = "web";
+
 export function webScope(user: SessionUser): UserScope {
-  return { userId: user.id, client: "web", grantId: null };
+  return { userId: user.id, client: WEB_CLIENT, clientLabel: "web", grantId: null };
 }
 
-export function mcpScope(extra: { userId: string; grantId: string }, clientId: string): UserScope {
-  return { userId: extra.userId, client: clientId, grantId: extra.grantId };
+// The transport passes the verified client_id (from the token's azp) and the client's display name.
+// CIMD client ids are https URLs, so none can equal the browser's key; the check keeps it that way.
+export function mcpScope(
+  extra: { userId: string; grantId: string },
+  clientId: string,
+  clientLabel: string,
+): UserScope {
+  if (clientId === WEB_CLIENT || clientId.trim() === "") {
+    throw new Error(`Invalid MCP client id: ${JSON.stringify(clientId)}`);
+  }
+  return {
+    userId: extra.userId,
+    client: clientId,
+    clientLabel: clientLabel.slice(0, 100) || clientId.slice(0, 100),
+    grantId: extra.grantId,
+  };
 }
 
 // The database clock. Inside a transaction it is the transaction's start, so every check in it agrees.

@@ -15,7 +15,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // wait, then act on what the first transaction committed.
 describe.skipIf(testDatabaseKind !== "postgres")("day locks under contention (postgres)", () => {
   let database: TestDatabase;
-  const scope: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let foodId = "";
   const diary = () =>
     diaryService({ db: database.db, scope, timeZone: "Europe/Dublin", now: () => new Date() });

@@ -172,7 +172,7 @@ export function diaryService(deps: DiaryServiceDeps) {
                 code: "food_not_found",
                 message: "No food with this id.",
                 item: index,
-                food_id: item.food_id,
+                food_ids: [item.food_id],
               });
             }
             // New logs use live servings only (servings() leaves out retired ones).

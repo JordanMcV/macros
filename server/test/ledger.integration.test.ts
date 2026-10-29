@@ -8,7 +8,12 @@ import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./databa
 
 describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const scope: UserScope = { userId: randomUUID(), client: "claude-client", grantId: null };
+  const scope: UserScope = {
+    userId: randomUUID(),
+    client: "claude-client",
+    clientLabel: "Claude",
+    grantId: null,
+  };
   let foodId = "";
 
   const logEntry = async ({ data, operationId, resolved }: MutationContext) => {

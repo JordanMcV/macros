@@ -120,7 +120,7 @@ export function entriesFor(executor: Executor, scope: UserScope) {
         }
         const rows = await tx
           .insert(diaryEntries)
-          .values(inputs.map((input) => ({ ...input, userId: scope.userId, client: scope.client })))
+          .values(inputs.map((input) => ({ ...input, userId: scope.userId, client: scope.clientLabel })))
           .returning();
         return { ok: true, value: rows };
       });

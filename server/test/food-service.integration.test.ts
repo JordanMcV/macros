@@ -41,8 +41,8 @@ function validFoods<T extends { foods: unknown[] }>(value: T): T {
 
 describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const alice: UserScope = { userId: randomUUID(), client: "web", grantId: null };
-  const bob: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const alice: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+  const bob: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let a: FoodService;
   let b: FoodService;
   let aliceDiary: DiaryService;

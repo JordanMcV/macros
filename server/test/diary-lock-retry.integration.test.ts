@@ -36,7 +36,7 @@ const key = () => `retry-key-${String(++keyCounter).padStart(6, "0")}`;
 
 describe.skipIf(!testDatabaseKind)(`day locks follow a moved entry (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const scope: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let foodId = "";
   const diary = () =>
     diaryService({ db: database.db, scope, timeZone: "Europe/Dublin", now: () => new Date() });

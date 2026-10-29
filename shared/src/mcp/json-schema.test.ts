@@ -11,19 +11,24 @@ const key = "req-2026-10-26-0001";
 const invalidInputs: Record<string, Array<Record<string, unknown>>> = {
   search_foods: [{}, { query: "oats", barcode: "5099349001102" }],
   log_foods: [
-    { idempotency_key: key, date: "tomorrow", meal: "lunch", items: [{ food_id: "f", grams: 50 }] },
+    {
+      idempotency_key: key,
+      date: "tomorrow",
+      meal: "lunch",
+      items: [{ food_id: "00000000-0000-4000-8000-0000000000f4", grams: 50 }],
+    },
     {
       idempotency_key: key,
       date: "today",
       time_zone: "+01:00",
       meal: "lunch",
-      items: [{ food_id: "f", grams: 50 }],
+      items: [{ food_id: "00000000-0000-4000-8000-0000000000f4", grams: 50 }],
     },
     {
       idempotency_key: key,
       date: "today",
       meal: "lunch",
-      items: [{ food_id: "f", grams: 50, millilitres: 50 }],
+      items: [{ food_id: "00000000-0000-4000-8000-0000000000f4", grams: 50, millilitres: 50 }],
     },
   ],
   quick_add: [{ idempotency_key: key, date: "Today", meal: "snacks", label: "Cake", energy_kcal: 350 }],
@@ -38,8 +43,13 @@ const invalidInputs: Record<string, Array<Record<string, unknown>>> = {
     },
     { idempotency_key: key, name: "Bar", values_per: "100g", nutrients: { protein_g: 10 } },
   ],
-  update_entry: [{ idempotency_key: key, entry_id: "e_1", version: 3 }],
-  delete_entries: [{ idempotency_key: key, entry_ids: ["e_1", "e_1"] }],
+  update_entry: [{ idempotency_key: key, entry_id: "00000000-0000-4000-8000-0000000000e1", version: 3 }],
+  delete_entries: [
+    {
+      idempotency_key: key,
+      entry_ids: ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e1"],
+    },
+  ],
   copy_meal: [{ idempotency_key: key, from_date: "tomorrow", to_date: "today" }],
   set_day: [{ idempotency_key: key, date: "today" }],
   undo: [{ idempotency_key: key }],
@@ -55,8 +65,12 @@ const validInputs: Record<string, Record<string, unknown>> = {
     time_zone: "America/Argentina/Buenos_Aires",
     meal: "lunch",
     items: [
-      { food_id: "f_bread", serving_id: "s_81", count: 2 },
-      { food_id: "f_coke", millilitres: 330 },
+      {
+        food_id: "00000000-0000-4000-8000-0000000000f1",
+        serving_id: "00000000-0000-4000-8000-0000000000c1",
+        count: 2,
+      },
+      { food_id: "00000000-0000-4000-8000-0000000000f2", millilitres: 330 },
     ],
   },
   quick_add: {
@@ -73,11 +87,19 @@ const validInputs: Record<string, Record<string, unknown>> = {
     serving: { label: "1 bar (35 g)", grams: 35 },
     nutrients: { energy_kj: 600 },
   },
-  update_entry: { idempotency_key: key, entry_id: "e_1", version: 3, meal: "dinner" },
-  delete_entries: { idempotency_key: key, entry_ids: ["e_1", "e_2"] },
+  update_entry: {
+    idempotency_key: key,
+    entry_id: "00000000-0000-4000-8000-0000000000e1",
+    version: 3,
+    meal: "dinner",
+  },
+  delete_entries: {
+    idempotency_key: key,
+    entry_ids: ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2"],
+  },
   copy_meal: { idempotency_key: key, from_date: "yesterday", to_date: "today" },
   set_day: { idempotency_key: key, date: "2026-10-26", notes: null },
-  undo: { idempotency_key: key, operation_id: "op_1" },
+  undo: { idempotency_key: key, operation_id: "00000000-0000-4000-8000-0000000000a1" },
   get_day: { date: "today", time_zone: "UTC" },
   get_summary: { from: "2026-10-01", to: "2026-10-31", time_zone: "Etc/GMT+1" },
 };

@@ -45,7 +45,7 @@ function offStub(products: Map<string, Record<string, unknown>>) {
 
 describe.skipIf(!testDatabaseKind)(`barcode lookup (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const scope: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   const products = new Map<string, Record<string, unknown>>();
   let fetch: ReturnType<typeof offStub>;
 

@@ -11,8 +11,8 @@ const BARCODE = "5099349001102";
 
 describe.skipIf(!testDatabaseKind)(`data access layer (${testDatabaseKind})`, () => {
   let database: TestDatabase;
-  const alice: UserScope = { userId: randomUUID(), client: "web", grantId: null };
-  const bob: UserScope = { userId: randomUUID(), client: "web", grantId: null };
+  const alice: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+  const bob: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
   let a: DataAccess;
   let b: DataAccess;
   const ids = {
