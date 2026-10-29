@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Grant, Passkey } from "../api/contract.ts";
 import { browser } from "../lib/browser.ts";
+import { GOALS } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { ACCOUNT, renderApp } from "../test/render.tsx";
 import { mockWebAuthn } from "../test/webauthn.ts";
@@ -46,6 +47,7 @@ function accountRoutes(overrides = {}) {
     "GET /api/account/passkeys": json({ passkeys: PASSKEYS }),
     "GET /api/account/grants": json({ grants: GRANTS }),
     "POST /api/account/step-up": json({ options: { challenge: "s1" } }),
+    "GET /api/goals": json(GOALS),
     ...overrides,
   });
 }

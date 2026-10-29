@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { contractProblems } from "./contract.ts";
 
 export interface Call {
   method: string;
@@ -16,12 +17,19 @@ export const json = (body: unknown, status = 200): Reply => ({ status, body });
 // The API client turns a thrown fetch into a network error that a page may show quietly, so the
 // mock also records each unmatched request, and test/setup.ts fails the test after it runs.
 const unmatched: string[] = [];
+// Diary API calls whose request or response breaks the contract (test/contract.ts).
+const violations: string[] = [];
 
 export function takeUnmatchedRequests() {
   return unmatched.splice(0);
 }
 
-// Routes are "METHOD /path" without the query string. An unmatched request fails the test.
+export function takeContractViolations() {
+  return violations.splice(0);
+}
+
+// Routes are "METHOD /path" without the query string, or "METHOD /prefix/*". An unmatched request
+// fails the test.
 export function mockFetch(routes: Record<string, Handler | Reply>) {
   const calls: Call[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -36,7 +44,12 @@ export function mockFetch(routes: Record<string, Handler | Reply>) {
       body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
     };
     calls.push(call);
-    const route = routes[`${method} ${path}`];
+    // A key ending in "/*" matches any path below it.
+    const route =
+      routes[`${method} ${path}`] ??
+      Object.entries(routes).find(
+        ([key]) => key.endsWith("/*") && `${method} ${path}`.startsWith(key.slice(0, -1)),
+      )?.[1];
     if (!route) {
       unmatched.push(`${method} ${url}`);
       throw new Error(`Unexpected request: ${method} ${url}`);
@@ -44,6 +57,8 @@ export function mockFetch(routes: Record<string, Handler | Reply>) {
     const reply = typeof route === "function" ? await route(call) : route;
     if (reply instanceof Response) return reply;
     const status = reply.status ?? 200;
+    if (status !== 204)
+      violations.push(...contractProblems(method, path, call.body, status, reply.body ?? null));
     const body = status === 204 ? null : JSON.stringify(reply.body ?? null);
     return new Response(body, {
       status,

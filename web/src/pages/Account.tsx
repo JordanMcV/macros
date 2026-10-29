@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { ExportFormat, Grant, Passkey } from "../api/contract.ts";
+import { AppShell } from "../components/AppShell.tsx";
 import { LockIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading, SuccessMessage } from "../components/ui.tsx";
 import { browser } from "../lib/browser.ts";
+import { formatKcal, formatLongDay, formatNutrient, MACROS, NUTRIENT_LABEL } from "../lib/diary.ts";
 import { describeError } from "../lib/errors.ts";
 import { focusElement } from "../lib/focus.ts";
 import { formatDate, timeAgo } from "../lib/format.ts";
@@ -226,6 +228,35 @@ function ConnectedAppsSection() {
   );
 }
 
+function GoalsSection() {
+  const goals = useQuery(queries.goals);
+  const current = goals.data?.current;
+  return (
+    <section aria-labelledby="goals-title" className="card card--padded card--row">
+      <span className="card__text">
+        <h2 id="goals-title">Daily goals</h2>
+        <span className="small muted">
+          {goals.isPending
+            ? "Loading…"
+            : goals.isError
+              ? describeError(goals.error)
+              : current
+                ? `${formatKcal(current.energy_kcal ?? 0)} kcal${MACROS.map((key) =>
+                    current[key] === null
+                      ? ""
+                      : ` · ${NUTRIENT_LABEL[key].charAt(0)} ${formatNutrient(key, current[key] as number)} g`,
+                  ).join("")}, from ${formatLongDay(current.effective_from)}`
+                : "No goal yet."}
+        </span>
+      </span>
+      <Link to="/goals" className="text-14 link-target">
+        {current ? "Change" : "Set a goal"}
+        <span className="visually-hidden"> daily goals</span>
+      </Link>
+    </section>
+  );
+}
+
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -284,7 +315,7 @@ export function AccountPage() {
   });
 
   return (
-    <div>
+    <AppShell>
       <header className="app-header">
         <div className="app-header__inner">
           <h1>Account</h1>
@@ -302,6 +333,7 @@ export function AccountPage() {
         </p>
         <PasskeysSection />
         <ConnectedAppsSection />
+        <GoalsSection />
         <ExportSection />
         <button
           type="button"
@@ -313,6 +345,6 @@ export function AccountPage() {
         </button>
         <ErrorMessage>{signOut.isError && describeError(signOut.error)}</ErrorMessage>
       </main>
-    </div>
+    </AppShell>
   );
 }

@@ -1,12 +1,12 @@
 import { addDays, localDate } from "@macros/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { contract, matches } from "../../web/src/test/contract.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { webScope } from "../src/repository/index.ts";
 import type { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { seedUser, signIn } from "./flows.ts";
 import { type Stack, startStack } from "./stack.ts";
-import { contract, matches } from "./web-contract.ts";
 
 let keys = 0;
 const key = () => `goals-api-${String(++keys).padStart(6, "0")}`;
