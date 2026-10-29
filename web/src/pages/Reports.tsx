@@ -126,6 +126,7 @@ function EnergyChart({ report, today, period }: { report: Report; today: string;
       <details className="chart-table">
         <summary>Daily values</summary>
         <table className="table table--compact">
+          <caption className="visually-hidden">Daily energy</caption>
           <thead>
             <tr>
               <th scope="col">Day</th>
@@ -193,6 +194,7 @@ function MacroSplit({ report }: { report: Report }) {
         ))}
       </div>
       <table className="table table--compact split-table">
+        <caption className="visually-hidden">Macros per day</caption>
         <thead>
           <tr>
             <th scope="col">Macro</th>

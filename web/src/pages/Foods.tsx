@@ -232,7 +232,9 @@ export function CreateFoodPage({ date, meal }: { date?: string; meal?: Meal }) {
           </fieldset>
           <div className="field-grid">
             <div className="field">
-              <label htmlFor={id("serving-label")}>Serving{form.valuesPer === "serving" ? " *" : ""}</label>
+              <label htmlFor={id("serving-label")}>
+                Serving name{form.valuesPer === "serving" ? " *" : ""}
+              </label>
               <input
                 id={id("serving-label")}
                 className="input"

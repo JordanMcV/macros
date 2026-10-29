@@ -130,11 +130,13 @@ export function GoalsPage() {
       <header className="app-header">
         <div className="app-header__inner">
           <h1>Daily goals</h1>
-          <span className="text-14 muted">
-            {goals.data?.current
-              ? `${describeGoal(goals.data.current)}, from ${formatDay(goals.data.current.effective_from)}`
-              : "No goal yet."}
-          </span>
+          {goals.data && (
+            <span className="text-14 muted">
+              {goals.data.current
+                ? `${describeGoal(goals.data.current)}, from ${formatDay(goals.data.current.effective_from)}`
+                : "No goal yet."}
+            </span>
+          )}
         </div>
       </header>
       <main className="app-main">

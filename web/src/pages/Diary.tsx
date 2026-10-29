@@ -672,9 +672,15 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
           ))}
         </ul>
       )}
-      <Link to="/diary/$date/add" params={{ date: day.date }} search={{ meal }} className="meal__add">
+      <Link
+        to="/diary/$date/add"
+        params={{ date: day.date }}
+        search={{ meal }}
+        className="meal__add"
+        aria-label={`Add food to ${MEAL_LABEL[meal].toLowerCase()}`}
+      >
         <PlusIcon size={18} />
-        Add food<span className="visually-hidden"> to {MEAL_LABEL[meal].toLowerCase()}</span>
+        Add food
       </Link>
     </section>
   );
@@ -704,14 +710,19 @@ function DayFooter({ day }: { day: Day }) {
     undoable: false,
   });
 
+  // The last value sent, so Enter followed by blur, or a blur before the refetch, sends it once.
+  const saved = useRef({ exercise: day.exercise_kcal ?? 0, notes: day.notes ?? null });
   const saveExercise = () => {
     const value = Number(exercise);
-    if (exercise.trim() !== "" && value >= 0 && value !== (day.exercise_kcal ?? 0))
-      setDay.run({ exercise_kcal: value });
+    if (exercise.trim() === "" || !(value >= 0) || value === saved.current.exercise) return;
+    saved.current.exercise = value;
+    setDay.run({ exercise_kcal: value });
   };
   const saveNotes = () => {
     const value = notes.trim() === "" ? null : notes;
-    if (value !== (day.notes ?? null)) setDay.run({ notes: value });
+    if (value === saved.current.notes) return;
+    saved.current.notes = value;
+    setDay.run({ notes: value });
   };
 
   return (
@@ -721,12 +732,13 @@ function DayFooter({ day }: { day: Day }) {
           <span className="day-footer__label">Water</span>
           <span className="day-footer__value">{new Intl.NumberFormat("en-GB").format(water)} ml</span>
           <button
+            aria-label={`+ ${WATER_STEP_ML} ml water`}
             type="button"
             className="btn btn--small"
             disabled={setDay.isPending}
             onClick={() => setDay.run({ water_ml: water + WATER_STEP_ML })}
           >
-            + {WATER_STEP_ML} ml<span className="visually-hidden"> water</span>
+            + {WATER_STEP_ML} ml
           </button>
         </div>
         <div className="day-footer__row">
