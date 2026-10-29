@@ -1,52 +1,59 @@
+import { mcpSchemas } from "@macros/shared";
 import { type AuthInfo, createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { oauthClient, userProfiles } from "../db/schema.ts";
 import { describeError, log } from "../log.ts";
+import { mcpScope } from "../repository/index.ts";
 import { type GateDeps, mcpGate, resourceMetadataUrl } from "./gate.ts";
+import { type McpCaller, registerDiaryTools } from "./tools.ts";
 
-// Placeholder until M2 adds the diary tools (SDD 13.2). It proves the gate and the transport.
-function buildServer(authInfo: AuthInfo | undefined) {
-  const userId = authInfo?.extra?.userId;
-  if (typeof userId !== "string") throw new Error("MCP request without a verified user");
-  const server = new McpServer({ name: "macros", version: "0.1.0" });
-  server.registerTool(
-    "whoami",
-    {
-      title: "Who am I",
-      description: "Return the macros user and connection this token belongs to.",
-      inputSchema: z.object({}),
-      outputSchema: z.object({ user_id: z.string(), grant_id: z.string(), scopes: z.array(z.string()) }),
-      annotations: { readOnlyHint: true },
-    },
-    async () => {
-      const result = {
-        user_id: userId,
-        grant_id: String(authInfo?.extra?.grantId),
-        scopes: authInfo?.scopes ?? [],
-      };
-      return { content: [{ type: "text", text: "Connected." }], structuredContent: result };
-    },
-  );
+interface CallerExtra {
+  caller: McpCaller;
+}
+
+// One server instance per request, for the token's user (SDD 13).
+function buildServer(deps: GateDeps, authInfo: AuthInfo | undefined) {
+  const caller = (authInfo?.extra as CallerExtra | undefined)?.caller;
+  if (!caller) throw new Error("MCP request without a verified caller");
+  const server = new McpServer({ name: "macros", version: "0.2.0" });
+  registerDiaryTools(server, deps.db, caller);
   return server;
 }
 
-// Stateless Streamable HTTP, POST only. One server instance per request, scoped to the token's user.
+// The diary records each write's client by the connected app's name, for example "Claude".
+async function callerOf(deps: GateDeps, userId: string, grantId: string, clientId: string, scopes: string[]) {
+  const [[profile], [client]] = await Promise.all([
+    deps.db
+      .select({ timeZone: userProfiles.timeZone })
+      .from(userProfiles)
+      .where(eq(userProfiles.userId, userId)),
+    deps.db.select({ name: oauthClient.name }).from(oauthClient).where(eq(oauthClient.clientId, clientId)),
+  ]);
+  if (!profile) throw new Error("MCP caller without a profile");
+  const clientName = (client?.name || clientId).slice(0, mcpSchemas.LABEL_MAX);
+  return { scope: mcpScope({ userId, grantId }, clientName), timeZone: profile.timeZone, scopes };
+}
+
+// Stateless Streamable HTTP, POST only.
 export function mcpRoute(deps: GateDeps) {
-  const handler = createMcpHandler((ctx) => buildServer(ctx.authInfo), {
+  const handler = createMcpHandler((ctx) => buildServer(deps, ctx.authInfo), {
     legacy: deps.config.MCP_LEGACY,
     onerror: (error) => log.warn("[MCP] Request rejected or failed", describeError(error)),
   });
-  const gate = mcpGate(deps, (request, claims) =>
-    handler.fetch(request, {
+  const gate = mcpGate(deps, async (request, claims) => {
+    const scopes = typeof claims.scope === "string" ? claims.scope.split(" ") : [];
+    const caller = await callerOf(deps, String(claims.sub), String(claims.gid), String(claims.azp), scopes);
+    return handler.fetch(request, {
       authInfo: {
         token: request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "",
         clientId: String(claims.azp),
-        scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
+        scopes,
         expiresAt: typeof claims.exp === "number" ? claims.exp : undefined,
         resourceMetadataUrl: resourceMetadataUrl(deps.config),
-        extra: { userId: claims.sub, grantId: claims.gid },
+        extra: { caller } satisfies CallerExtra,
       },
-    }),
-  );
+    });
+  });
   return (request: Request) =>
     request.method === "POST"
       ? gate(request)

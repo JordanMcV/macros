@@ -1,8 +1,9 @@
+import { quickAdd } from "@macros/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { revokeGrant } from "../src/auth/grants.ts";
-import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
+import { auditEvents, oauthCodeReplays, oauthGrants, operations, userProfiles } from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
 import {
@@ -85,9 +86,17 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     const second = await refresh(browser, first.body.refresh_token);
     expect(jwtClaims(first.body.access_token).gid).toBe(gid);
     expect(jwtClaims(second.body.access_token).gid).toBe(gid);
-    const res = await mcp(second.body.access_token);
+    const res = await callTool(stack.mcpUrl, second.body.access_token, "quick_add", {
+      idempotency_key: "grant-binding-0001",
+      date: "2026-10-26",
+      meal: "snacks",
+      label: "Tea",
+      energy_kcal: 20,
+    });
     expect(res.status, String(res.error)).toBe(200);
-    expect(res.result?.structuredContent).toMatchObject({ grant_id: gid });
+    const { operation_id: operationId } = quickAdd.outputSchema.parse(res.result?.structuredContent);
+    const [operation] = await database.db.select().from(operations).where(eq(operations.id, operationId));
+    expect(operation?.grantId).toBe(gid);
   });
 
   it("answers 401 with a resource_metadata challenge when there is no token", async () => {
