@@ -1,7 +1,7 @@
 import { normaliseSearchText } from "@macros/shared";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { foodServings, foods } from "../db/schema.ts";
-import { type Executor, foodAccessible, foodSearchable, type UserScope } from "./scope.ts";
+import { type Executor, foodAccessible, foodSearchable, foodVisible, type UserScope } from "./scope.ts";
 
 export type Food = typeof foods.$inferSelect;
 export type FoodServing = typeof foodServings.$inferSelect;
@@ -34,12 +34,12 @@ export const SEARCH_QUERY_MAX = 200;
 
 export function foodsFor(executor: Executor, scope: UserScope) {
   return {
-    // Direct-id lookup applies the same rules as search (SDD 10.6).
+    // Direct lookups use foodVisible: out-of-scope foods are found by id and exact barcode.
     async find(id: string): Promise<Food | null> {
       const [row] = await executor
         .select()
         .from(foods)
-        .where(and(eq(foods.id, id), foodSearchable(scope)));
+        .where(and(eq(foods.id, id), foodVisible(scope)));
       return row ?? null;
     },
 
@@ -47,7 +47,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
       return executor
         .select()
         .from(foods)
-        .where(and(eq(foods.barcode, barcode), foodSearchable(scope)))
+        .where(and(eq(foods.barcode, barcode), foodVisible(scope)))
         .orderBy(asc(foods.kind), asc(foods.id));
     },
 
@@ -82,7 +82,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .select({ serving: foodServings })
         .from(foodServings)
         .innerJoin(foods, eq(foods.id, foodServings.foodId))
-        .where(and(eq(foodServings.foodId, foodId), isNull(foodServings.retiredAt), foodSearchable(scope)))
+        .where(and(eq(foodServings.foodId, foodId), isNull(foodServings.retiredAt), foodVisible(scope)))
         .orderBy(asc(foodServings.createdAt), asc(foodServings.id))
         .then((rows) => rows.map((row) => row.serving));
     },
@@ -98,7 +98,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .from(foodServings)
         .innerJoin(foods, eq(foods.id, foodServings.foodId))
         .where(
-          and(inArray(foodServings.foodId, [...ids]), isNull(foodServings.retiredAt), foodSearchable(scope)),
+          and(inArray(foodServings.foodId, [...ids]), isNull(foodServings.retiredAt), foodVisible(scope)),
         )
         .orderBy(asc(foodServings.createdAt), asc(foodServings.id));
       for (const { serving } of rows) {
@@ -112,7 +112,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
       return executor
         .select()
         .from(foods)
-        .where(and(eq(foods.ownerUserId, scope.userId), foodSearchable(scope)))
+        .where(and(eq(foods.ownerUserId, scope.userId), foodVisible(scope)))
         .orderBy(asc(foods.name), asc(foods.id));
     },
 
@@ -123,7 +123,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
       return executor
         .select()
         .from(foods)
-        .where(and(inArray(foods.id, [...ids]), foodSearchable(scope)));
+        .where(and(inArray(foods.id, [...ids]), foodVisible(scope)));
     },
 
     // Every serving, live or retired, of a food the user may reference. An entry edit converts with

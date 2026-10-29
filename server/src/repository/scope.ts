@@ -40,8 +40,14 @@ export function foodAccessible(scope: UserScope): SQL {
   return or(sql`${foods.kind} = 'synced'`, sql`${foods.ownerUserId} = ${scope.userId}`) as SQL;
 }
 
-// A food that search, direct-id lookup, and barcode lookup may return: accessible, in scope, and not
-// retired (SDD 11.6 step 1).
+// A food a direct lookup may return: an exact barcode, a food id, its servings, and the user's own
+// lists. Accessible and not retired. Out-of-scope foods (no UK or IE tag) are included: a user who
+// scans a barcode is holding the product (decision of 2026-10-29, an exception to SDD 10.6).
+export function foodVisible(scope: UserScope): SQL {
+  return and(foodAccessible(scope), isNull(foods.retiredAt)) as SQL;
+}
+
+// A food that text search may return: visible and in scope (SDD 11.6 step 1).
 export function foodSearchable(scope: UserScope): SQL {
-  return and(foodAccessible(scope), sql`${foods.inScope}`, isNull(foods.retiredAt)) as SQL;
+  return and(foodVisible(scope), sql`${foods.inScope}`) as SQL;
 }

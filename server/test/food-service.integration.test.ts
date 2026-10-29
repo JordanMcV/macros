@@ -141,6 +141,29 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       expect(ok(await a.search({ query: "greek style yogurt", limit: 2 })).foods).toHaveLength(2);
     });
 
+    it("shows an out-of-scope food on its exact barcode and lets the user log it, but not in text search", async () => {
+      const [france] = await database.db
+        .update(foods)
+        .set({ barcode: "3000000000000" })
+        .where(eq(foods.id, ids.france))
+        .returning();
+      expect(
+        validFoods(ok(await a.search({ barcode: "3000000000000" }))).foods.map((food) => food.food_id),
+      ).toEqual([france?.id]);
+      expect(
+        ok(await a.search({ query: "greek style yogurt france" })).foods.map((food) => food.food_id),
+      ).not.toContain(france?.id);
+      const bobDiary = diaryService({ db: database.db, scope: bob, timeZone: "Europe/Dublin", now });
+      expect(
+        await bobDiary.logFoods({
+          idempotency_key: key(),
+          date: "2026-10-26",
+          meal: "snacks",
+          items: [{ food_id: france?.id ?? "", grams: 100 }],
+        }),
+      ).toMatchObject({ ok: true });
+    });
+
     it("finds foods by exact barcode", async () => {
       expect(
         validFoods(ok(await a.search({ barcode: "5449000133335" }))).foods.map((food) => food.food_id),
@@ -278,7 +301,7 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
         food: { logged_before: true },
       });
       expect(Number.isNaN(Date.parse(recent.foods[0]?.last_logged_at ?? ""))).toBe(false);
-      expect(ok(await b.recent(10)).foods).toEqual([]);
+      expect(ok(await b.recent(10)).foods.map((row) => row.food.food_id)).toEqual([ids.france]);
     });
 
     it("counts frequent foods over 90 days by the database clock", async () => {
