@@ -287,27 +287,47 @@ export async function settleExchange(
   return response;
 }
 
-function untilDelivered(response: Response, signal: AbortSignal, abandon: () => Promise<void>): Response {
-  const abandonQuietly = () =>
-    abandon().catch((error) =>
-      log.error("[Grants] Revoking an undelivered grant failed", describeError(error)),
-    );
-  signal.addEventListener("abort", abandonQuietly, { once: true });
+// Settles once: delivered when the transport has read the body to its end (the node server gives no
+// later signal this layer can reach), or abandoned on the first abort, cancel, or read error. Either
+// way the abort listener goes, and abandon runs at most once.
+export function untilDelivered(
+  response: Response,
+  signal: AbortSignal,
+  abandon: () => Promise<void>,
+): Response {
   if (!response.body) return response;
+  let settled: "delivered" | Promise<void> | undefined;
+  const settle = (outcome: "delivered" | "abandoned") => {
+    if (settled === undefined) {
+      signal.removeEventListener("abort", onAbort);
+      settled =
+        outcome === "delivered"
+          ? "delivered"
+          : abandon().catch((error) =>
+              log.error("[Grants] Revoking an undelivered grant failed", describeError(error)),
+            );
+    }
+    return settled === "delivered" ? Promise.resolve() : settled;
+  };
+  const onAbort = () => void settle("abandoned");
+  signal.addEventListener("abort", onAbort, { once: true });
+
   const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const { done, value } = await reader.read();
-        if (done) controller.close();
-        else controller.enqueue(value);
+        if (done) {
+          await settle("delivered");
+          controller.close();
+        } else controller.enqueue(value);
       } catch (error) {
-        await abandonQuietly();
+        await settle("abandoned");
         controller.error(error);
       }
     },
     async cancel(reason) {
-      await abandonQuietly();
+      await settle("abandoned");
       await reader.cancel(reason);
     },
   });

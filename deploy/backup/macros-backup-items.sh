@@ -71,7 +71,14 @@ publish_macros_dump() {
     return 1
   fi
   mv "${partial}" "${final}" || return 1
-  log "          macros dump $(du -h "${final}" | cut -f1)"
+  # The size is information only: the dump is already published, so a failing du logs "size unknown"
+  # and does not fail the item.
+  local usage
+  if usage="$(du -h -- "${final}")" && [ -n "${usage}" ]; then
+    log "          macros dump ${usage%%[[:space:]]*}"
+  else
+    log "          macros dump published, size unknown"
+  fi
 
   # Sunday's dump is also that week's weekly copy, published the same way.
   if [ "${DOW}" = "7" ]; then

@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -84,11 +85,7 @@ describe("deploy/restore-test.sh", () => {
     },
   );
 
-  it("refuses a call it does not expect, and a call out of order", () => {
-    const log = join(temp(), "docker.log");
-    const call = (args: string[]) =>
-      spawnSync(join(fakeDocker, "docker"), args, { env: { PATH, FAKE_DOCKER_LOG: log }, encoding: "utf8" });
-    expect(call(["ps"]).status).toBe(97);
+  describe("the fake docker", () => {
     const compose = [
       "compose",
       "--project-name",
@@ -96,14 +93,107 @@ describe("deploy/restore-test.sh", () => {
       "-f",
       join(repo, "deploy/compose.restore-test.yaml"),
     ];
-    expect(call([...compose, "up", "-d", "--wait", "postgres"]).status).toBe(98);
-    expect(
-      call([...compose, "exec", "-T", "postgres", "pg_restore", "-U", "macros", "-d", "macros"]).status,
-    ).toBe(97);
-    expect(
-      call(["compose", "--project-name", "macros", "-f", join(repo, "deploy/compose.yaml"), "down", "-v"])
-        .status,
-    ).toBe(97);
+    const psql = [
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-U",
+      "macros",
+      "-d",
+      "macros",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-At",
+    ];
+    // A fresh log per fake, so each starts at the top of the restore-test order.
+    const fake = () => {
+      const log = join(temp(), "docker.log");
+      return (args: string[], input = "") =>
+        spawnSync(join(fakeDocker, "docker"), args, {
+          env: { PATH, FAKE_DOCKER_LOG: log },
+          input,
+          encoding: "utf8",
+        }).status;
+    };
+
+    it("refuses a call it does not expect, and a call out of order", () => {
+      const call = fake();
+      expect(call(["ps"])).toBe(97);
+      expect(call([...compose, "up", "-d", "--wait", "postgres"])).toBe(98);
+      expect(call([...compose, "exec", "-T", "postgres", "pg_restore", "-U", "macros", "-d", "macros"])).toBe(
+        97,
+      );
+      expect(
+        call(["compose", "--project-name", "macros", "-f", join(repo, "deploy/compose.yaml"), "down", "-v"]),
+      ).toBe(97);
+    });
+
+    it("matches arguments by position and count, so a whole command in one argument is refused", () => {
+      const call = fake();
+      expect(call([...compose, "config --format json"])).toBe(97);
+      expect(call([...compose, "config", "--format", "json", "extra"])).toBe(97);
+      expect(call([...compose, "config", "--format", "json"])).toBe(0);
+      expect(call([...compose, "--profile", "migrate", "down", "-v"])).toBe(0);
+      expect(call([...compose, "up", "-d", "--wait", "postgres"])).toBe(0);
+      expect(call([...compose, "exec", "-T", "postgres", "pg_restore", "--list"], "PGDMP x")).toBe(0);
+      expect(
+        call(
+          [
+            ...compose,
+            "exec",
+            "-T",
+            "postgres",
+            "pg_restore",
+            "-U",
+            "macros",
+            "-d",
+            "macros",
+            "--no-owner",
+            "--exit-on-error",
+          ],
+          "PGDMP x",
+        ),
+      ).toBe(0);
+      expect(call([...compose, "--profile", "migrate", "run", "--rm", "migrate"])).toBe(0);
+      expect(call([...compose, ...psql], "WITH checks AS (select 1)")).toBe(0);
+      // The SQL after -c must be one argument.
+      expect(
+        call([...compose, ...psql, "-c", "select", "to_regclass('public.foods')", "is", "not", "null"]),
+      ).toBe(97);
+      expect(call([...compose, ...psql, "-c", "select to_regclass('public.foods') is not null"])).toBe(0);
+    });
+
+    it("refuses an archive that is not a pg_dump archive", () => {
+      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "")).toBe(97);
+      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "not a dump")).toBe(97);
+      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "PGDMP x")).toBe(0);
+    });
+  });
+
+  it.each([
+    ["an empty archive", ""],
+    ["a file that is not a pg_dump archive", "plain text, not a dump"],
+  ])("fails on %s", (_label, content) => {
+    const file = join(temp(), "2026-11-02.dump");
+    writeFileSync(file, content);
+    const result = run(script, [file]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("PASS");
+  });
+
+  it("fails when the revocation SQL is incomplete", () => {
+    // A copy of deploy/ whose revocation only moves the epoch.
+    const copy = join(temp(), "deploy");
+    cpSync(join(repo, "deploy"), copy, { recursive: true });
+    writeFileSync(
+      join(copy, "restore/revoke-restored-auth.sql"),
+      "BEGIN;\nUPDATE user_profiles SET auth_epoch = auth_epoch + 1;\nCOMMIT;\n",
+    );
+    const result = run(join(copy, "restore-test.sh"), [dump()]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("PASS");
+    expect(result.calls.some((call) => call.startsWith("REFUSED(97)") && call.includes("-q"))).toBe(true);
   });
 
   it("pins its own project name even when COMPOSE_PROJECT_NAME points at production", () => {
@@ -174,6 +264,13 @@ describe("deploy/backup/macros-backup-items.sh", () => {
     const { stdout, nas } = backup(env, stubs);
     expect(stdout).toContain("RESULT=failed");
     expect(partials(nas)).toEqual([]);
+  });
+
+  it("publishes the dump and logs the size as unknown when du fails", () => {
+    const { stdout, nas } = backup({}, "du() { return 1; }");
+    expect(stdout).toContain("RESULT=ok");
+    expect(stdout).toContain("macros dump published, size unknown");
+    expect(readdirSync(daily(nas))).toEqual(["2026-11-01.dump"]);
   });
 
   it("keeps the newest dumps when pruning", () => {
