@@ -7,6 +7,7 @@ import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
+import { reportRoutes } from "./api/reports.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
   CLIENT_IP_HEADER,
@@ -64,6 +65,7 @@ export const PUBLIC_ROUTES = [
   "/api/foods/",
   "/api/goals",
   "/api/goals/",
+  "/api/reports",
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -112,6 +114,7 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", stepUpRoutes(deps));
   app.route("/", foodRoutes(deps));
   app.route("/", goalRoutes(deps));
+  app.route("/", reportRoutes(deps));
   mountSpa(app, listener, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
