@@ -303,7 +303,17 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
         go();
         const [revoked, revocation, first] = await pending.finally(() => errors.mockRestore());
         expect(typeof revoked).toBe("boolean");
-        expect(revocation.status, await revocation.text()).toBe(200);
+        // 200, or 400 when a racing call got there first: the refresh marked the token revoked as it
+        // rotated it, or revokeGrant deleted it. Answering 400 for a revoked or unknown token is
+        // upstream Better Auth behaviour, against RFC 7009 section 2.2, which asks for 200.
+        const revocationBody = await revocation.text();
+        if (revocation.status !== 200) {
+          expect(revocation.status, revocationBody).toBe(400);
+          expect(JSON.parse(revocationBody)).toMatchObject({
+            error: "invalid_request",
+            error_description: expect.stringMatching(/^(refresh token revoked|token not found)$/),
+          });
+        }
         // The accepted case only: Better Auth's refresh was the deadlock victim (40P01). The same
         // token, retried, must then get a normal answer. Any other 500 fails.
         if (first.status === 500) {
@@ -318,6 +328,13 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
           expect(refreshed.body.error).toBe("invalid_grant");
         }
         expect((await grantRow(gid))?.revokedAt).toBeInstanceOf(Date);
+        // Afterwards no refresh token of this round works: the one presented, nor one the race issued.
+        const leftovers = [refreshToken, ...(refreshed.status === 200 ? [refreshed.body.refresh_token] : [])];
+        for (const token of leftovers) {
+          const after = await refresh(browser, token);
+          expect(after.status, JSON.stringify(after.body)).toBe(400);
+          expect(after.body.error).toBe("invalid_grant");
+        }
       }
     },
     120_000,
