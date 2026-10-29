@@ -1,0 +1,50 @@
+import { describeError, log } from "../log.ts";
+
+export type Alert =
+  | { kind: "unit_quarantined"; source: string; unit_id: string; detail: string }
+  | { kind: "breaker_open"; source: string; until: string; detail: string }
+  | { kind: "source_stale"; source: string; newest_upstream_at: string | null };
+
+export interface Alerter {
+  send(alert: Alert): Promise<void>;
+}
+
+export const ALERT_DEADLINE_MS = 5_000;
+
+export function alertText(alert: Alert): string {
+  switch (alert.kind) {
+    case "unit_quarantined":
+      return `[macros] ${alert.source} unit ${alert.unit_id} is quarantined: ${alert.detail}. Later units wait; retry or skip it with the macros CLI.`;
+    case "breaker_open":
+      return `[macros] ${alert.source} failed 3 times in a row; paused until ${alert.until}. Last error: ${alert.detail}.`;
+    case "source_stale":
+      return `[macros] ${alert.source} has published nothing new for over 72 hours (newest: ${alert.newest_upstream_at ?? "unknown"}).`;
+  }
+}
+
+// Posts each alert to ALERT_WEBHOOK_URL as JSON ({ text, alert }). An alert that cannot be delivered is
+// logged and dropped: alerting never stops the sync. fetch is injected; nothing calls it in tests but a
+// stub.
+export function webhookAlerter(deps: { url: string; fetch: typeof fetch; deadlineMs?: number }): Alerter {
+  return {
+    async send(alert) {
+      const logContext = { alert_kind: alert.kind, source: alert.source };
+      log.warn("[Sync] Alert", { ...logContext, text: alertText(alert) });
+      try {
+        const response = await deps.fetch(deps.url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: alertText(alert), alert }),
+          signal: AbortSignal.timeout(deps.deadlineMs ?? ALERT_DEADLINE_MS),
+          redirect: "error",
+        });
+        await response.body?.cancel();
+        if (!response.ok) {
+          log.error("[Sync] Alert webhook refused the alert", { ...logContext, status: response.status });
+        }
+      } catch (error) {
+        log.error("[Sync] Alert webhook unreachable", { ...logContext, ...describeError(error) });
+      }
+    },
+  };
+}

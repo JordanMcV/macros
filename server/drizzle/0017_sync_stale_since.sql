@@ -1,0 +1,1 @@
+ALTER TABLE "sync_sources" ADD COLUMN "stale_since" timestamp with time zone;

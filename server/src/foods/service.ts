@@ -113,7 +113,7 @@ export function foodService(deps: FoodServiceDeps) {
       // CoFID's generic foods help only when the query names no brand or pack size.
       const generic =
         barcode === undefined &&
-        terms.packSizes.size === 0 &&
+        terms.packSizes.length === 0 &&
         !scored.some((candidate) => candidate.relevance.brand_match);
       const ranked = rankCandidates(scored, { generic }).slice(0, limit);
       return {

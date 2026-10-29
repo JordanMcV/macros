@@ -9,7 +9,7 @@ import {
   undo,
   updateEntry,
 } from "@macros/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { dayRecords, diaryEntries, foodServings, foods, goals, operations, user } from "../src/db/schema.ts";
@@ -636,6 +636,35 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         error: { code: "food_not_found", food_ids: [custom.food.id] },
       });
       expect((await entryRow(id))?.deletedAt).not.toBeNull();
+    });
+
+    it("refuses to copy an entry whose food the user can no longer use, and copies nothing", async () => {
+      const custom = await dataFor(database.db, alice).foods.createCustom({
+        name: "Alice's flapjack",
+        basis: "mass",
+        energyKcal: 420,
+      });
+      output(
+        logFoods,
+        await a.logFoods({
+          idempotency_key: key(),
+          date: "2026-09-11",
+          meal: "snacks",
+          items: [
+            { food_id: ids.bread, grams: 40 },
+            { food_id: custom.food.id, grams: 60 },
+          ],
+        }),
+      );
+      await database.db.update(foods).set({ ownerUserId: bob.userId }).where(eq(foods.id, custom.food.id));
+      expect(
+        await a.copyMeal({ idempotency_key: key(), from_date: "2026-09-11", to_date: "2026-09-12" }),
+      ).toMatchObject({ ok: false, error: { code: "food_not_found", food_ids: [custom.food.id] } });
+      const copied = await database.db
+        .select()
+        .from(diaryEntries)
+        .where(and(eq(diaryEntries.userId, alice.userId), eq(diaryEntries.localDate, "2026-09-12")));
+      expect(copied).toEqual([]);
     });
 
     it("refuses with undo_conflict and changes nothing when an entry moved on", async () => {

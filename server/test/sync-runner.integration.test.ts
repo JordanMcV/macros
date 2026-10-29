@@ -2,8 +2,10 @@ import { normalisers } from "@macros/shared";
 import { and, eq, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { foods, syncRejects, syncUnits } from "../src/db/schema.ts";
+import type { Alert } from "../src/sync/alerts.ts";
 import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
-import { type SourceAdapter, SyncFailure, sourceRunner } from "../src/sync/runner.ts";
+import { SyncFailure } from "../src/sync/failures.ts";
+import { type SourceAdapter, sourceRunner } from "../src/sync/runner.ts";
 import { type SyncUnit, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
 import { runTick } from "../src/sync/tick.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -25,17 +27,23 @@ interface FakeUnit {
   records: Raw[];
 }
 
-// A deterministic source. Hooks inject failures at a record index: throw, or destroy the connection.
+// A deterministic source. Hooks inject failures in planning, or at a record index: throw, or destroy
+// the connection.
 function fakeAdapter(
   id: string,
   units: FakeUnit[],
-  hooks: { onRecord?: (unit: SyncUnit, index: number) => void | Promise<void> } = {},
+  hooks: {
+    freshness?: () => Date | null;
+    onPlan?: () => void;
+    onRecord?: (unit: SyncUnit, index: number) => void | Promise<void>;
+  } = {},
 ) {
   const reads: string[] = [];
   const adapter: SourceAdapter<Raw> = {
     id,
     normaliserVersion: normalisers.OFF_NORMALISER_VERSION,
     async plan(cursor) {
+      hooks.onPlan?.();
       const after = cursor === null ? 0 : units.findIndex((unit) => unit.spec.cursor === cursor) + 1;
       return units.slice(after).map((unit) => unit.spec);
     },
@@ -48,6 +56,8 @@ function fakeAdapter(
       }
     },
     normalise: normalisers.normaliseOff,
+    // Recent enough for every test's clock, unless a test reports its own time.
+    upstreamFreshness: async () => (hooks.freshness ? hooks.freshness() : new Date("2026-10-29T12:00:00Z")),
   };
   return { adapter, reads };
 }
@@ -63,7 +73,18 @@ const spec = (n: number): UnitSpec => ({
 describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () => {
   let database: TestDatabase;
   let now = new Date("2026-10-29T12:00:00Z");
-  const deps = { now: () => now, random: () => 0.5 };
+  // The alerter is a recording stub; no test sends a real alert.
+  const alerts: Alert[] = [];
+  const deps = {
+    now: () => now,
+    random: () => 0.5,
+    alerter: {
+      async send(alert: Alert) {
+        alerts.push(alert);
+      },
+    },
+  };
+  const alertsFor = (id: string) => alerts.filter((alert) => alert.source === id);
 
   // A pinned-connection double over the test database. destroy() aborts its signal, as a lost
   // Postgres session would; the runner must then write nothing more on it.
@@ -157,6 +178,8 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
       attempts: 0,
     });
     expect(await offFoods("20")).toHaveLength(1500);
+    // A lost connection is not a failed attempt.
+    expect(await source("restart")).toMatchObject({ consecutiveFailures: 0, nextAllowedAt: null });
   });
 
   it("backs a transient failure off, and retries the unit when the time comes", async () => {
@@ -205,6 +228,9 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     ]);
     expect(reads).toEqual(["u1", "u2"]);
     expect(await source("quarantine")).toMatchObject({ cursor: "c1", cursorSeq: 1 });
+    expect(alertsFor("quarantine")).toEqual([
+      { kind: "unit_quarantined", source: "quarantine", unit_id: "u2", detail: "The file is not valid gzip" },
+    ]);
   });
 
   it("passes a unit an admin skipped, and records its range as an open gap", async () => {
@@ -251,6 +277,14 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     ).toHaveLength(12);
     // Batches already applied stay applied.
     expect(await offFoods("50")).toHaveLength(188);
+    expect(alertsFor("rejects")).toEqual([
+      {
+        kind: "unit_quarantined",
+        source: "rejects",
+        unit_id: "u2",
+        detail: "10 of 100 records were rejected",
+      },
+    ]);
   });
 
   it("stops after the current batch when the worker is stopping, and resumes next time", async () => {
@@ -271,6 +305,145 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     expect(reads).toEqual(["u1", "u1"]);
     expect((await units("stopping"))[0]).toMatchObject({ status: "applied", readCount: 2500 });
     expect(await offFoods("60")).toHaveLength(2500);
+    expect(await source("stopping")).toMatchObject({ consecutiveFailures: 0 });
+  });
+
+  it("opens the source breaker after three failed attempts in a row, with one alert", async () => {
+    const hour = 60 * 60 * 1000;
+    let failing = true;
+    const { adapter, reads } = fakeAdapter("breaker", [{ spec: spec(1), records: [product("8001", 1, 1)] }], {
+      onRecord: () => {
+        if (failing) {
+          throw new TypeError("fetch failed", {
+            cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+          });
+        }
+      },
+    });
+    for (const expected of [1, 2]) {
+      await tick(adapter);
+      expect(await source("breaker")).toMatchObject({ consecutiveFailures: expected, nextAllowedAt: null });
+      now = new Date(now.getTime() + hour);
+    }
+    await tick(adapter);
+    const opened = now.getTime() + 6 * hour;
+    expect(await source("breaker")).toMatchObject({
+      consecutiveFailures: 3,
+      nextAllowedAt: new Date(opened),
+    });
+    expect(alertsFor("breaker")).toEqual([
+      {
+        kind: "breaker_open",
+        source: "breaker",
+        until: new Date(opened).toISOString(),
+        detail: "Network error",
+      },
+    ]);
+
+    // While the breaker is open the source is not touched, even though the unit's own backoff ended.
+    now = new Date(now.getTime() + hour);
+    await tick(adapter);
+    expect(reads).toHaveLength(3);
+
+    // The probe fails: the breaker stays open for another 6 hours, without a second alert.
+    now = new Date(opened);
+    await tick(adapter);
+    expect(reads).toHaveLength(4);
+    expect(await source("breaker")).toMatchObject({
+      consecutiveFailures: 4,
+      nextAllowedAt: new Date(opened + 6 * hour),
+    });
+    expect(alertsFor("breaker")).toHaveLength(1);
+
+    // A successful probe closes it.
+    failing = false;
+    now = new Date(opened + 6 * hour);
+    await tick(adapter);
+    expect((await units("breaker"))[0]).toMatchObject({ status: "applied", attempts: 4 });
+    expect(await source("breaker")).toMatchObject({ consecutiveFailures: 0, nextAllowedAt: null });
+    expect(alertsFor("breaker")).toHaveLength(1);
+  });
+
+  it("counts a failed plan as a failed attempt", async () => {
+    let planFails = true;
+    const { adapter, reads } = fakeAdapter(
+      "plan-fails",
+      [{ spec: spec(1), records: [product("8101", 1, 1)] }],
+      {
+        onPlan: () => {
+          if (planFails) {
+            throw new SyncFailure({ kind: "http", status: 503, retry_after: null });
+          }
+        },
+      },
+    );
+    await tick(adapter);
+    await tick(adapter);
+    await tick(adapter);
+    expect(await source("plan-fails")).toMatchObject({ consecutiveFailures: 3 });
+    expect(alertsFor("plan-fails")).toMatchObject([{ kind: "breaker_open", detail: "Planning: http" }]);
+    expect(await units("plan-fails")).toEqual([]);
+
+    planFails = false;
+    now = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    await tick(adapter);
+    expect(reads).toEqual(["u1"]);
+    expect(await source("plan-fails")).toMatchObject({ consecutiveFailures: 0, nextAllowedAt: null });
+  });
+
+  it("stores the newest upstream time and alerts once per stale period", async () => {
+    const hour = 60 * 60 * 1000;
+    let reported: Date | null = new Date(now.getTime() - 10 * hour);
+    let throws = false;
+    const { adapter } = fakeAdapter("freshness", [], {
+      freshness: () => {
+        if (throws) {
+          throw new Error("index unavailable");
+        }
+        return reported;
+      },
+    });
+    const first = reported;
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: first, staleSince: null });
+
+    // An older or missing report does not move it back.
+    reported = new Date(now.getTime() - 20 * hour);
+    await tick(adapter);
+    reported = null;
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: first });
+
+    // 73 hours after the newest publication the source is stale: one alert for the whole period,
+    // including while the check itself fails.
+    now = new Date((first?.getTime() ?? 0) + 73 * hour);
+    const staleAt = now;
+    await tick(adapter);
+    throws = true;
+    now = new Date(now.getTime() + hour);
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ staleSince: staleAt, consecutiveFailures: 0 });
+    expect(alertsFor("freshness")).toEqual([
+      { kind: "source_stale", source: "freshness", newest_upstream_at: first?.toISOString() },
+    ]);
+
+    // A new publication ends the period; going stale again sends a new alert.
+    throws = false;
+    reported = new Date(now.getTime() - hour);
+    await tick(adapter);
+    expect(await source("freshness")).toMatchObject({ newestUpstreamAt: reported, staleSince: null });
+    now = new Date(now.getTime() + 80 * hour);
+    await tick(adapter);
+    expect(alertsFor("freshness")).toHaveLength(2);
+  });
+
+  it("alerts a source with no known publication as stale", async () => {
+    const { adapter } = fakeAdapter("never-published", [], { freshness: () => null });
+    await tick(adapter);
+    await tick(adapter);
+    expect(alertsFor("never-published")).toEqual([
+      { kind: "source_stale", source: "never-published", newest_upstream_at: null },
+    ]);
   });
 
   it("leaves a disabled source alone", async () => {

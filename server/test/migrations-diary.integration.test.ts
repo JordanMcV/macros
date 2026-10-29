@@ -24,7 +24,7 @@ const rows = async (database: EmptyDatabase, query: ReturnType<typeof sql>) =>
 const snapshot = (basis: string, gramsPerMl: number | null) =>
   JSON.stringify({ basis, per_100: { energy_kcal: 100 }, grams_per_ml: gramsPerMl });
 
-// The diary migrations (0012 to 0016) must apply to a diary that already holds entries.
+// The diary migrations (0012 to 0017) must apply to a diary that already holds entries.
 describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${testDatabaseKind})`, () => {
   let database: EmptyDatabase;
   let older: string;
@@ -159,5 +159,9 @@ describe.skipIf(!testDatabaseKind)(`diary migrations on a populated database (${
     const units = await rows(database, sql`select status, attempts, read_count from sync_units`);
     expect(units).toEqual([{ status: "pending", attempts: 0, read_count: 0 }]);
     expect(await rows(database, sql`select count(*)::int as n from diary_entries`)).toEqual([{ n: 5 }]);
+  });
+
+  it("0017 adds stale_since, empty for existing sources", async () => {
+    expect(await rows(database, sql`select stale_since from sync_sources`)).toEqual([{ stale_since: null }]);
   });
 });

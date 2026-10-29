@@ -385,14 +385,25 @@ describe("ids", () => {
     expect(tool.inputSchema.safeParse(input).success).toBe(false);
   });
 
-  it("accepts upper and lower case UUIDs", () => {
-    for (const operation_id of [
-      "00000000-0000-4000-8000-0000000000a1",
-      "00000000-0000-4000-8000-0000000000A1",
-    ]) {
-      expect(
-        undo.inputSchema.safeParse({ idempotency_key: "req-2026-10-26-0001", operation_id }).success,
-      ).toBe(true);
-    }
+  it("accepts lowercase UUIDs only, as the database writes them", () => {
+    expect(
+      undo.inputSchema.safeParse({
+        idempotency_key: "req-2026-10-26-0001",
+        operation_id: "00000000-0000-4000-8000-0000000000a1",
+      }).success,
+    ).toBe(true);
+    expect(
+      undo.inputSchema.safeParse({
+        idempotency_key: "req-2026-10-26-0001",
+        operation_id: "00000000-0000-4000-8000-0000000000A1",
+      }).success,
+    ).toBe(false);
+    const id = "00000000-0000-4000-8000-0000000000e1";
+    expect(
+      deleteEntries.inputSchema.safeParse({
+        idempotency_key: "req-2026-10-26-0001",
+        entry_ids: [id, id.toUpperCase()],
+      }).success,
+    ).toBe(false);
   });
 });

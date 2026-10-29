@@ -418,7 +418,16 @@ export function diaryService(deps: DiaryServiceDeps) {
             operationId,
             resolvedTimeZone: to.time_zone,
           }));
-          const entries = await insertEntries(data, rows);
+          // A copied entry references its food again, so it needs the insert's access check. The
+          // refusal is the repository's own, so the whole copy writes nothing.
+          const inserted = await data.entries.insert(rows);
+          if (!inserted.ok) {
+            return reject({
+              ...inserted.error,
+              message: "A copied entry refers to a food you can no longer use, so nothing was copied.",
+            });
+          }
+          const entries = inserted.value;
           await markCompletedDaysEdited(data, [to.date]);
           return {
             status: "applied",
