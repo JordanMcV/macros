@@ -424,12 +424,15 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     await tick(adapter);
     expect(await source("freshness")).toMatchObject({ newestUpstreamAt: first });
 
-    // 73 hours after the newest publication the source is stale: one alert for the whole period,
-    // including while the check itself fails.
+    // The check starts failing before the threshold. The stored time still makes the source stale 72
+    // hours after the newest publication: one alert for the whole period.
+    throws = true;
+    now = new Date((first?.getTime() ?? 0) + 50 * hour);
+    await tick(adapter);
+    expect(alertsFor("freshness")).toEqual([]);
     now = new Date((first?.getTime() ?? 0) + 73 * hour);
     const staleAt = now;
     await tick(adapter);
-    throws = true;
     now = new Date(now.getTime() + hour);
     await tick(adapter);
     expect(await source("freshness")).toMatchObject({ staleSince: staleAt, consecutiveFailures: 0 });
@@ -445,6 +448,110 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     now = new Date(now.getTime() + 80 * hour);
     await tick(adapter);
     expect(alertsFor("freshness")).toHaveLength(2);
+  });
+
+  it("goes stale from the stored time while planning fails and the breaker is open", async () => {
+    const hour = 60 * 60 * 1000;
+    let planFails = false;
+    let planCalls = 0;
+    const published = new Date(now.getTime() - hour);
+    const { adapter } = fakeAdapter("stale-offline", [{ spec: spec(1), records: [] }], {
+      freshness: () => published,
+      onPlan: () => {
+        planCalls += 1;
+        if (planFails) {
+          throw new SyncFailure({ kind: "http", status: 503, retry_after: null });
+        }
+      },
+    });
+    await tick(adapter);
+    expect(await source("stale-offline")).toMatchObject({ cursor: "c1", newestUpstreamAt: published });
+
+    planFails = true;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await tick(adapter);
+    }
+    expect((await source("stale-offline"))?.nextAllowedAt).not.toBeNull();
+    // 73 hours on, the breaker is open again after another failed probe.
+    now = new Date(published.getTime() + 73 * hour);
+    await syncStoreFor(database.db).setBreaker("stale-offline", {
+      consecutiveFailures: 4,
+      nextAllowedAt: new Date(now.getTime() + 6 * hour),
+    });
+    const plansBefore = planCalls;
+    await tick(adapter);
+    expect(planCalls).toBe(plansBefore);
+    expect(await source("stale-offline")).toMatchObject({ staleSince: now });
+    expect(alertsFor("stale-offline").map((alert) => alert.kind)).toEqual(["breaker_open", "source_stale"]);
+  });
+
+  it("closes the breaker when a probe plans successfully and finds nothing to do", async () => {
+    const { adapter } = fakeAdapter("quiet-probe", [{ spec: spec(1), records: [] }]);
+    await tick(adapter);
+    await syncStoreFor(database.db).setBreaker("quiet-probe", {
+      consecutiveFailures: 3,
+      nextAllowedAt: new Date(now.getTime() - 1),
+    });
+    await tick(adapter);
+    expect(await source("quiet-probe")).toMatchObject({ consecutiveFailures: 0, nextAllowedAt: null });
+  });
+
+  it("commits a unit's outcome and its breaker count together", async () => {
+    let fail = true;
+    const { adapter } = fakeAdapter("atomic", [{ spec: spec(1), records: [product("8301", 1, 1)] }], {
+      onRecord: () => {
+        if (fail) {
+          throw new SyncFailure({ kind: "timeout" });
+        }
+      },
+    });
+    // The breaker write fails, as a crash between the two writes would leave it.
+    await database.db.execute(
+      sql.raw(`create function test_fail_breaker() returns trigger language plpgsql as $$
+        begin
+          if new.source = 'atomic' and new.consecutive_failures <> old.consecutive_failures then
+            raise exception 'breaker write failed';
+          end if;
+          return new;
+        end $$`),
+    );
+    await database.db.execute(
+      sql.raw(
+        "create trigger test_fail_breaker before update on sync_sources for each row execute function test_fail_breaker()",
+      ),
+    );
+    try {
+      await tick(adapter);
+    } finally {
+      await database.db.execute(sql.raw("drop trigger test_fail_breaker on sync_sources"));
+      await database.db.execute(sql.raw("drop function test_fail_breaker()"));
+    }
+    // Neither write landed: the unit is still running from its attempt start, with no failure counted.
+    expect((await units("atomic"))[0]).toMatchObject({ status: "running", attempts: 0, lastError: null });
+    expect(await source("atomic")).toMatchObject({ consecutiveFailures: 0 });
+
+    fail = false;
+    await tick(adapter);
+    expect((await units("atomic"))[0]).toMatchObject({ status: "applied" });
+  });
+
+  it("treats an adapter error that looks like a driver message as a unit failure", async () => {
+    let fail = true;
+    const { adapter } = fakeAdapter(
+      "adapter-message",
+      [{ spec: spec(1), records: [product("8401", 1, 1)] }],
+      {
+        onRecord: () => {
+          if (fail) {
+            fail = false;
+            throw new Error("Connection terminated");
+          }
+        },
+      },
+    );
+    await tick(adapter);
+    expect((await units("adapter-message"))[0]).toMatchObject({ status: "pending", attempts: 1 });
+    expect(await source("adapter-message")).toMatchObject({ consecutiveFailures: 1 });
   });
 
   it("does not call a source that was never seeded stale, but alerts once it is seeded", async () => {

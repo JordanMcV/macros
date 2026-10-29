@@ -51,23 +51,31 @@ export function failureFromError(error: unknown): sync.Failure {
   return { kind: "network" };
 }
 
-// Postgres ended the session (class 57P: admin shutdown, crash shutdown, cannot connect now) or the
-// connection broke (class 08). Drizzle wraps driver errors, so the cause chain is followed.
+// node-postgres raises these without a SQLSTATE when the session is gone.
+const DRIVER_LOSS_MESSAGES = new Set([
+  "Connection terminated",
+  "Connection terminated unexpectedly",
+  "Client was closed and is not queryable",
+  "Client has encountered a connection error and is not queryable",
+]);
+
+// For errors from the database client only, never from an adapter. Postgres ended the session (class
+// 57P: admin shutdown, crash shutdown, cannot connect now) or the connection broke (class 08). The
+// first SQLSTATE in the cause chain decides, since Drizzle wraps driver errors; only an error with no
+// SQLSTATE falls back to the driver's exact messages.
 export function isConnectionLoss(error: unknown): boolean {
-  for (let current: unknown = error, depth = 0; current && depth < 5; depth += 1) {
-    const { code, message } = current as { code?: unknown; message?: unknown };
-    if (typeof code === "string" && (/^57P0[1-3]$/.test(code) || code.startsWith("08"))) {
-      return true;
-    }
-    if (
-      typeof message === "string" &&
-      (message.startsWith("Connection terminated") || message.endsWith("is not queryable"))
-    ) {
-      return true;
-    }
+  const chain: Array<{ code?: unknown; message?: unknown }> = [];
+  for (let current: unknown = error; current && chain.length < 5; ) {
+    chain.push(current as { code?: unknown; message?: unknown });
     current = (current as { cause?: unknown }).cause;
   }
-  return false;
+  const sqlState = chain
+    .map((link) => link.code)
+    .find((code) => typeof code === "string" && /^[0-9A-Z]{5}$/.test(code));
+  if (typeof sqlState === "string") {
+    return /^57P0[1-3]$/.test(sqlState) || sqlState.startsWith("08");
+  }
+  return chain.some((link) => typeof link.message === "string" && DRIVER_LOSS_MESSAGES.has(link.message));
 }
 
 // A non-2xx response, with its Retry-After header for the backoff.

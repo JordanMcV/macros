@@ -121,7 +121,14 @@ describe.skipIf(!testDatabaseKind)(`sync admin commands (${testDatabaseKind})`, 
     });
     expect(await store().source("off")).toMatchObject({
       cursor: "c2",
-      openGaps: [{ from: day(2).toISOString(), to: day(3).toISOString(), unit_id: "u2" }],
+      openGaps: [
+        {
+          from: day(2).toISOString(),
+          to: day(3).toISOString(),
+          unit_id: "u2",
+          reason: "Skipped: Corrupt upstream file",
+        },
+      ],
     });
     expect((await run("status")).out).toContain(
       "  open gap 2026-10-02T00:00:00.000Z to 2026-10-03T00:00:00.000Z (u2: Skipped: Corrupt upstream file)",
@@ -132,11 +139,21 @@ describe.skipIf(!testDatabaseKind)(`sync admin commands (${testDatabaseKind})`, 
     });
   });
 
-  it("skips a unit without a time range without recording a gap", async () => {
+  it("records a gap with no range for a skipped unit without a time range", async () => {
     await store().plan("off", [spec(4, false)]);
     const { out } = await run("skip", "off", "u4", "--reason", "Bad index entry");
-    expect(out).toEqual(["off u4 skipped. The unit has no time range, so no gap was recorded. Cursor: c2."]);
-    expect((await store().source("off"))?.openGaps).toHaveLength(1);
+    expect(out).toEqual([
+      "off u4 skipped. Open gap with no time range recorded; a re-seed closes it. Cursor: c2.",
+    ]);
+    expect((await store().source("off"))?.openGaps.at(-1)).toEqual({
+      from: null,
+      to: null,
+      unit_id: "u4",
+      reason: "Skipped: Bad index entry",
+    });
+    expect((await run("status")).out).toContain(
+      "  open gap with no time range (u4: Skipped: Bad index entry)",
+    );
   });
 
   it("shows a never-seeded source as not seeded, and a late unit's gap with its reason", async () => {

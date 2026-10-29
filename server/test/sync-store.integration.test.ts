@@ -142,6 +142,46 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     expect(await store().source("late")).toMatchObject({ cursor: "c4", cursorSeq: 3 });
   });
 
+  it("judges a late unit against the stored order when it is listed alone", async () => {
+    await store().ensureSource("late-alone");
+    await store().plan("late-alone", [unit(1), unit(3)]);
+    // u2 starts before the latest stored range, even though nothing else is listed with it.
+    expect(await store().plan("late-alone", [unit(2)])).toEqual({
+      added: 0,
+      late: [
+        {
+          from: "2026-10-02T00:00:00.000Z",
+          to: "2026-10-03T00:00:00.000Z",
+          unit_id: "delta-2",
+          reason: LATE_UNIT_REASON,
+        },
+      ],
+    });
+    // A later range listed before an earlier one: the earlier one is late.
+    expect(await store().plan("late-alone", [unit(5), unit(4)])).toMatchObject({
+      added: 1,
+      late: [{ unit_id: "delta-4" }],
+    });
+    const rows = await database.db
+      .select()
+      .from(syncUnits)
+      .where(sql`${syncUnits.source} = 'late-alone'`)
+      .orderBy(syncUnits.seq);
+    expect(rows.map((row) => row.unitId)).toEqual(["delta-1", "delta-3", "delta-5"]);
+  });
+
+  it("never inserts a unit already recorded as a gap", async () => {
+    await store().ensureSource("gapped");
+    const bare = (n: number): UnitSpec => ({ unit_id: `snap-${n}`, cursor: `s${n}` });
+    await store().plan("gapped", [bare(1), bare(3)]);
+    expect((await store().plan("gapped", [bare(1), bare(2), bare(3)])).late).toMatchObject([
+      { unit_id: "snap-2", from: null, to: null },
+    ]);
+    // Listed alone and with no range, only the recorded gap shows it is late.
+    expect(await store().plan("gapped", [bare(2)])).toEqual({ added: 0, late: [] });
+    expect(await store().unit("gapped", "snap-2")).toBeNull();
+  });
+
   it("gives a unit listed twice one sequence, and refuses conflicting repeats", async () => {
     await store().ensureSource("dupes");
     expect(await store().plan("dupes", [unit(1), unit(1), unit(2)])).toEqual({ added: 2, late: [] });

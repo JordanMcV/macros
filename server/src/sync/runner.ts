@@ -4,11 +4,12 @@ import type { Executor } from "../repository/index.ts";
 import { mergeSyncedFood } from "../repository/synced.ts";
 import type { Alerter } from "./alerts.ts";
 import type { SyncConnection } from "./connection.ts";
-import { failureFromError, isConnectionLoss } from "./failures.ts";
+import { failureFromError, isConnectionLoss, SyncFailure } from "./failures.ts";
 import {
   PlanConflict,
   type PlanResult,
   type SyncSource,
+  type SyncStore,
   type SyncUnit,
   syncStoreFor,
   type UnitCounts,
@@ -57,6 +58,9 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       if (!source.enabled) {
         return;
       }
+      // Judged from the stored time on every tick, so a source goes stale even while planning fails
+      // or the breaker is open.
+      source = await settleStaleness(connection, deps, source);
       if (source.nextAllowedAt && source.nextAllowedAt > deps.now()) {
         log.info("[Sync] Source breaker is open", {
           ...logContext,
@@ -65,17 +69,29 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
         return;
       }
 
-      let planned: PlanResult;
+      const planFailed = async (detail: string, error: unknown) => {
+        log.warn("[Sync] Planning failed", { ...logContext, detail, ...describeError(error) });
+        const counted = await store.countAttempt(adapter.id, false, deps.now());
+        await alertIfOpened(deps, counted, `Planning: ${detail}`);
+      };
+      let specs: UnitSpec[];
       try {
-        planned = await store.plan(adapter.id, await adapter.plan(source.cursor, connection.signal));
+        specs = await adapter.plan(source.cursor, connection.signal);
       } catch (error) {
-        if (connection.signal.aborted || isConnectionLoss(error)) {
+        if (connection.signal.aborted) {
           throw new ConnectionLost("The pinned connection was lost while planning", { cause: error });
         }
-        const detail =
-          error instanceof PlanConflict ? "conflicting unit specs" : failureFromError(error).kind;
-        log.warn("[Sync] Planning failed", { ...logContext, detail, ...describeError(error) });
-        await recordAttempt(connection, deps, source, { kind: "failed", lastError: `Planning: ${detail}` });
+        await planFailed(failureFromError(error).kind, error);
+        return;
+      }
+      let planned: PlanResult;
+      try {
+        planned = await store.plan(adapter.id, specs);
+      } catch (error) {
+        if (!(error instanceof PlanConflict)) {
+          throw databaseError(connection, error);
+        }
+        await planFailed("conflicting unit specs", error);
         return;
       }
       if (planned.added > 0) {
@@ -95,7 +111,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
           detail: gap.reason ?? "not applied",
         });
       }
-      await checkFreshness(connection, adapter, deps, source);
+      source = await updateFreshness(connection, adapter, deps, source);
 
       while (!stopping.aborted) {
         const head = await store.head(adapter.id);
@@ -104,6 +120,9 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
           deps.now(),
         );
         if (decision.action === "idle" || !head) {
+          // A successful plan with nothing left to do is a successful attempt, so a probe that finds no
+          // new units closes the breaker.
+          await store.countAttempt(adapter.id, true, deps.now());
           return;
         }
         if (decision.action === "wait") {
@@ -119,11 +138,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
           await store.setStatus(head, "pending");
         }
         const outcome = await runUnit(connection, adapter, head, deps, stopping);
-        if (outcome.kind === "stopped") {
-          return;
-        }
-        source = await recordAttempt(connection, deps, source, outcome);
-        if (outcome.kind === "failed") {
+        if (outcome.kind !== "applied") {
           return;
         }
       }
@@ -131,17 +146,61 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
   };
 }
 
-// Stores the newest publication time the source reports, which never moves back, and alerts once
-// when the source goes stale (SDD 11.5). The stale period ends when the source is fresh again. A
-// failed check keeps the stored time, so a source that stops answering it still goes stale. A source
+// A database error on the pinned connection: a lost session becomes ConnectionLost, anything else is
+// passed on as it is.
+function databaseError(connection: SyncConnection, error: unknown): unknown {
+  if (error instanceof SyncFailure) {
+    return error;
+  }
+  if (connection.signal.aborted || isConnectionLoss(error)) {
+    return new ConnectionLost("The pinned connection was lost", { cause: error });
+  }
+  return error;
+}
+
+// Starts or ends a stale period from the stored newest_upstream_at, with one alert per period. A source
 // that was never seeded (no cursor) is not stale yet: nothing has been applied to fall behind.
-async function checkFreshness<Raw>(
+async function settleStaleness(
+  connection: SyncConnection,
+  deps: RunnerDeps,
+  source: SyncSource,
+): Promise<SyncSource> {
+  const now = deps.now();
+  const stale = source.cursor !== null && sync.isStale(source.newestUpstreamAt, now);
+  if (stale === (source.staleSince !== null)) {
+    return source;
+  }
+  const staleSince = stale ? now : null;
+  await syncStoreFor(connection.db).setFreshness(source.source, {
+    newestUpstreamAt: source.newestUpstreamAt,
+    staleSince,
+  });
+  const logContext = {
+    source: source.source,
+    newest_upstream_at: source.newestUpstreamAt?.toISOString() ?? null,
+  };
+  if (stale) {
+    log.error("[Sync] Source is stale", logContext);
+    await deps.alerter.send({
+      kind: "source_stale",
+      source: source.source,
+      newest_upstream_at: source.newestUpstreamAt?.toISOString() ?? null,
+    });
+  } else {
+    log.info("[Sync] Source is fresh again", logContext);
+  }
+  return { ...source, staleSince };
+}
+
+// Stores the newest publication time the source reports, which never moves back, then settles the
+// stale period (SDD 11.5). A failed check keeps the stored time, so a source that stops answering it
+// still goes stale.
+async function updateFreshness<Raw>(
   connection: SyncConnection,
   adapter: SourceAdapter<Raw>,
   deps: RunnerDeps,
   source: SyncSource,
-): Promise<void> {
-  const logContext = { source: adapter.id };
+): Promise<SyncSource> {
   let reported: Date | null = null;
   try {
     reported = await adapter.upstreamFreshness(connection.signal);
@@ -149,75 +208,40 @@ async function checkFreshness<Raw>(
     if (connection.signal.aborted) {
       throw new ConnectionLost("The pinned connection was lost while checking freshness", { cause: error });
     }
-    log.warn("[Sync] Freshness check failed", { ...logContext, ...describeError(error) });
+    log.warn("[Sync] Freshness check failed", { source: adapter.id, ...describeError(error) });
   }
-  const newestUpstreamAt =
-    reported && (!source.newestUpstreamAt || reported > source.newestUpstreamAt)
-      ? reported
-      : source.newestUpstreamAt;
-  const now = deps.now();
-  const stale = source.cursor !== null && sync.isStale(newestUpstreamAt, now);
-  const staleSince = stale ? (source.staleSince ?? now) : null;
-  if (newestUpstreamAt === source.newestUpstreamAt && staleSince === source.staleSince) {
+  let current = source;
+  if (reported && (!source.newestUpstreamAt || reported > source.newestUpstreamAt)) {
+    await syncStoreFor(connection.db).setFreshness(adapter.id, {
+      newestUpstreamAt: reported,
+      staleSince: source.staleSince,
+    });
+    current = { ...source, newestUpstreamAt: reported };
+  }
+  return settleStaleness(connection, deps, current);
+}
+
+// Three failed attempts in a row open the breaker for 6 hours with one alert. The alert goes out after
+// the state is committed.
+async function alertIfOpened(
+  deps: RunnerDeps,
+  counted: { source: SyncSource; opened: boolean },
+  detail: string,
+): Promise<void> {
+  if (!counted.opened || !counted.source.nextAllowedAt) {
     return;
   }
-  await syncStoreFor(connection.db).setFreshness(adapter.id, { newestUpstreamAt, staleSince });
-  if (stale && !source.staleSince) {
-    log.error("[Sync] Source is stale", {
-      ...logContext,
-      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
-    });
-    await deps.alerter.send({
-      kind: "source_stale",
-      source: adapter.id,
-      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
-    });
-  } else if (!stale && source.staleSince) {
-    log.info("[Sync] Source is fresh again", {
-      ...logContext,
-      newest_upstream_at: newestUpstreamAt?.toISOString() ?? null,
-    });
-  }
-}
-
-// Counts the attempt for the source breaker. Three failures in a row open it for 6 hours with one
-// alert; a success closes it. The alert goes out after the state is stored.
-async function recordAttempt(
-  connection: SyncConnection,
-  deps: RunnerDeps,
-  source: SyncSource,
-  outcome: Exclude<UnitOutcome, { kind: "stopped" }>,
-): Promise<SyncSource> {
-  const next = sync.sourceAfterAttempt({
-    breaker: { consecutive_failures: source.consecutiveFailures, next_allowed_at: source.nextAllowedAt },
-    succeeded: outcome.kind === "applied",
-    now: deps.now(),
+  const until = counted.source.nextAllowedAt.toISOString();
+  log.error("[Sync] Source breaker opened", {
+    source: counted.source.source,
+    next_allowed_at: until,
+    error: detail,
   });
-  const breaker = { consecutiveFailures: next.consecutive_failures, nextAllowedAt: next.next_allowed_at };
-  if (
-    breaker.consecutiveFailures === source.consecutiveFailures &&
-    breaker.nextAllowedAt?.getTime() === source.nextAllowedAt?.getTime()
-  ) {
-    return source;
-  }
-  await syncStoreFor(connection.db).setBreaker(source.source, breaker);
-  if (next.alert && next.next_allowed_at && outcome.kind === "failed") {
-    log.error("[Sync] Source breaker opened", {
-      source: source.source,
-      next_allowed_at: next.next_allowed_at.toISOString(),
-      error: outcome.lastError,
-    });
-    await deps.alerter.send({
-      kind: "breaker_open",
-      source: source.source,
-      until: next.next_allowed_at.toISOString(),
-      detail: outcome.lastError,
-    });
-  }
-  return { ...source, ...breaker };
+  await deps.alerter.send({ kind: "breaker_open", source: counted.source.source, until, detail });
 }
 
-// Applies one unit and stores its terminal state, backoff, or quarantine.
+// Applies one unit. Its outcome (applied, backed off, or quarantined) and the breaker count commit in
+// one transaction; alerts go out after it.
 async function runUnit<Raw>(
   connection: SyncConnection,
   adapter: SourceAdapter<Raw>,
@@ -229,22 +253,38 @@ async function runUnit<Raw>(
   const logContext = { source: adapter.id, unit_id: unit.unitId, seq: unit.seq };
   await store.startAttempt(unit);
 
+  const settle = async (
+    outcome: Exclude<UnitOutcome, { kind: "stopped" }>,
+    write: (store: SyncStore) => Promise<void>,
+  ) => {
+    const counted = await connection.db.transaction(async (tx) => {
+      const txStore = syncStoreFor(tx);
+      await write(txStore);
+      return txStore.countAttempt(adapter.id, outcome.kind === "applied", deps.now());
+    });
+    if (outcome.kind === "failed") {
+      await alertIfOpened(deps, counted, outcome.lastError);
+    }
+    return outcome;
+  };
   const quarantine = async (attempts: number, lastError: string): Promise<UnitOutcome> => {
-    await store.finish(unit, "quarantined", { attempts, lastError });
+    const outcome = await settle({ kind: "failed", lastError }, async (txStore) => {
+      await txStore.finish(unit, "quarantined", { attempts, lastError });
+    });
     await deps.alerter.send({
       kind: "unit_quarantined",
       source: adapter.id,
       unit_id: unit.unitId,
       detail: lastError,
     });
-    return { kind: "failed", lastError };
+    return outcome;
   };
 
   let counts: UnitCounts;
   try {
     counts = await applyRecords(connection, adapter, unit, stopping);
   } catch (error) {
-    if (connection.signal.aborted || error instanceof ConnectionLost || isConnectionLoss(error)) {
+    if (connection.signal.aborted || error instanceof ConnectionLost) {
       throw new ConnectionLost("The pinned connection was lost during a unit", { cause: error });
     }
     if (error instanceof Stopping) {
@@ -268,18 +308,19 @@ async function runUnit<Raw>(
       });
       return quarantine(next.attempts, next.last_error);
     }
-    await store.setStatus(unit, "pending", {
-      attempts: next.attempts,
-      nextAllowedAt: next.next_allowed_at,
-      lastError: next.last_error,
-    });
     log.warn("[Sync] Unit failed; it will be retried", {
       ...logContext,
       attempts: next.attempts,
       next_allowed_at: next.next_allowed_at.toISOString(),
       ...describeError(error),
     });
-    return { kind: "failed", lastError: next.last_error };
+    return settle({ kind: "failed", lastError: next.last_error }, async (txStore) => {
+      await txStore.setStatus(unit, "pending", {
+        attempts: next.attempts,
+        nextAllowedAt: next.next_allowed_at,
+        lastError: next.last_error,
+      });
+    });
   }
 
   if (sync.rejectRateExceeded(counts.read, counts.rejected)) {
@@ -291,9 +332,12 @@ async function runUnit<Raw>(
     log.error("[Sync] Unit quarantined for its reject rate", { ...logContext, ...counts });
     return quarantine(unit.attempts + 1, reason.class === "permanent" ? reason.reason : "reject rate");
   }
-  const source = await store.finish(unit, "applied");
-  log.info("[Sync] Unit applied", { ...logContext, ...counts, cursor: source.cursor });
-  return { kind: "applied" };
+  let cursor: string | null = null;
+  const outcome = await settle({ kind: "applied" }, async (txStore) => {
+    cursor = (await txStore.finish(unit, "applied")).cursor;
+  });
+  log.info("[Sync] Unit applied", { ...logContext, ...counts, cursor });
+  return outcome;
 }
 
 class Stopping extends Error {}
@@ -313,7 +357,12 @@ async function applyRecords<Raw>(
     if (connection.signal.aborted) {
       throw new ConnectionLost("The pinned connection was lost before a batch");
     }
-    const counts = await applyBatch(connection.db, adapter, unit, batch);
+    let counts: UnitCounts;
+    try {
+      counts = await applyBatch(connection.db, adapter, unit, batch);
+    } catch (error) {
+      throw databaseError(connection, error);
+    }
     for (const key of Object.keys(total) as Array<keyof UnitCounts>) {
       total[key] += counts[key];
     }
@@ -344,7 +393,19 @@ async function applyBatch<Raw>(
     const counts: UnitCounts = { read: batch.length, inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
     const rejects = [];
     for (const raw of batch) {
-      const result = adapter.normalise(raw);
+      let result: normalisers.NormaliseResult;
+      try {
+        result = adapter.normalise(raw);
+      } catch (error) {
+        // A normaliser is pure, so a crash repeats on every replay. It is the adapter's error, never
+        // the connection's.
+        log.error("[Sync] Normaliser crashed", {
+          source: unit.source,
+          unit_id: unit.unitId,
+          ...describeError(error),
+        });
+        throw new SyncFailure({ kind: "parse_failure" });
+      }
       if (result.kind === "rejection") {
         counts.rejected += 1;
         rejects.push({

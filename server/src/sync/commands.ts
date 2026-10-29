@@ -151,8 +151,8 @@ export async function retryUnit(db: Executor, source: string, unitId: string): P
   });
 }
 
-// Lets the cursor pass a unit that cannot be applied. Its time range becomes an open gap that only a
-// re-seed closes (SDD 11.4).
+// Lets the cursor pass a unit that cannot be applied. It becomes an open gap, with its time range when
+// it has one and the reason, that only a re-seed closes (SDD 11.4).
 export async function skipUnit(
   db: Executor,
   source: string,
@@ -171,7 +171,7 @@ export async function skipUnit(
     const gap =
       unit.rangeFrom && unit.rangeTo
         ? `Open gap ${unit.rangeFrom.toISOString()} to ${unit.rangeTo.toISOString()} recorded; a re-seed closes it.`
-        : "The unit has no time range, so no gap was recorded.";
+        : "Open gap with no time range recorded; a re-seed closes it.";
     return { ok: true, message: `${source} ${unitId} skipped. ${gap} Cursor: ${updated.cursor ?? "none"}.` };
   });
 }

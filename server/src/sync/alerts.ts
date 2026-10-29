@@ -13,6 +13,10 @@ export type Alert =
       detail: string;
     };
 
+// Alerts are at most once: each goes out after the state behind it is committed, and a crash or a
+// failed delivery in between loses it without a retry. That state stays visible in
+// `macros sync status` (quarantined units, the breaker, stale sources, open gaps), so a lost alert
+// never hides a problem. There is deliberately no outbox.
 export interface Alerter {
   send(alert: Alert): Promise<void>;
 }

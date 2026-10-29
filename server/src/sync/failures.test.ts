@@ -21,11 +21,19 @@ describe("failureFromError", () => {
     expect(failureFromError(new DOMException("aborted", "AbortError"))).toEqual({ kind: "timeout" });
   });
 
-  it("follows fetch's cause chain to a socket error", () => {
-    const error = new TypeError("fetch failed", {
-      cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }),
+  it("follows the cause chain", () => {
+    // Network is also the fallback, so only a wrapped non-network error shows the chain is followed.
+    const gzip = caught(() => gunzipSync(Buffer.from("not gzip")));
+    expect(
+      failureFromError(new Error("unit failed", { cause: new Error("read failed", { cause: gzip }) })),
+    ).toEqual({
+      kind: "bad_gzip",
     });
-    expect(failureFromError(error)).toEqual({ kind: "network" });
+    expect(
+      failureFromError(new TypeError("fetch failed", { cause: new DOMException("slow", "TimeoutError") })),
+    ).toEqual({
+      kind: "timeout",
+    });
   });
 
   it("recognises a corrupt gzip stream", () => {
@@ -75,5 +83,15 @@ describe("isConnectionLoss", () => {
     expect(isConnectionLoss(Object.assign(new Error("timeout"), { code: "57014" }))).toBe(false);
     expect(isConnectionLoss(Object.assign(new Error("unique"), { code: "23505" }))).toBe(false);
     expect(isConnectionLoss(new Error("odd"))).toBe(false);
+  });
+
+  it("lets the SQLSTATE decide, and matches driver messages only exactly", () => {
+    const dataError = Object.assign(new Error("Food is not queryable"), { code: "23514" });
+    expect(isConnectionLoss(new Error("Failed query", { cause: dataError }))).toBe(false);
+    expect(isConnectionLoss(Object.assign(new Error("Connection terminated"), { code: "23514" }))).toBe(
+      false,
+    );
+    expect(isConnectionLoss(new Error("Food is not queryable"))).toBe(false);
+    expect(isConnectionLoss(new Error("Connection terminated by the food API"))).toBe(false);
   });
 });
