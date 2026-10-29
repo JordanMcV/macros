@@ -22,56 +22,86 @@ MACROS_PG_CONTAINER="${MACROS_PG_CONTAINER:-macros-postgres-1}"
 #   backups/host/macros-db/daily/YYYY-MM-DD.dump     7 kept
 #   backups/host/macros-db/weekly/YYYY-MM-DD.dump    4 kept, written on Sundays
 #
-# The dump is written to a .partial name and renamed only after pg_restore --list reads it back,
-# so a truncated file never takes the place of a good one in the retention window.
+# The dump is written to a unique temporary name (mktemp, beside the target) and renamed only after
+# pg_restore --list reads it back, so a truncated file never takes the place of a good one in the
+# retention window. pg_restore --list reads the table of contents only; the restore test is the
+# real check of the data (docs/runbook.md).
+#
+# One run at a time: publication and pruning hold an flock on macros-db/.lock, so overlapping runs
+# cannot share or prune each other's files. A run that cannot get the lock in MACROS_LOCK_WAIT
+# seconds fails. Temporary files are removed on every exit path; any left by a killed run are
+# removed by the next run once they are a day old.
 #
 # backup.sh calls items through try, inside an if, where errexit does not apply. Every command here
 # therefore checks its own status and returns non-zero, so a failed step can never log "ok".
+MACROS_LOCK_WAIT="${MACROS_LOCK_WAIT:-600}"
+
 backup_macros_db() {
   local dir="${NAS_ROOT}/${PROFILE}/macros-db"
-  local partial="${dir}/daily/${DATE}.dump.partial"
-  local final="${dir}/daily/${DATE}.dump"
   mkdir -p "${dir}/daily" "${dir}/weekly" || return 1
+  # A subshell, so the lock, the cleanup trap, and the list of temporary files end with it.
+  (
+    MACROS_PARTIALS=()
+    trap 'rm -f ${MACROS_PARTIALS[@]+"${MACROS_PARTIALS[@]}"}' EXIT
+    trap 'exit 1' HUP INT TERM
+    if ! flock -w "${MACROS_LOCK_WAIT}" 9; then
+      log "          macros dump: another run holds ${dir}/.lock"
+      exit 1
+    fi
+    publish_macros_dump "${dir}"
+  ) 9> "${dir}/.lock"
+}
 
-  if ! docker exec "${MACROS_PG_CONTAINER}" pg_dump -U macros -d macros -Fc > "${partial}"; then
-    rm -f "${partial}"
-    return 1
-  fi
+publish_macros_dump() {
+  local dir="$1"
+  local final="${dir}/daily/${DATE}.dump"
+  local weekly="${dir}/weekly/${DATE}.dump"
+
+  find "${dir}/daily" "${dir}/weekly" -maxdepth 1 -name '*.partial.*' -mmin +1440 -exec rm -f {} + || return 1
+
+  local partial
+  partial="$(mktemp "${final}.partial.XXXXXX")" || return 1
+  MACROS_PARTIALS+=("${partial}")
+  docker exec "${MACROS_PG_CONTAINER}" pg_dump -U macros -d macros -Fc > "${partial}" || return 1
 
   # A dump that pg_restore cannot list is not a backup. Reading the table of contents is cheap and
   # catches truncation; it runs inside the container, so the host needs no Postgres client.
   if ! docker exec -i "${MACROS_PG_CONTAINER}" pg_restore --list < "${partial}" > /dev/null; then
     log "          macros dump ${DATE} is unreadable by pg_restore --list"
-    rm -f "${partial}"
     return 1
   fi
   mv "${partial}" "${final}" || return 1
   log "          macros dump $(du -h "${final}" | cut -f1)"
 
-  # Sunday's dump is also that week's weekly copy, published the same way: .partial, then rename.
+  # Sunday's dump is also that week's weekly copy, published the same way.
   if [ "${DOW}" = "7" ]; then
-    local weekly="${dir}/weekly/${DATE}.dump"
-    if ! cp "${final}" "${weekly}.partial"; then
-      rm -f "${weekly}.partial"
-      return 1
-    fi
-    mv "${weekly}.partial" "${weekly}" || return 1
+    local weekly_partial
+    weekly_partial="$(mktemp "${weekly}.partial.XXXXXX")" || return 1
+    MACROS_PARTIALS+=("${weekly_partial}")
+    cp "${final}" "${weekly_partial}" || return 1
+    mv "${weekly_partial}" "${weekly}" || return 1
   fi
   prune_macros_dumps "${dir}/daily" "${DAILY_KEEP}" || return 1
   prune_macros_dumps "${dir}/weekly" "${WEEKLY_KEEP}" || return 1
 }
 
-# prune() in backup.sh only matches *.tar.gz, so the dumps get their own copy of it. A failed delete
-# fails the item.
+# prune() in backup.sh only matches *.tar.gz, so the dumps get their own copy of it. The listing is
+# taken and checked before anything is deleted, and a failed delete fails the item.
 prune_macros_dumps() {
   local dir="$1" keep="$2"
-  local count old
-  count="$(find "${dir}" -maxdepth 1 -name '*.dump' | wc -l)" || return 1
+  local found listing count old
+  found="$(find "${dir}" -maxdepth 1 -name '*.dump')" || return 1
+  [ -n "${found}" ] || return 0
+  listing="$(printf '%s\n' "${found}" | sort)" || return 1
+  count="$(printf '%s\n' "${listing}" | wc -l)" || return 1
   [ "${count}" -le "${keep}" ] && return 0
-  while read -r old; do
-    rm -f "${old}" || return 1
+  count=$((count - keep))
+  while IFS= read -r old; do
+    [ "${count}" -gt 0 ] || break
+    rm -f -- "${old}" || return 1
     log "  pruned  macros-db/$(basename "$(dirname "${old}")")/$(basename "${old}")"
-  done < <(find "${dir}" -maxdepth 1 -name '*.dump' | sort | head -n "$((count - keep))")
+    count=$((count - 1))
+  done <<< "${listing}"
 }
 
 # The sidecar's tailscaled state: node "macros", its tailnet identity and its certificate. Losing
@@ -79,6 +109,16 @@ prune_macros_dumps() {
 # the passkey RP ID and breaks every enrolled passkey (SDD 7). It is small and goes into the nightly
 # tarball like the host's own tailscaled.state. Treat it as a secret: it is enough to impersonate
 # the node on the tailnet and to serve the Funnel hostname.
+#
+# root_copy does not check its sudo chown. A copy still owned by root would make the nightly tar
+# fail or skip it, so the item checks that everything it staged belongs to this user.
 backup_macros_tailscale() {
-  root_copy "${HOME}/data/macros/tailscale" "${STAGE}/macros-tailscale"
+  local dest="${STAGE}/macros-tailscale"
+  local foreign
+  root_copy "${HOME}/data/macros/tailscale" "${dest}" || return 1
+  foreign="$(find "${dest}" ! -user "$(id -u)" -print)" || return 1
+  if [ -n "${foreign}" ]; then
+    log "          macros tailscale: the staged copy is not owned by $(id -un)"
+    return 1
+  fi
 }
