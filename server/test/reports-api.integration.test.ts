@@ -129,6 +129,14 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
     }
   });
 
+  it("reports the last supported day, and refuses year 0000", async () => {
+    const last = await alice.browser.json("/api/reports?from=9999-12-31&to=9999-12-31");
+    expect(matches(contract.report, last).days.map((day) => day.date)).toEqual(["9999-12-31"]);
+    const zero = await alice.browser.json(`/api/reports?from=0000-12-31&to=0001-01-02`);
+    expect(zero.status).toBe(400);
+    expect(matches(contract.error, zero).error).toBe("invalid_request");
+  });
+
   it("accepts a full year of 366 days", async () => {
     const res = await alice.browser.json(`/api/reports?from=${addDays(today, -365)}&to=${today}`);
     expect(matches(contract.report, res).days).toHaveLength(366);

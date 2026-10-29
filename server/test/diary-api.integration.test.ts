@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { diaryEntries } from "../src/db/schema.ts";
+import { readDay } from "../src/http/diary-read.ts";
 import type { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { idempotencyKey, seedCustomFood, seedFoods } from "./diary-fixtures.ts";
@@ -297,9 +298,61 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
     });
     const december = await browser.json("/api/diary/calendar?month=2025-12");
     expect(december).toEqual({ status: 200, body: { month: "2025-12", days: [] } });
-    for (const bad of ["", "?month=2026-13", "?month=2026-8", "?month=2026-08-01"]) {
+    for (const bad of ["", "?month=2026-13", "?month=2026-8", "?month=2026-08-01", "?month=0000-05"]) {
       expect((await browser.json(`/api/diary/calendar${bad}`)).status, bad).toBe(400);
     }
+  });
+
+  it("serves the first and last months that dates support", async () => {
+    const { browser } = await signedIn();
+    expect(await browser.json("/api/diary/calendar?month=0001-12")).toEqual({
+      status: 200,
+      body: { month: "0001-12", days: [] },
+    });
+    expect(await browser.json("/api/diary/calendar?month=9999-12")).toEqual({
+      status: 200,
+      body: { month: "9999-12", days: [] },
+    });
+  });
+
+  it("refuses a day in year 0000, which Postgres cannot store", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.json("/api/diary/days/0000-06-01");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid_date");
+  });
+
+  it("reads a day from one read-only snapshot, with every total from the same rows", async () => {
+    const { browser, userId } = await signedIn();
+    await logBread(browser, "2026-09-01");
+    const calls: { method: string; config?: unknown }[] = [];
+    const db = new Proxy(database.db, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          calls.push({ method: String(property), config: property === "transaction" ? args[1] : undefined });
+          return value.apply(target, args);
+        };
+      },
+    });
+    const result = await readDay(
+      {
+        db,
+        scope: { userId, client: "web", grantId: null },
+        timeZone: "Europe/London",
+        now: () => new Date(),
+      },
+      { date: "2026-09-01" },
+    );
+    expect(calls).toEqual([
+      { method: "transaction", config: { isolationLevel: "repeatable read", accessMode: "read only" } },
+    ]);
+    if (!result.ok) throw new Error(result.error.code);
+    const day = result.value;
+    const mealEntries = Object.values(day.meals).reduce((sum, meal) => sum + meal.totals.entries, 0);
+    expect(day.totals.entries).toBe(mealEntries);
+    expect(day.totals.nutrients.energy_kcal).toEqual(day.meals.lunch.totals.nutrients.energy_kcal);
   });
 
   describe("another user's rows", () => {

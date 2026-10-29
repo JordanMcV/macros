@@ -454,6 +454,50 @@ describe("day view", () => {
     ).toEqual(["Long run", "Long run"]);
   });
 
+  it("sends the latest notes after an earlier save settles, even when they equal the saved value", async () => {
+    const day = makeDay(TODAY);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reply = () =>
+      json({
+        operation_id: "op-day",
+        date: TODAY,
+        time_zone: "Europe/Dublin",
+        water_ml: null,
+        exercise_kcal: null,
+        completed: false,
+        edited_after_completion: false,
+        day: { date: TODAY, totals: day.totals, remaining: day.remaining },
+      });
+    let calls = 0;
+    const fetch = diaryRoutes(day, {
+      "POST /api/diary/set-day": async () => {
+        calls++;
+        if (calls === 1) await gate;
+        return reply();
+      },
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    const notes = await screen.findByLabelText("Notes");
+    await user.type(notes, "Long run");
+    await user.tab();
+    await user.clear(notes);
+    await user.tab();
+    expect(fetch.find("POST", "/api/diary/set-day")).toHaveLength(1);
+    release();
+
+    await waitFor(() => expect(fetch.find("POST", "/api/diary/set-day")).toHaveLength(2));
+    const [first, second] = fetch
+      .find("POST", "/api/diary/set-day")
+      .map((call) => call.body as Record<string, unknown>);
+    expect(first).toMatchObject({ notes: "Long run" });
+    expect(second).toMatchObject({ notes: null });
+    expect(second?.idempotency_key).not.toBe(first?.idempotency_key);
+  });
+
   it("words an overage with unknown energy as a minimum", async () => {
     diaryRoutes(
       makeDay(TODAY, {

@@ -112,6 +112,24 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
     expect((await anonymous.json("/api/foods", { idempotency_key: key(), ...CUSTOM })).status).toBe(401);
   });
 
+  it("lists only the exact food and goal paths on the public listener", async () => {
+    const anonymous = stack.browser();
+    for (const path of [
+      "/api/foods/search",
+      "/api/foods/recent",
+      "/api/foods/frequent",
+      "/api/foods/mine",
+      "/api/goals/impact",
+    ]) {
+      expect((await anonymous.json(path)).status, path).toBe(401);
+    }
+    for (const path of ["/api/foods/other", "/api/foods/search/more", "/api/goals/other", "/api/reports/x"]) {
+      const res = await anonymous.json(path);
+      expect(res.status, path).toBe(404);
+      expect(res.body).toEqual({ error: "not_found" });
+    }
+  });
+
   it("searches by text and by barcode, with servings and the search_foods shape", async () => {
     const text = matches(
       contract.search,

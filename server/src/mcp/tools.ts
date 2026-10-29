@@ -11,11 +11,11 @@ import {
   updateEntry,
 } from "@macros/shared";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
 import { readDay } from "../http/diary-read.ts";
-import { log } from "../log.ts";
+import { describeError, log } from "../log.ts";
 import type { UserScope } from "../repository/index.ts";
 import { isScopeSatisfied } from "./gate.ts";
 
@@ -105,6 +105,82 @@ function toolError(error: Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(error) }], isError: true };
 }
 
+const INTERNAL_ERROR = {
+  error: "internal_error",
+  message: "The tool failed on the server. Nothing was changed. Try again later.",
+};
+
+// Fixed text per issue code. Zod messages can quote the input: an unknown key's name, a bad enum
+// value. The model reads this text, so it carries none of the caller's input.
+const ISSUE_TEXT: Record<string, string> = {
+  invalid_type: "has the wrong type",
+  too_big: "is too large or too long",
+  too_small: "is too small or too short",
+  invalid_format: "has the wrong format",
+  invalid_value: "is not an allowed value",
+  invalid_union: "matches none of the allowed forms",
+  unrecognized_keys: "has a field that is not allowed",
+  invalid_key: "has a key that is not allowed",
+  invalid_element: "has an element that is not allowed",
+  not_multiple_of: "is not an allowed step",
+};
+
+// Every property name the tools' input schemas declare. A path segment outside it is the caller's
+// own text, so it is replaced.
+function declaredFields(schema: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(schema)) {
+    for (const item of schema) declaredFields(item, into);
+  } else if (schema && typeof schema === "object") {
+    for (const [key, value] of Object.entries(schema)) {
+      if (key === "properties" && value && typeof value === "object") {
+        for (const name of Object.keys(value)) into.add(name);
+      }
+      declaredFields(value, into);
+    }
+  }
+  return into;
+}
+
+// The parts of a Standard Schema (https://standardschema.dev) that the SDK calls to validate input.
+interface StandardIssue {
+  message: string;
+  path?: ReadonlyArray<PropertyKey | { key: PropertyKey }>;
+}
+interface StandardProps {
+  validate(value: unknown): Promise<{ value?: unknown; issues?: readonly StandardIssue[] }>;
+}
+
+// The tool's input schema, with validation issues rewritten to fixed messages and declared field
+// paths. Everything else, including the advertised JSON Schema, is the original's.
+export function sanitisedInput<S extends ToolDefinition["inputSchema"]>(schema: S): S {
+  const standard = (schema as unknown as { "~standard": StandardProps })["~standard"];
+  const fields = declaredFields(z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }));
+  const wrapper = Object.create(schema) as S;
+  Object.defineProperty(wrapper, "~standard", {
+    value: {
+      ...standard,
+      validate: async (value: unknown) => {
+        const result = await standard.validate(value);
+        if (!result.issues) return result;
+        return {
+          issues: result.issues.map((issue) => {
+            const code = (issue as { code?: string }).code ?? "";
+            return {
+              // Our own refinements ("Give exactly one of query or barcode") are fixed text.
+              message: code === "custom" ? issue.message : (ISSUE_TEXT[code] ?? "is not valid"),
+              path: (issue.path ?? []).map((segment) => {
+                const key = typeof segment === "object" ? segment.key : segment;
+                return typeof key === "number" || fields.has(String(key)) ? key : "?";
+              }),
+            };
+          }),
+        };
+      },
+    },
+  });
+  return wrapper;
+}
+
 export function registerDiaryTools(server: McpServer, db: Db, caller: McpCaller) {
   const granted = new Set(caller.scopes);
   for (const { tool, run, summary } of DIARY_TOOLS) {
@@ -113,7 +189,7 @@ export function registerDiaryTools(server: McpServer, db: Db, caller: McpCaller)
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: sanitisedInput(tool.inputSchema),
         outputSchema: tool.outputSchema,
         annotations: { title: tool.title, ...tool.annotations },
         // Scopes are enforced here: the SDK answers 403 insufficient_scope with a step-up challenge
@@ -122,7 +198,15 @@ export function registerDiaryTools(server: McpServer, db: Db, caller: McpCaller)
       },
       async (input: unknown) => {
         const deps = { db, scope: caller.scope, timeZone: caller.timeZone, now: () => new Date() };
-        const result = await run(diaryService(deps), input as never, deps);
+        let result: Awaited<ReturnType<typeof run>>;
+        try {
+          result = await run(diaryService(deps), input as never, deps);
+        } catch (error) {
+          // The service's transaction has rolled back. The error text can hold SQL and the user's
+          // own labels, so the model gets a fixed message and the log gets the class only.
+          log.error("[MCP] Tool failed", { tool: tool.name, ...describeError(error) });
+          return toolError(INTERNAL_ERROR);
+        }
         if (!result.ok) {
           log.info("[MCP] Tool refused", { tool: tool.name, error_code: result.error.code });
           const { code, ...detail } = result.error;

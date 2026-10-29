@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { contractProblems } from "./contract.ts";
+import { requestProblems, responseProblems } from "./contract.ts";
 
 export interface Call {
   method: string;
@@ -54,11 +54,22 @@ export function mockFetch(routes: Record<string, Handler | Reply>) {
       unmatched.push(`${method} ${url}`);
       throw new Error(`Unexpected request: ${method} ${url}`);
     }
+    // The request is checked before the handler runs, so a handler that throws (a network failure)
+    // or answers 204 still has its request checked.
+    violations.push(...requestProblems(method, path, call.body));
     const reply = typeof route === "function" ? await route(call) : route;
-    if (reply instanceof Response) return reply;
+    if (reply instanceof Response) {
+      if (reply.status !== 204 && reply.headers.get("content-type")?.includes("json")) {
+        const body = await reply
+          .clone()
+          .json()
+          .catch(() => undefined);
+        violations.push(...responseProblems(method, path, reply.status, body));
+      }
+      return reply;
+    }
     const status = reply.status ?? 200;
-    if (status !== 204)
-      violations.push(...contractProblems(method, path, call.body, status, reply.body ?? null));
+    if (status !== 204) violations.push(...responseProblems(method, path, status, reply.body ?? null));
     const body = status === 204 ? null : JSON.stringify(reply.body ?? null);
     return new Response(body, {
       status,

@@ -25,8 +25,6 @@ interface Deps {
 
 type Tool = { inputSchema: z.ZodType; outputSchema: z.ZodType };
 
-const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
-
 // Each write takes the MCP tool's input as its body and answers with the tool's output, so the web
 // and the MCP connector run the same operation (SDD 13.1).
 const WRITES: [string, Tool, (diary: DiaryService, input: never) => Promise<Result<unknown, DiaryError>>][] =
@@ -62,9 +60,8 @@ export function diaryRoutes(deps: Deps) {
   });
 
   app.get("/api/diary/calendar", async (c) => {
-    const month = c.req.query("month") ?? "";
-    if (!MONTH.test(month)) return c.json({ error: "invalid_request", message: "Use month=YYYY-MM." }, 400);
-    return c.json(await readCalendar(webDeps(deps.db, c.get("user")), month));
+    const result = await readCalendar(webDeps(deps.db, c.get("user")), c.req.query("month") ?? "");
+    return result.ok ? c.json(result.value) : serviceError(c, result.error);
   });
 
   return app;

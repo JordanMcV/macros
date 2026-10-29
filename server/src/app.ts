@@ -72,9 +72,12 @@ export const PUBLIC_ROUTES = [
   // goals, and reports around it (web/src/api/diary-contract.ts).
   "/api/diary/",
   "/api/foods",
-  "/api/foods/",
+  "/api/foods/search",
+  "/api/foods/recent",
+  "/api/foods/frequent",
+  "/api/foods/mine",
   "/api/goals",
-  "/api/goals/",
+  "/api/goals/impact",
   "/api/reports",
 ];
 

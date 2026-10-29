@@ -5,12 +5,13 @@ import {
   mcpSchemas,
   NUTRIENT_KEYS,
   type Result,
+  remaining,
   resolveDate,
   summariseTotal,
   sumNutrients,
 } from "@macros/shared";
 import type { z } from "zod";
-import { nutrientsOf, presentEntry, summariseDay } from "../diary/present.ts";
+import { nutrientsOf, presentEntry, presentTotals } from "../diary/present.ts";
 import type { DiaryError } from "../diary/service.ts";
 import type { Entry } from "../repository/diary.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
@@ -38,6 +39,9 @@ function totalsOf(entries: readonly Entry[]): Totals {
   };
 }
 
+// Postgres has no year 0, and shared dates stop at 9999.
+const FIRST_DATE = "0001-01-01";
+
 export async function readDay(
   deps: DiaryReadDeps,
   input: { date: string; time_zone?: string | undefined },
@@ -45,13 +49,25 @@ export async function readDay(
   const resolved = resolveDate(input.date, deps.now(), input.time_zone ?? deps.timeZone);
   if (!resolved.ok) return { ok: false, error: { ...resolved.error } };
   const { date, time_zone } = resolved.value;
-  const data = dataFor(deps.db, deps.scope);
-  const [entries, record, goals, summary] = await Promise.all([
-    data.entries.listForDates(date, date),
-    data.days.get(date),
-    data.goals.list(),
-    summariseDay(data, date),
-  ]);
+  if (date < FIRST_DATE) {
+    return {
+      ok: false,
+      error: { code: "invalid_date", message: "Dates must be in the years 0001 to 9999." },
+    };
+  }
+  // One snapshot: the entries, the day record, and the goals come from the same moment, and the
+  // meal totals, the day totals, and remaining are all computed from those same rows.
+  const { entries, record, goals } = await deps.db.transaction(
+    async (tx) => {
+      const data = dataFor(tx, deps.scope);
+      return {
+        entries: await data.entries.listForDates(date, date),
+        record: await data.days.get(date),
+        goals: await data.goals.list(),
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
   const goal = goalForDate(
     goals.map((row) => ({
       effective_from: row.effectiveFrom,
@@ -68,13 +84,14 @@ export async function readDay(
       return [meal, { entries: inMeal.map(presentEntry), totals: totalsOf(inMeal) }];
     }),
   ) as DayOutput["meals"];
+  const totals = sumNutrients(entries.map(nutrientsOf));
   return {
     ok: true,
     value: {
       date,
       time_zone,
       meals,
-      totals: summary.totals,
+      totals: presentTotals(totals),
       goal: goal
         ? {
             energy_kcal: goal.energy_kcal,
@@ -83,7 +100,7 @@ export async function readDay(
             fat_g: goal.fat_g,
           }
         : null,
-      remaining: summary.remaining,
+      remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
       water_ml: record?.waterMl ?? null,
       exercise_kcal: record?.exerciseKcal ?? null,
       notes: record?.notes ?? null,
@@ -93,10 +110,30 @@ export async function readDay(
   };
 }
 
-// The days of a month (YYYY-MM) with entries or a completion, for the web's date picker.
-export async function readCalendar(deps: Pick<DiaryReadDeps, "db" | "scope">, month: string) {
+const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+// The days of a month (YYYY-MM) with entries or a completion, for the web's date picker. Years
+// 0001 to 9999.
+export async function readCalendar(
+  deps: Pick<DiaryReadDeps, "db" | "scope">,
+  month: string,
+): Promise<
+  Result<{ month: string; days: { date: string; entries: number; completed: boolean }[] }, DiaryError>
+> {
+  const match = MONTH.exec(month);
+  const year = Number(match?.[1]);
+  if (!match || year < 1) {
+    return {
+      ok: false,
+      error: { code: "invalid_request", message: "Use month=YYYY-MM, years 0001 to 9999." },
+    };
+  }
   const from = `${month}-01`;
-  const to = addDays(`${nextMonth(month)}-01`, -1);
+  // The last day of the month, without stepping into a year after 9999.
+  const to =
+    match[2] === "12"
+      ? `${match[1]}-12-31`
+      : addDays(`${match[1]}-${String(Number(match[2]) + 1).padStart(2, "0")}-01`, -1);
   const data = dataFor(deps.db, deps.scope);
   const [entries, records] = await Promise.all([
     data.entries.listForDates(from, to),
@@ -111,10 +148,8 @@ export async function readCalendar(deps: Pick<DiaryReadDeps, "db" | "scope">, mo
   for (const record of records) {
     if (record.completedAt) days.set(record.localDate, { ...day(record.localDate), completed: true });
   }
-  return { month, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)) };
-}
-
-function nextMonth(month: string): string {
-  const [year = 0, index = 0] = month.split("-").map(Number);
-  return index === 12 ? `${year + 1}-01` : `${year}-${String(index + 1).padStart(2, "0")}`;
+  return {
+    ok: true,
+    value: { month, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)) },
+  };
 }

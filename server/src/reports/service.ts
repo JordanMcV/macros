@@ -37,6 +37,9 @@ export type ReportDay = SummaryOutput["days"][number] & {
 };
 export type Report = Omit<SummaryOutput, "days"> & { days: ReportDay[]; goal: GoalRow | null };
 
+// Postgres has no year 0, and shared dates stop at 9999.
+export const FIRST_DATE = "0001-01-01";
+
 const invalid = (message: string): { ok: false; error: ReportError } => ({
   ok: false,
   error: { code: "invalid_request", message },
@@ -60,6 +63,9 @@ export function reportService(deps: ReportServiceDeps) {
       if (!from.ok || !to.ok) {
         return invalid((from.ok ? null : from.error.message) ?? (to.ok ? "" : to.error.message));
       }
+      if (from.value.date < FIRST_DATE || to.value.date < FIRST_DATE) {
+        return invalid("Dates must be in the years 0001 to 9999.");
+      }
       if (
         to.value.date < from.value.date ||
         dayCount(from.value.date, to.value.date) > mcpSchemas.MAX_SUMMARY_DAYS
@@ -81,7 +87,9 @@ export function reportService(deps: ReportServiceDeps) {
       const recordByDate = new Map(records.map((record) => [record.localDate, record]));
 
       const days: PeriodDay[] = [];
-      for (let date = from.value.date; date <= to.value.date; date = addDays(date, 1)) {
+      // By count, not by date comparison: the day after 9999-12-31 does not exist.
+      for (let index = 0; index < dayCount(from.value.date, to.value.date); index += 1) {
+        const date = addDays(from.value.date, index);
         const record = recordByDate.get(date);
         days.push({
           date,

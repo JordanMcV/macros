@@ -737,6 +737,14 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
 
 // --- Water, exercise, notes, completion ---
 
+interface Field<T> {
+  saved: T;
+  desired: T;
+  inFlight: boolean;
+}
+
+type FieldName = "exercise_kcal" | "notes";
+
 const WATER_STEP_ML = 250;
 
 function DayFooter({ day }: { day: Day }) {
@@ -745,23 +753,17 @@ function DayFooter({ day }: { day: Day }) {
   const exerciseId = useId();
   const notesId = useId();
   const water = day.water_ml ?? 0;
-  // Per field: the value the server has, and the value in flight. A value is sent once while it is in
-  // flight (Enter then blur), and again after a failure, so a failed save can be retried.
-  const field = useRef({
-    exercise: { saved: day.exercise_kcal ?? 0, pending: undefined as number | undefined },
-    notes: { saved: day.notes ?? null, pending: undefined as string | null | undefined },
+  // Per field, one save at a time: the value the server has, the value the user wants now, and
+  // whether a save is in flight. When a save settles, any newer value goes out with a new key, so
+  // the server ends at what the user last left, whatever order the answers come in.
+  const fields = useRef({
+    exercise_kcal: {
+      saved: day.exercise_kcal ?? 0,
+      desired: day.exercise_kcal ?? 0,
+      inFlight: false,
+    } as Field<number>,
+    notes: { saved: day.notes ?? null, desired: day.notes ?? null, inFlight: false } as Field<string | null>,
   });
-  const settle = (body: SetDayRequest, ok: boolean) => {
-    const { exercise: exerciseField, notes: notesField } = field.current;
-    if (body.exercise_kcal !== undefined) {
-      if (ok) exerciseField.saved = body.exercise_kcal;
-      exerciseField.pending = undefined;
-    }
-    if (body.notes !== undefined) {
-      if (ok) notesField.saved = body.notes;
-      notesField.pending = undefined;
-    }
-  };
   const setDay = useDiaryWrite<SetDayRequest, SetDayResult>({
     send: diaryApi.setDay,
     describe: (result, body) => {
@@ -778,19 +780,32 @@ function DayFooter({ day }: { day: Day }) {
     onError: (_, body) => settle(body, false),
   });
 
+  function send(name: FieldName) {
+    const state = fields.current[name];
+    if (state.inFlight || state.desired === state.saved) return;
+    state.inFlight = true;
+    setDay.run({ date: day.date, [name]: state.desired });
+  }
+  function settle(body: SetDayRequest, ok: boolean) {
+    for (const name of ["exercise_kcal", "notes"] as const) {
+      if (body[name] === undefined) continue;
+      const state = fields.current[name];
+      state.inFlight = false;
+      if (ok) state.saved = body[name] as never;
+      // After a failure, send again only a value the user changed meanwhile; the same value waits
+      // for the next blur.
+      if (ok || state.desired !== body[name]) send(name);
+    }
+  }
   const saveExercise = () => {
     const value = Number(exercise);
-    const state = field.current.exercise;
-    if (exercise.trim() === "" || !(value >= 0) || value === state.saved || value === state.pending) return;
-    state.pending = value;
-    setDay.run({ date: day.date, exercise_kcal: value });
+    if (exercise.trim() === "" || !(value >= 0)) return;
+    fields.current.exercise_kcal.desired = value;
+    send("exercise_kcal");
   };
   const saveNotes = () => {
-    const value = notes.trim() === "" ? null : notes;
-    const state = field.current.notes;
-    if (value === state.saved || value === state.pending) return;
-    state.pending = value;
-    setDay.run({ date: day.date, notes: value });
+    fields.current.notes.desired = notes.trim() === "" ? null : notes;
+    send("notes");
   };
 
   return (

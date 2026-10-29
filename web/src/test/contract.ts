@@ -123,23 +123,21 @@ export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/reports$/, response: report },
 ];
 
-// Problems with one call, as text for the test failure. Routes outside the diary API pass.
-export function contractProblems(
-  method: string,
-  path: string,
-  request: unknown,
-  status: number,
-  response: unknown,
-) {
-  const route = DIARY_ROUTES.find((candidate) => candidate.method === method && candidate.path.test(path));
+const routeFor = (method: string, path: string) =>
+  DIARY_ROUTES.find((candidate) => candidate.method === method && candidate.path.test(path));
+
+// Problems with a request body, as text for the test failure. Routes outside the diary API pass.
+export function requestProblems(method: string, path: string, body: unknown) {
+  const route = routeFor(method, path);
+  if (!route?.request) return [];
+  const parsed = route.request.safeParse(body);
+  return parsed.success ? [] : [`${method} ${path} request: ${z.prettifyError(parsed.error)}`];
+}
+
+// Problems with a JSON response body. Errors are checked against the error shape.
+export function responseProblems(method: string, path: string, status: number, body: unknown) {
+  const route = routeFor(method, path);
   if (!route) return [];
-  const problems: string[] = [];
-  if (route.request) {
-    const parsed = route.request.safeParse(request);
-    if (!parsed.success) problems.push(`${method} ${path} request: ${z.prettifyError(parsed.error)}`);
-  }
-  const parsed = (status >= 400 ? errorBody : route.response).safeParse(response);
-  if (!parsed.success)
-    problems.push(`${method} ${path} response ${status}: ${z.prettifyError(parsed.error)}`);
-  return problems;
+  const parsed = (status >= 400 ? errorBody : route.response).safeParse(body);
+  return parsed.success ? [] : [`${method} ${path} response ${status}: ${z.prettifyError(parsed.error)}`];
 }
