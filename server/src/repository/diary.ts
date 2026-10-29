@@ -305,6 +305,20 @@ export function daysFor(executor: Executor, scope: UserScope) {
       return row ?? null;
     },
 
+    // Dates from `from` to `to` with at least one live entry or a completion (SDD 14: logged days).
+    async loggedDates(from: string, to: string): Promise<string[]> {
+      const result = await executor.execute(sql`
+        select ${diaryEntries.localDate}::text as date from ${diaryEntries}
+        where ${diaryEntries.userId} = ${scope.userId} and ${diaryEntries.deletedAt} is null
+          and ${diaryEntries.localDate} between ${from} and ${to}
+        union
+        select ${dayRecords.localDate}::text as date from ${dayRecords}
+        where ${dayRecords.userId} = ${scope.userId} and ${dayRecords.completedAt} is not null
+          and ${dayRecords.localDate} between ${from} and ${to}
+        order by date`);
+      return (result as unknown as { rows: Array<{ date: string }> }).rows.map((row) => String(row.date));
+    },
+
     async listForDates(from: string, to: string): Promise<DayRecord[]> {
       return executor
         .select()

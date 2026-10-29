@@ -1,0 +1,120 @@
+import {
+  addDays,
+  type DayAdherence,
+  dayAdherence,
+  dayCount,
+  getSummary,
+  goalForDate,
+  isLogged,
+  mcpSchemas,
+  type PeriodDay,
+  periodStats,
+  type Result,
+  resolveDate,
+  sumNutrients,
+} from "@macros/shared";
+import { z } from "zod";
+import { nutrientsOf, presentTotals } from "../diary/present.ts";
+import { type GoalRow, type GoalValues, goalValues, toRow } from "../goals/service.ts";
+import type { Entry } from "../repository/diary.ts";
+import { databaseNow, dataFor, type Executor, type UserScope } from "../repository/index.ts";
+
+export interface ReportServiceDeps {
+  db: Executor;
+  scope: UserScope;
+  timeZone: string;
+}
+
+export type ReportError = { code: string; message: string };
+type SummaryOutput = z.infer<typeof getSummary.outputSchema>;
+
+// The web contract's report (web/src/api/diary-contract.ts): the get_summary output, each day's goal
+// and adherence, and the goal in force on `to`.
+export type ReportDay = SummaryOutput["days"][number] & {
+  logged: boolean;
+  goal: GoalValues | null;
+  adherence: DayAdherence;
+};
+export type Report = Omit<SummaryOutput, "days"> & { days: ReportDay[]; goal: GoalRow | null };
+
+const invalid = (message: string): { ok: false; error: ReportError } => ({
+  ok: false,
+  error: { code: "invalid_request", message },
+});
+
+export function reportService(deps: ReportServiceDeps) {
+  const { db, scope } = deps;
+
+  return {
+    // Every day from `from` to `to`, at most 366. Stats and per-day adherence come from the same
+    // full-precision totals and the same shared functions, so they cannot disagree (SDD 14).
+    async summary(raw: z.input<typeof getSummary.inputSchema>): Promise<Result<Report, ReportError>> {
+      const parsed = getSummary.inputSchema.safeParse(raw);
+      if (!parsed.success) {
+        return invalid(z.prettifyError(parsed.error));
+      }
+      const zone = parsed.data.time_zone ?? deps.timeZone;
+      const now = await databaseNow(db);
+      const from = resolveDate(parsed.data.from, now, zone);
+      const to = resolveDate(parsed.data.to, now, zone);
+      if (!from.ok || !to.ok) {
+        return invalid((from.ok ? null : from.error.message) ?? (to.ok ? "" : to.error.message));
+      }
+      if (
+        to.value.date < from.value.date ||
+        dayCount(from.value.date, to.value.date) > mcpSchemas.MAX_SUMMARY_DAYS
+      ) {
+        return invalid(`to must be on or after from, at most ${mcpSchemas.MAX_SUMMARY_DAYS} days.`);
+      }
+
+      const data = dataFor(db, scope);
+      const [entries, records, goalRows] = await Promise.all([
+        data.entries.listForDates(from.value.date, to.value.date),
+        data.days.listForDates(from.value.date, to.value.date),
+        data.goals.list(),
+      ]);
+      const goals = goalRows.map(toRow);
+      const byDate = new Map<string, Entry[]>();
+      for (const entry of entries) {
+        byDate.set(entry.localDate, [...(byDate.get(entry.localDate) ?? []), entry]);
+      }
+      const recordByDate = new Map(records.map((record) => [record.localDate, record]));
+
+      const days: PeriodDay[] = [];
+      for (let date = from.value.date; date <= to.value.date; date = addDays(date, 1)) {
+        const record = recordByDate.get(date);
+        days.push({
+          date,
+          totals: sumNutrients((byDate.get(date) ?? []).map(nutrientsOf)),
+          completed: Boolean(record?.completedAt),
+          exercise_kcal: record?.exerciseKcal ?? 0,
+        });
+      }
+
+      const goalOnTo = goalForDate(goals, to.value.date);
+      return {
+        ok: true,
+        value: {
+          from: from.value.date,
+          to: to.value.date,
+          time_zone: zone,
+          days: days.map((day) => ({
+            date: day.date,
+            totals: presentTotals(day.totals),
+            completed: day.completed,
+            exercise_kcal: day.exercise_kcal,
+            logged: isLogged(day),
+            goal: goalValues(goalForDate(goals, day.date)),
+            adherence: dayAdherence(day, goals),
+          })),
+          stats: periodStats(from.value.date, to.value.date, days, goals),
+          goal: goalOnTo
+            ? (goals.find((row) => row.effective_from === goalOnTo.effective_from) ?? null)
+            : null,
+        },
+      };
+    },
+  };
+}
+
+export type ReportService = ReturnType<typeof reportService>;

@@ -18,4 +18,4 @@ export function dataFor(executor: Executor, scope: UserScope) {
 
 export type DataAccess = ReturnType<typeof dataFor>;
 export type { Executor, UserScope } from "./scope.ts";
-export { mcpScope, webScope } from "./scope.ts";
+export { databaseNow, mcpScope, webScope } from "./scope.ts";

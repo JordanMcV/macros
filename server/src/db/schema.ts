@@ -382,6 +382,7 @@ export const operations = pgTable(
         "copy_meal",
         "set_day",
         "undo",
+        "set_goal",
       ],
     }).notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -400,7 +401,7 @@ export const operations = pgTable(
     unique("operations_user_client_key_unique").on(table.userId, table.client, table.idempotencyKey),
     check(
       "operations_kind_check",
-      sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo')`,
+      sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo', 'set_goal')`,
     ),
     check("operations_status_check", sql`${table.status} in ('pending', 'applied', 'rejected')`),
     check("operations_idempotency_key_check", sql`length(${table.idempotencyKey}) between 8 and 128`),

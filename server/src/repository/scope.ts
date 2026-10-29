@@ -24,6 +24,17 @@ export function mcpScope(extra: { userId: string; grantId: string }, clientId: s
   return { userId: extra.userId, client: clientId, grantId: extra.grantId };
 }
 
+// The database clock. Inside a transaction it is the transaction's start, so every check in it agrees.
+export async function databaseNow(executor: Executor): Promise<Date> {
+  const result = await executor.execute(sql`select now() as now`);
+  const rows = (result as unknown as { rows: Array<{ now: Date | string }> }).rows;
+  const value = rows[0]?.now;
+  if (value === undefined) {
+    throw new Error("now() returned no row");
+  }
+  return new Date(value);
+}
+
 // A food the user may reference: every synced food, and the user's own custom foods (SDD 10.6).
 export function foodAccessible(scope: UserScope): SQL {
   return or(sql`${foods.kind} = 'synced'`, sql`${foods.ownerUserId} = ${scope.userId}`) as SQL;

@@ -10,6 +10,7 @@ import {
   type Serving,
   summariseTotal,
   sumNutrients,
+  type Totals,
 } from "@macros/shared";
 import type { z } from "zod";
 import type { Entry, EntryInput } from "../repository/diary.ts";
@@ -111,6 +112,16 @@ export function presentEntry(entry: Entry): EntryOutput {
   };
 }
 
+// Display totals with completeness, rounded once.
+export function presentTotals(totals: Totals): DayOutput["totals"] {
+  return {
+    entries: totals.entries,
+    nutrients: Object.fromEntries(
+      NUTRIENT_KEYS.map((key) => [key, summariseTotal(totals, key)]),
+    ) as DayOutput["totals"]["nutrients"],
+  };
+}
+
 // Totals with completeness and remaining against the goal in force on that date (SDD 14).
 export async function summariseDay(data: DataAccess, date: string): Promise<DayOutput> {
   const [entries, record, goals] = await Promise.all([
@@ -122,12 +133,7 @@ export async function summariseDay(data: DataAccess, date: string): Promise<DayO
   const goal = goalForDate(goals.map(toGoal), date);
   return {
     date,
-    totals: {
-      entries: totals.entries,
-      nutrients: Object.fromEntries(
-        NUTRIENT_KEYS.map((key) => [key, summariseTotal(totals, key)]),
-      ) as DayOutput["totals"]["nutrients"],
-    },
+    totals: presentTotals(totals),
     remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
   };
 }

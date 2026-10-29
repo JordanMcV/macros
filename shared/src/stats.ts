@@ -67,7 +67,7 @@ export function periodStats(
     seen.add(day.date);
   }
 
-  const logged = days.filter((day) => day.totals.entries > 0 || day.completed);
+  const logged = days.filter(isLogged);
   const sum = mergeTotals(logged.map((day) => day.totals));
   return {
     days: span,
@@ -79,18 +79,41 @@ export function periodStats(
   };
 }
 
+export type DayAdherence = "within" | "over" | "indeterminate" | "no_goal" | "not_logged";
+
+export function isLogged(day: Pick<PeriodDay, "totals" | "completed">): boolean {
+  return day.totals.entries > 0 || day.completed;
+}
+
+// One day against the energy goal in force on it, at full precision: over when the known food
+// already exceeds goal + exercise, indeterminate when some entries have unknown energy, else within.
+// periodStats counts with this function, so per-day labels and the totals cannot disagree.
+export function dayAdherence(day: PeriodDay, goals: readonly Goal[]): DayAdherence {
+  if (!isLogged(day)) {
+    return "not_logged";
+  }
+  const target = goalForDate(goals, day.date)?.energy_kcal ?? null;
+  if (target === null) {
+    return "no_goal";
+  }
+  const energy = day.totals.nutrients.energy_kcal;
+  if (balance(target, energy.value, day.exercise_kcal) < 0) {
+    return "over";
+  }
+  return energy.unknown > 0 ? "indeterminate" : "within";
+}
+
 function adherence(logged: readonly PeriodDay[], goals: readonly Goal[]): Adherence {
   const result = { days_with_goal: 0, days_within_goal: 0, days_over_goal: 0, days_indeterminate: 0 };
   for (const day of logged) {
-    const target = goalForDate(goals, day.date)?.energy_kcal ?? null;
-    if (target === null) {
+    const label = dayAdherence(day, goals);
+    if (label === "no_goal" || label === "not_logged") {
       continue;
     }
     result.days_with_goal += 1;
-    const energy = day.totals.nutrients.energy_kcal;
-    if (balance(target, energy.value, day.exercise_kcal) < 0) {
+    if (label === "over") {
       result.days_over_goal += 1;
-    } else if (energy.unknown > 0) {
+    } else if (label === "indeterminate") {
       result.days_indeterminate += 1;
     } else {
       result.days_within_goal += 1;

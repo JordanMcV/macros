@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Goal } from "./goals.ts";
 import { type Nutrients, unknownNutrients } from "./nutrients.ts";
-import { type PeriodDay, periodStats } from "./stats.ts";
+import { dayAdherence, type PeriodDay, periodStats } from "./stats.ts";
 import { sumNutrients } from "./totals.ts";
 
 function day(date: string, entries: Partial<Nutrients>[], completed = false, exercise_kcal = 0): PeriodDay {
@@ -219,5 +219,30 @@ describe("periodStats", () => {
 
   it("rejects a reversed range", () => {
     expect(() => periodStats("2026-10-07", "2026-10-01", [], goals)).toThrow(RangeError);
+  });
+});
+
+describe("dayAdherence", () => {
+  it.each([
+    ["not logged", day("2026-10-02", []), "not_logged"],
+    ["before the first goal", day("2026-10-01", [{ energy_kcal: 100 }]), "no_goal"],
+    ["within", day("2026-10-02", [{ energy_kcal: 2200 }]), "within"],
+    ["over", day("2026-10-02", [{ energy_kcal: 2201 }]), "over"],
+    ["within thanks to exercise", day("2026-10-02", [{ energy_kcal: 2300 }], false, 100), "within"],
+    ["indeterminate", day("2026-10-02", [{ energy_kcal: 1000 }, {}]), "indeterminate"],
+    ["over despite unknown entries", day("2026-10-02", [{ energy_kcal: 2300 }, {}]), "over"],
+    ["completed with no entries", day("2026-10-02", [], true), "within"],
+  ] as const)("labels a day %s", (_label, input, expected) => {
+    expect(dayAdherence(input, goals)).toBe(expected);
+  });
+
+  it("agrees with the period counts", () => {
+    const labels = week.map((input) => dayAdherence(input, goals));
+    const stats = periodStats("2026-10-01", "2026-10-07", week, goals);
+    expect(labels.filter((label) => label === "within")).toHaveLength(stats.adherence.days_within_goal);
+    expect(labels.filter((label) => label === "over")).toHaveLength(stats.adherence.days_over_goal);
+    expect(labels.filter((label) => label === "indeterminate")).toHaveLength(
+      stats.adherence.days_indeterminate,
+    );
   });
 });
