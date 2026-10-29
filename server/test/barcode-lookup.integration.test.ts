@@ -136,10 +136,31 @@ describe.skipIf(!testDatabaseKind)(`barcode lookup (${testDatabaseKind})`, () =>
   });
 
   it("misses quietly, and stores nothing, when the product cannot be stored", async () => {
-    // Postgres refuses NUL in text (22021) after normalisation has accepted the name.
-    products.set("5099349009993", offProduct("5099349009993", { product_name: "Loaf\u0000 with a NUL" }));
+    products.set("5099349009993", offProduct("5099349009993"));
+    // The merge writes its rows, then the transaction fails before it commits.
+    const failing = new Proxy(database.db, {
+      get(target, property, receiver) {
+        if (property !== "transaction") return Reflect.get(target, property, receiver);
+        return (run: (tx: unknown) => Promise<unknown>) =>
+          target.transaction(async (tx) => {
+            await run(tx);
+            throw new Error("connection lost before commit");
+          });
+      },
+    });
     const warn = vi.spyOn(log, "warn");
-    const result = await service().search({ barcode: "5099349009993" });
+    const result = await foodService({
+      db: database.db,
+      scope,
+      now: () => new Date(),
+      barcodeLookup: createBarcodeLookup({
+        db: failing,
+        client: createOffClient({
+          fetch: fetch as unknown as typeof globalThis.fetch,
+          contact: "me@example.com",
+        }),
+      }),
+    }).search({ barcode: "5099349009993" });
     expect(result).toEqual({ ok: true, value: { foods: [] } });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(await database.db.select().from(foods).where(eq(foods.barcode, "5099349009993"))).toEqual([]);

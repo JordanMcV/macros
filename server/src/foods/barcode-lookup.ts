@@ -81,8 +81,7 @@ export function createBarcodeLookup(deps: {
 
   return {
     // The lookup is optional: whatever goes wrong in it, the search carries on as a miss. The merge
-    // runs in its own transaction, so a failed insert (a control character Postgres refuses, for
-    // example) leaves nothing behind.
+    // runs in its own transaction, so a failure in it leaves nothing behind.
     async lookup(userId, barcode) {
       try {
         return await attempt(userId, barcode);
