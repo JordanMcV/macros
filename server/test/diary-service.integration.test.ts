@@ -609,6 +609,31 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
   });
 
   describe("cross-user", () => {
+    it("refuses a smuggled user or food on update_entry and leaves the entry alone", async () => {
+      const logged = output(logFoods, await logBread("2026-10-02"));
+      const id = logged.items[0]?.entry_id ?? "";
+      const smuggled = {
+        idempotency_key: key(),
+        entry_id: id,
+        version: 1,
+        meal: "dinner",
+        userId: bob.userId,
+        foodId: ids.bobsFood,
+        user_id: bob.userId,
+        food_id: ids.bobsFood,
+      };
+      expect(await a.updateEntry(smuggled as never)).toMatchObject({
+        ok: false,
+        error: { code: "invalid_input" },
+      });
+      expect(await entryRow(id)).toMatchObject({
+        userId: alice.userId,
+        foodId: ids.bread,
+        meal: "lunch",
+        version: 1,
+      });
+    });
+
     it("does not let another user update, delete, or copy an entry", async () => {
       const logged = output(logFoods, await logBread("2026-10-03"));
       const id = logged.items[0]?.entry_id ?? "";
