@@ -56,6 +56,37 @@ test.afterAll(async () => {
   await context?.close();
 });
 
+// Claude's access token, from the consent test, for the MCP tests after it.
+let accessToken = "";
+
+// One MCP tool call with the real SDK client, which is a server dependency, so it loads from there.
+async function mcpCall(name: string, args: Record<string, unknown>) {
+  const fromServer = createRequire(new URL("../../server/package.json", import.meta.url));
+  const { Client, StreamableHTTPClientTransport } = await import(
+    pathToFileURL(fromServer.resolve("@modelcontextprotocol/client")).href
+  );
+  const client = new Client(
+    { name: "macros-e2e", version: "0.0.0" },
+    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+  );
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${E2E.publicOrigin}/mcp`), {
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        headers.set("authorization", `Bearer ${accessToken}`);
+        return fetch(input, { ...init, headers });
+      },
+    }),
+  );
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+    return result.structuredContent as Record<string, unknown>;
+  } finally {
+    await client.close();
+  }
+}
+
 const meal = (name: string) => page.getByRole("region", { name, exact: true });
 const toast = () => page.locator(".toast__message");
 
@@ -220,39 +251,52 @@ test("shows the same day through the MCP get_day tool as on the web", async ({ p
     },
   });
   expect(tokens.status(), await tokens.text()).toBe(200);
-  const accessToken = (await tokens.json()).access_token as string;
+  accessToken = (await tokens.json()).access_token as string;
   await claude.dispose();
 
-  // The MCP SDK client is a server dependency; load it from there.
-  const fromServer = createRequire(new URL("../../server/package.json", import.meta.url));
-  const { Client, StreamableHTTPClientTransport } = await import(
-    pathToFileURL(fromServer.resolve("@modelcontextprotocol/client")).href
-  );
-  const client = new Client(
-    { name: "macros-e2e", version: "0.0.0" },
-    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
-  );
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${E2E.publicOrigin}/mcp`), {
-      fetch: (input: string | URL | Request, init?: RequestInit) => {
-        const headers = new Headers(init?.headers);
-        headers.set("authorization", `Bearer ${accessToken}`);
-        return fetch(input, { ...init, headers });
-      },
-    }),
-  );
-  const result = await client.callTool({ name: "get_day", arguments: { date: today } });
-  await client.close();
-  expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+  const result = await mcpCall("get_day", { date: today });
 
   const web = await page.request.get(`${E2E.publicOrigin}/api/diary/days/${today}`);
   expect(web.status()).toBe(200);
-  expect(result.structuredContent).toEqual(await web.json());
+  expect(result).toEqual(await web.json());
   expect(
-    (result.structuredContent as { totals: { nutrients: { energy_kcal: unknown } } }).totals.nutrients
-      .energy_kcal,
+    (result as { totals: { nutrients: { energy_kcal: unknown } } }).totals.nutrients.energy_kcal,
   ).toEqual({
     kind: "complete",
     value: 1168,
   });
+});
+
+test("logs through MCP with the searched fingerprint, and the web day shows the entry via Claude", async () => {
+  const found = (await mcpCall("search_foods", { query: "porridge oats" })) as {
+    foods: { food_id: string; name: string; food_revision: string }[];
+  };
+  const oats = found.foods.find((row) => row.name === "Porridge Oats");
+  if (!oats) throw new Error("search_foods did not return the seeded oats");
+
+  const logged = (await mcpCall("log_foods", {
+    idempotency_key: `e2e-mcp-${randomBytes(6).toString("hex")}`,
+    date: today,
+    meal: "snacks",
+    items: [{ food_id: oats.food_id, food_revision: oats.food_revision, grams: 40 }],
+  })) as { items: { client: string; revision_changed: boolean; nutrients: { energy_kcal: number } }[] };
+  expect(logged.items).toEqual([
+    expect.objectContaining({
+      client: "Claude",
+      revision_changed: false,
+      nutrients: expect.objectContaining({ energy_kcal: 150 }),
+    }),
+  ]);
+
+  const mcpDay = (await mcpCall("get_day", { date: today })) as {
+    meals: { snacks: { entries: { food_id: string; client: string }[] } };
+  };
+  expect(mcpDay.meals.snacks.entries).toEqual([
+    expect.objectContaining({ food_id: oats.food_id, client: "Claude" }),
+  ]);
+
+  await page.goto(day(today));
+  const snack = meal("Snacks").getByRole("button", { name: /Porridge Oats/ });
+  await expect(snack).toContainText("40 g · via Claude");
+  await expect(snack).toContainText("150");
 });
