@@ -270,7 +270,8 @@ function SelectedFood({
             items: [
               {
                 food_id: food.food_id,
-                ...(food.source_revision ? { food_revision: food.source_revision } : {}),
+                // The fingerprint, not source_revision: the server flags revision_changed against it.
+                food_revision: food.food_revision,
                 ...quantity,
               } as LogFoodsRequest["items"][number],
             ],

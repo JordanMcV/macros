@@ -20,6 +20,7 @@ const MILK = food({
   servings: [],
   source: "cofid",
   source_revision: null,
+  food_revision: "fp-milk",
 });
 
 const DAY = makeDay(TODAY);
@@ -73,7 +74,25 @@ describe("add food", () => {
       idempotency_key: expect.any(String),
       date: TODAY,
       meal: "lunch",
-      items: [{ food_id: "food-bread", food_revision: "rev-7", serving_id: "s-slice", count: 2 }],
+      items: [{ food_id: "food-bread", food_revision: "fp-bread-7", serving_id: "s-slice", count: 2 }],
+    });
+  });
+
+  it("sends the food's fingerprint as food_revision, never its source revision", async () => {
+    const fetch = addRoutes({
+      "GET /api/foods/search": json({
+        foods: [{ ...BREAD, source_revision: "off-2026-10", food_revision: "fp-new" }],
+      }),
+    });
+    const { user } = renderApp(ADD_LUNCH);
+
+    await user.type(await screen.findByLabelText("Search foods"), "brennans");
+    await user.click(await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ }));
+    await user.click(screen.getByRole("button", { name: "Add to lunch" }));
+
+    await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
+    expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
+      items: [{ food_id: "food-bread", food_revision: "fp-new" }],
     });
   });
 
@@ -91,7 +110,7 @@ describe("add food", () => {
 
     await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
-      items: [{ food_id: "food-bread", food_revision: "rev-7", grams: 150 }],
+      items: [{ food_id: "food-bread", food_revision: "fp-bread-7", grams: 150 }],
     });
   });
 
@@ -109,7 +128,7 @@ describe("add food", () => {
     await screen.findByText("Added Semi-skimmed milk to breakfast.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
       meal: "breakfast",
-      items: [{ food_id: "food-milk", millilitres: 200 }],
+      items: [{ food_id: "food-milk", food_revision: "fp-milk", millilitres: 200 }],
     });
   });
 

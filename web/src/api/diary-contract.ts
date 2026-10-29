@@ -60,7 +60,9 @@ export type Remaining = z.infer<typeof mcpSchemas.remaining>;
 export type DaySummary = z.infer<typeof mcpSchemas.daySummary>;
 export type DiaryWriteResult = z.infer<typeof mcpSchemas.diaryWriteResult>;
 export type PeriodStats = z.infer<typeof mcpSchemas.periodStats>;
-export type Food = Output<typeof searchFoods>["foods"][number];
+// food_revision is the fingerprint of the food's basis and nutrients that log_foods compares (shared
+// on m2/diary). This branch's shared schema predates it; the intersection goes when they merge.
+export type Food = Output<typeof searchFoods>["foods"][number] & { food_revision: string };
 
 // --- Day ---
 
@@ -108,7 +110,9 @@ export type UndoResult = Output<typeof undo>;
 // --- Foods ---
 
 // GET /api/foods/search?q=<text>&limit=<1..20> or ?barcode=<digits> -> the search_foods output.
-export type FoodSearchResult = Output<typeof searchFoods>;
+export interface FoodSearchResult {
+  foods: Food[];
+}
 
 // The quantity of the user's last entry of this food, so the serving picker starts there.
 export interface RecentFood {
@@ -134,7 +138,7 @@ export interface MyFoods {
 
 // POST /api/foods -> the create_food output. Body = the create_food input.
 export type CreateFoodRequest = Input<typeof createFood>;
-export type CreateFoodResult = Output<typeof createFood>;
+export type CreateFoodResult = Omit<Output<typeof createFood>, "food"> & { food: Food };
 
 // --- Goals (SDD 14) ---
 

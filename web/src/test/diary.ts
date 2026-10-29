@@ -135,6 +135,7 @@ export function food(overrides: Partial<Food> & { name: string }): Food {
     servings: [{ serving_id: "s-slice", label: "1 slice", grams: 40, ml: null }],
     source: "off",
     source_revision: "rev-7",
+    food_revision: "fp-bread-7",
     preparation: "as_sold",
     quality_notes: [],
     logged_before: false,
