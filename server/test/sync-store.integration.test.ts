@@ -1,0 +1,159 @@
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { syncRejects, syncUnits } from "../src/db/schema.ts";
+import { syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+
+const unit = (n: number, extra: Partial<UnitSpec> = {}): UnitSpec => ({
+  unit_id: `delta-${n}`,
+  cursor: `c${n}`,
+  range_from: new Date(Date.UTC(2026, 9, n)),
+  range_to: new Date(Date.UTC(2026, 9, n + 1)),
+  ...extra,
+});
+
+// The error chain names the constraint, so each case proves which rule rejected the row.
+async function violates(query: PromiseLike<unknown>, constraint: string) {
+  const error: unknown = await Promise.resolve(query).then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error, `expected ${constraint} to reject the row`).not.toBeNull();
+  const messages: string[] = [];
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    messages.push(current.message);
+  }
+  expect(messages.join(" | ")).toContain(constraint);
+}
+
+describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  const store = () => syncStoreFor(database.db);
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+  }, 120_000);
+  afterAll(() => database?.close());
+
+  it("creates a source once with an empty cursor", async () => {
+    expect(await store().ensureSource("off")).toMatchObject({
+      source: "off",
+      enabled: true,
+      cursor: null,
+      cursorSeq: 0,
+      consecutiveFailures: 0,
+      openGaps: [],
+    });
+    await store().ensureSource("off");
+  });
+
+  it("plans units in order and ignores units it already has", async () => {
+    expect(await store().plan("off", [unit(1), unit(2), unit(3)])).toBe(3);
+    expect(await store().plan("off", [unit(2), unit(3), unit(4)])).toBe(1);
+    const rows = await database.db.select().from(syncUnits).orderBy(syncUnits.seq);
+    expect(rows.map((row) => [row.unitId, row.seq, row.status])).toEqual([
+      ["delta-1", 1, "pending"],
+      ["delta-2", 2, "pending"],
+      ["delta-3", 3, "pending"],
+      ["delta-4", 4, "pending"],
+    ]);
+  });
+
+  it("finds the lowest unit that is not terminal", async () => {
+    expect((await store().head("off"))?.unitId).toBe("delta-1");
+  });
+
+  it("moves the cursor only across contiguous terminal units, and records a skipped unit as a gap", async () => {
+    const two = await store().unit("off", "delta-2");
+    expect(await store().finish(two ?? required(), "applied")).toMatchObject({ cursor: null, cursorSeq: 0 });
+    const one = await store().unit("off", "delta-1");
+    expect(await store().finish(one ?? required(), "skipped")).toMatchObject({
+      cursor: "c2",
+      cursorSeq: 2,
+      openGaps: [{ from: "2026-10-01T00:00:00.000Z", to: "2026-10-02T00:00:00.000Z", unit_id: "delta-1" }],
+    });
+    const three = await store().unit("off", "delta-3");
+    expect(await store().finish(three ?? required(), "quarantined", { lastError: "bad gzip" })).toMatchObject(
+      {
+        cursor: "c2",
+        cursorSeq: 2,
+      },
+    );
+    expect(await store().head("off")).toMatchObject({ unitId: "delta-3", status: "quarantined" });
+  });
+
+  it("keeps counts and rejects per unit", async () => {
+    const four = (await store().unit("off", "delta-4")) ?? required();
+    await store().addCounts(four, { read: 10, inserted: 6, updated: 2, unchanged: 1, rejected: 1 });
+    await store().addCounts(four, { read: 5, inserted: 5, updated: 0, unchanged: 0, rejected: 0 });
+    await store().reject("off", "delta-4", [
+      { source_id: "123", reason: "no_name", detail: "x", payload: { a: 1 } },
+    ]);
+    expect(await store().unit("off", "delta-4")).toMatchObject({
+      readCount: 15,
+      insertedCount: 11,
+      updatedCount: 2,
+      unchangedCount: 1,
+      rejectedCount: 1,
+    });
+    expect(await database.db.select().from(syncRejects)).toMatchObject([
+      { source: "off", unitId: "delta-4", sourceId: "123", reason: "no_name", payload: { a: 1 } },
+    ]);
+    await store().resetCounts(four);
+    expect(await store().unit("off", "delta-4")).toMatchObject({ readCount: 0, rejectedCount: 0 });
+  });
+
+  it.each([
+    [
+      "an unknown status",
+      sql`insert into sync_units (source, unit_id, seq, status, cursor) values ('off', 'x1', 90, 'done', 'c')`,
+      "sync_units_status_check",
+    ],
+    [
+      "a duplicate seq",
+      sql`insert into sync_units (source, unit_id, seq, cursor) values ('off', 'x2', 1, 'c')`,
+      "sync_units_source_seq_unique",
+    ],
+    [
+      "a duplicate unit",
+      sql`insert into sync_units (source, unit_id, seq, cursor) values ('off', 'delta-1', 91, 'c')`,
+      "sync_units_source_unit_id_unique",
+    ],
+    [
+      "a zero seq",
+      sql`insert into sync_units (source, unit_id, seq, cursor) values ('off', 'x3', 0, 'c')`,
+      "sync_units_seq_check",
+    ],
+    [
+      "negative counts",
+      sql`insert into sync_units (source, unit_id, seq, cursor, read_count) values ('off', 'x4', 92, 'c', -1)`,
+      "sync_units_counts_check",
+    ],
+    [
+      "applied without applied_at",
+      sql`insert into sync_units (source, unit_id, seq, status, cursor) values ('off', 'x5', 93, 'applied', 'c')`,
+      "sync_units_applied_check",
+    ],
+    [
+      "an unknown source",
+      sql`insert into sync_units (source, unit_id, seq, cursor) values ('nope', 'x6', 1, 'c')`,
+      "sync_units_source_sync_sources_source_fk",
+    ],
+    [
+      "a reject for an unknown unit",
+      sql`insert into sync_rejects (source, unit_id, reason) values ('off', 'missing', 'x')`,
+      "sync_rejects_unit_fk",
+    ],
+    [
+      "a bad source name",
+      sql`insert into sync_sources (source) values ('Bad Name')`,
+      "sync_sources_source_check",
+    ],
+  ])("rejects %s", async (_label, query, constraint) => {
+    await violates(database.db.execute(query), constraint);
+  });
+});
+
+function required(): never {
+  throw new Error("Missing test row");
+}

@@ -113,6 +113,13 @@
       "when": 1793233850895,
       "tag": "0015_operations_undone_by",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1793240342226,
+      "tag": "0016_sync_manifest",
+      "breakpoints": true
     }
   ]
 }

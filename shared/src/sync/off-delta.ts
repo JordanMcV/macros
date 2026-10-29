@@ -1,4 +1,4 @@
-import type { Result } from "@macros/shared";
+import type { Result } from "../result.ts";
 
 // The delta index is https://static.openfoodfacts.org/data/delta/index.txt: one file name per line,
 // newest first, named openfoodfacts_products_<from>_<to>.json.gz with Unix seconds. Each file starts
