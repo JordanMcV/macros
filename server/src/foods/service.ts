@@ -1,0 +1,345 @@
+import {
+  type Basis,
+  checkNutrients,
+  createFood as createFoodTool,
+  type DeclaredNutrients,
+  deriveNutrients,
+  NUTRIENT_KEYS,
+  type NutrientKey,
+  type NutrientMeta,
+  type Nutrients,
+  normaliseSearchText,
+  type Quantity,
+  type RankSignals,
+  type Result,
+  rankCandidates,
+  roundNutrients,
+  searchFoods as searchFoodsTool,
+} from "@macros/shared";
+import { z } from "zod";
+import { foodFingerprint } from "../diary/fingerprint.ts";
+import { nutrientsOf, quantityOf } from "../diary/present.ts";
+import { runOperation } from "../ledger/run.ts";
+import type { FoodHistory } from "../repository/diary.ts";
+import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
+import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
+import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
+import { matchFlags, queryTerms } from "./match.ts";
+
+export interface FoodServiceDeps {
+  db: Executor;
+  scope: UserScope;
+  now: () => Date;
+}
+
+export type FoodError = { code: string; message: string } & Record<string, unknown>;
+export type FoodOutput = z.infer<typeof searchFoodsTool.outputSchema>["foods"][number];
+export type SearchOutput = z.infer<typeof searchFoodsTool.outputSchema>;
+export type CreateFoodOutput = z.infer<typeof createFoodTool.outputSchema>;
+
+// The contract's read shapes (web/src/api/diary-contract.ts).
+export interface RecentFood {
+  food: FoodOutput;
+  last_quantity: Quantity;
+  last_logged_at: string;
+}
+export type FrequentFood = RecentFood & { times_logged: number };
+
+// Trigram candidates fetched before re-ranking; the result is cut to the request's limit after.
+export const SEARCH_CANDIDATES = 50;
+export const SEARCH_DEFAULT_LIMIT = 10;
+export const LIST_LIMIT_MAX = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const invalid = (message: string): { ok: false; error: FoodError } => ({
+  ok: false,
+  error: { code: "invalid_request", message },
+});
+
+export function foodService(deps: FoodServiceDeps) {
+  const { db, scope } = deps;
+  const data = dataFor(db, scope);
+
+  // Each food with its live servings and whether the user ever logged it.
+  async function present(foods: readonly Food[], history: Map<string, FoodHistory>): Promise<FoodOutput[]> {
+    const servings = await data.foods.liveServings(foods.map((food) => food.id));
+    return foods.map((food) => presentFood(food, servings.get(food.id) ?? [], history.has(food.id)));
+  }
+
+  return {
+    // Text or barcode search (SDD 11.6): visibility and scope in the repository, trigram candidates,
+    // then the tiered re-ranker with the user's history.
+    async search(raw: z.input<typeof searchFoodsTool.inputSchema>): Promise<Result<SearchOutput, FoodError>> {
+      const parsed = searchFoodsTool.inputSchema.safeParse(raw);
+      if (!parsed.success) {
+        return invalid(z.prettifyError(parsed.error));
+      }
+      const { query, barcode, limit = SEARCH_DEFAULT_LIMIT } = parsed.data;
+      if (query !== undefined && normaliseSearchText(query).length > SEARCH_QUERY_MAX) {
+        return invalid(`The query is longer than ${SEARCH_QUERY_MAX} characters.`);
+      }
+      const candidates: Array<Food & { similarity: number }> =
+        barcode !== undefined
+          ? (await data.foods.findByBarcode(barcode)).map((food) => ({ ...food, similarity: 1 }))
+          : await data.foods.search(query ?? "", SEARCH_CANDIDATES);
+      const history = await data.history.forFoods(candidates.map((food) => food.id));
+      const terms = queryTerms(query ?? "");
+      const now = deps.now();
+      const scored = candidates.map((food) => ({
+        food,
+        relevance: {
+          exact_barcode: barcode !== undefined,
+          similarity: food.similarity,
+          ...(barcode !== undefined
+            ? { brand_match: false, variant_match: false, pack_size_match: false }
+            : matchFlags(terms, food)),
+        },
+        signals: signalsFor(food, history.get(food.id), now),
+      }));
+      // CoFID's generic foods help only when the query names no brand or pack size.
+      const generic =
+        barcode === undefined &&
+        terms.packSizes.size === 0 &&
+        !scored.some((candidate) => candidate.relevance.brand_match);
+      const ranked = rankCandidates(scored, { generic }).slice(0, limit);
+      return {
+        ok: true,
+        value: {
+          foods: await present(
+            ranked.map((entry) => entry.candidate.food),
+            history,
+          ),
+        },
+      };
+    },
+
+    async recent(limit: number): Promise<Result<{ foods: RecentFood[] }, FoodError>> {
+      if (!validListLimit(limit)) {
+        return invalid(`limit must be an integer from 1 to ${LIST_LIMIT_MAX}.`);
+      }
+      return { ok: true, value: { foods: await withLastQuantity(await data.history.recent(limit)) } };
+    },
+
+    async frequent(limit: number): Promise<Result<{ foods: FrequentFood[] }, FoodError>> {
+      if (!validListLimit(limit)) {
+        return invalid(`limit must be an integer from 1 to ${LIST_LIMIT_MAX}.`);
+      }
+      const history = await data.history.frequent(limit);
+      const foods = await withLastQuantity(history);
+      const counts = new Map(history.map((row) => [row.food_id, row.times_logged]));
+      return {
+        ok: true,
+        value: { foods: foods.map((row) => ({ ...row, times_logged: counts.get(row.food.food_id) ?? 0 })) },
+      };
+    },
+
+    async mine(): Promise<Result<{ foods: FoodOutput[] }, FoodError>> {
+      const foods = await data.foods.mine();
+      return {
+        ok: true,
+        value: { foods: await present(foods, await data.history.forFoods(foods.map((f) => f.id))) },
+      };
+    },
+
+    // A private custom food from label values (SDD 13.4). Values per serving become per 100 g or
+    // per 100 ml through the serving size, and the serving is kept. Warnings are advisory; the values
+    // are stored as given.
+    async createFood(
+      raw: z.input<typeof createFoodTool.inputSchema>,
+    ): Promise<Result<CreateFoodOutput, FoodError>> {
+      const parsed = createFoodTool.inputSchema.safeParse(raw);
+      if (!parsed.success) {
+        return invalid(z.prettifyError(parsed.error));
+      }
+      const input = parsed.data;
+      const outcome = await runOperation<CreateFoodOutput>(db, scope, {
+        kind: "create_food",
+        idempotencyKey: input.idempotency_key,
+        request: input,
+        now: deps.now(),
+        mutate: async ({ data: tx, operationId }) => {
+          const { basis, factor } = perHundred(input);
+          const declared: DeclaredNutrients = {};
+          for (const [key, value] of Object.entries(input.nutrients) as Array<
+            [keyof DeclaredNutrients, number]
+          >) {
+            declared[key] = value * factor;
+          }
+          const { values, derived, warnings } = deriveNutrients(declared);
+          const servings: ServingInput[] = [
+            ...(input.serving ? [input.serving] : []),
+            ...(input.servings ?? []),
+          ].map((serving) => ({
+            label: serving.label,
+            amount: 1,
+            unit: "item",
+            grams: serving.grams ?? null,
+            ml: serving.ml ?? null,
+          }));
+          const created = await tx.foods.createCustom(
+            {
+              name: input.name,
+              brand: input.brand ?? null,
+              barcode: input.barcode ?? null,
+              basis,
+              ...columnsOf(values),
+              nutrientMeta: metaFor(values, derived, input.values_per),
+            },
+            servings,
+          );
+          return {
+            status: "applied",
+            affected: [],
+            result: {
+              operation_id: operationId,
+              food: presentFood(created.food, created.servings, false),
+              warnings: [...warnings, ...checkNutrients(values)],
+            },
+          };
+        },
+      });
+      if (!outcome.ok) {
+        return { ok: false, error: { ...outcome.error } };
+      }
+      return { ok: true, value: outcome.value.result };
+    },
+  };
+
+  async function withLastQuantity(history: readonly FoodHistory[]): Promise<RecentFood[]> {
+    const foods = new Map(
+      (await data.foods.findMany(history.map((row) => row.food_id))).map((food) => [food.id, food]),
+    );
+    const entries = new Map(
+      (await data.entries.getMany(history.map((row) => row.last_entry_id))).map((entry) => [entry.id, entry]),
+    );
+    const visible = history.filter((row) => foods.has(row.food_id) && entries.has(row.last_entry_id));
+    const presented = await present(
+      visible.map((row) => foods.get(row.food_id) as Food),
+      new Map(visible.map((row) => [row.food_id, row])),
+    );
+    return visible.flatMap((row, index) => {
+      const entry = entries.get(row.last_entry_id);
+      const quantity = entry ? quantityOf(entry) : null;
+      const food = presented[index];
+      return food && quantity
+        ? [{ food, last_quantity: quantity, last_logged_at: row.last_logged_at.toISOString() }]
+        : [];
+    });
+  }
+}
+
+export type FoodService = ReturnType<typeof foodService>;
+
+// Distinguishing attributes for the model and the picker. Bounded to the schema's 10 notes.
+export function presentFood(food: Food, servings: readonly FoodServing[], loggedBefore: boolean): FoodOutput {
+  const per100 = nutrientsOf(food);
+  const notes: string[] = [];
+  if (food.preparation === "prepared") {
+    notes.push("Nutrition is for the prepared food");
+  }
+  if (food.source === "cofid") {
+    notes.push("Generic food (CoFID)");
+  }
+  if (food.kind === "custom") {
+    notes.push("Your custom food");
+  }
+  const unknown = NUTRIENT_KEYS.filter((key) => per100[key] === null).length;
+  if (unknown > 0) {
+    notes.push(`${unknown} of ${NUTRIENT_KEYS.length} nutrients unknown`);
+  }
+  const derived = NUTRIENT_KEYS.filter((key) => food.nutrientMeta[key]?.qualifier === "derived");
+  if (derived.length > 0) {
+    notes.push(`Derived: ${derived.join(", ")}`.slice(0, 100));
+  }
+  return {
+    food_id: food.id,
+    name: food.name,
+    brand: food.brand,
+    barcode: food.barcode,
+    basis: food.basis,
+    per_100: roundNutrients(per100),
+    servings: servings.map((serving) => ({
+      serving_id: serving.id,
+      label: serving.label,
+      grams: serving.grams,
+      ml: serving.ml,
+    })),
+    source: food.source,
+    source_revision: food.sourceRevision,
+    food_revision: foodFingerprint({ basis: food.basis, per_100: per100 }),
+    preparation: food.preparation,
+    quality_notes: notes.slice(0, 10),
+    logged_before: loggedBefore,
+  };
+}
+
+function signalsFor(
+  food: Food & { similarity: number },
+  history: FoodHistory | undefined,
+  now: Date,
+): RankSignals {
+  const per100 = nutrientsOf(food);
+  return {
+    times_logged: history?.times_logged ?? 0,
+    days_since_logged: history
+      ? Math.max(0, (now.getTime() - history.last_logged_at.getTime()) / DAY_MS)
+      : null,
+    own_custom: food.kind === "custom",
+    // Synced foods are in scope only when tagged for the UK or Ireland (SDD 11.1).
+    uk_ie: food.kind === "synced" && food.inScope,
+    completeness: NUTRIENT_KEYS.filter((key) => per100[key] !== null).length / NUTRIENT_KEYS.length,
+    cofid: food.source === "cofid",
+  };
+}
+
+function perHundred(input: z.infer<typeof createFoodTool.inputSchema>): { basis: Basis; factor: number } {
+  if (input.values_per === "100g") {
+    return { basis: "mass", factor: 1 };
+  }
+  if (input.values_per === "100ml") {
+    return { basis: "volume", factor: 1 };
+  }
+  // The schema requires the serving, with grams or ml.
+  const grams = input.serving?.grams;
+  const ml = input.serving?.ml;
+  return grams !== undefined
+    ? { basis: "mass", factor: 100 / grams }
+    : { basis: "volume", factor: 100 / (ml ?? 100) };
+}
+
+function metaFor(
+  values: Nutrients,
+  derived: readonly NutrientKey[],
+  valuesPer: string,
+): Partial<Record<NutrientKey, NutrientMeta>> {
+  const meta: Partial<Record<NutrientKey, NutrientMeta>> = {};
+  for (const key of NUTRIENT_KEYS) {
+    if (values[key] !== null) {
+      meta[key] = {
+        source_field: `label per ${valuesPer}`,
+        original_unit: key.startsWith("energy") ? (key === "energy_kj" ? "kJ" : "kcal") : "g",
+        qualifier: derived.includes(key) ? "derived" : null,
+        preparation: "as_sold",
+      };
+    }
+  }
+  return meta;
+}
+
+function columnsOf(values: Nutrients) {
+  return {
+    energyKcal: values.energy_kcal,
+    energyKj: values.energy_kj,
+    fatG: values.fat_g,
+    saturatesG: values.saturates_g,
+    carbohydrateG: values.carbohydrate_g,
+    sugarsG: values.sugars_g,
+    fibreG: values.fibre_g,
+    proteinG: values.protein_g,
+    saltG: values.salt_g,
+  };
+}
+
+function validListLimit(limit: number): boolean {
+  return Number.isInteger(limit) && limit >= 1 && limit <= LIST_LIMIT_MAX;
+}

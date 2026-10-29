@@ -87,6 +87,45 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .then((rows) => rows.map((row) => row.serving));
     },
 
+    // Live servings of the searchable foods among `ids`, grouped by food.
+    async liveServings(ids: readonly string[]): Promise<Map<string, FoodServing[]>> {
+      const byFood = new Map<string, FoodServing[]>();
+      if (ids.length === 0) {
+        return byFood;
+      }
+      const rows = await executor
+        .select({ serving: foodServings })
+        .from(foodServings)
+        .innerJoin(foods, eq(foods.id, foodServings.foodId))
+        .where(
+          and(inArray(foodServings.foodId, [...ids]), isNull(foodServings.retiredAt), foodSearchable(scope)),
+        )
+        .orderBy(asc(foodServings.createdAt), asc(foodServings.id));
+      for (const { serving } of rows) {
+        byFood.set(serving.foodId, [...(byFood.get(serving.foodId) ?? []), serving]);
+      }
+      return byFood;
+    },
+
+    // The user's own searchable custom foods, by name.
+    async mine(): Promise<Food[]> {
+      return executor
+        .select()
+        .from(foods)
+        .where(and(eq(foods.ownerUserId, scope.userId), foodSearchable(scope)))
+        .orderBy(asc(foods.name), asc(foods.id));
+    },
+
+    async findMany(ids: readonly string[]): Promise<Food[]> {
+      if (ids.length === 0) {
+        return [];
+      }
+      return executor
+        .select()
+        .from(foods)
+        .where(and(inArray(foods.id, [...ids]), foodSearchable(scope)));
+    },
+
     // Every serving, live or retired, of a food the user may reference. An entry edit converts with
     // the serving the entry already names, even after it is retired.
     async referenceServings(foodId: string): Promise<FoodServing[]> {

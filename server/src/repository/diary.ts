@@ -1,5 +1,5 @@
 import type { Result } from "@macros/shared";
-import { and, asc, between, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { dayRecords, diaryEntries, goals } from "../db/schema.ts";
 import { foodsFor } from "./foods.ts";
 import type { Executor, UserScope } from "./scope.ts";
@@ -170,6 +170,91 @@ export function entriesFor(executor: Executor, scope: UserScope) {
         .set({ deletedAt: new Date(), version: sql`${diaryEntries.version} + 1` })
         .where(and(inArray(diaryEntries.id, [...ids]), owned(scope), live))
         .returning();
+    },
+  };
+}
+
+export interface FoodHistory {
+  food_id: string;
+  // Live entries in the last HISTORY_DAYS by the database clock.
+  times_logged: number;
+  // The newest live entry at any time.
+  last_logged_at: Date;
+  last_entry_id: string;
+}
+
+export const HISTORY_DAYS = 90;
+
+export function historyFor(executor: Executor, scope: UserScope) {
+  const base = and(owned(scope), live, isNotNull(diaryEntries.foodId));
+  const windowed = sql<number>`count(*) filter (where ${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS}))`;
+  const lastAt = sql<Date>`max(${diaryEntries.recordedAt})`;
+  // The newest entry per food breaks ties by id, so the last quantity is deterministic.
+  const lastId = sql<string>`(array_agg(${diaryEntries.id} order by ${diaryEntries.recordedAt} desc, ${diaryEntries.id} desc))[1]`;
+  const select = {
+    food_id: diaryEntries.foodId,
+    times_logged: windowed,
+    last_logged_at: lastAt,
+    last_entry_id: lastId,
+  };
+  const rows = (
+    query: Promise<
+      Array<{
+        food_id: string | null;
+        times_logged: number;
+        last_logged_at: Date | string;
+        last_entry_id: string;
+      }>
+    >,
+  ) =>
+    query.then((result) =>
+      result.map((row) => ({
+        food_id: row.food_id ?? "",
+        times_logged: Number(row.times_logged),
+        last_logged_at: new Date(row.last_logged_at),
+        last_entry_id: row.last_entry_id,
+      })),
+    );
+  return {
+    // History for the given foods only.
+    async forFoods(foodIds: readonly string[]): Promise<Map<string, FoodHistory>> {
+      if (foodIds.length === 0) {
+        return new Map();
+      }
+      const result = await rows(
+        executor
+          .select(select)
+          .from(diaryEntries)
+          .where(and(base, inArray(diaryEntries.foodId, [...foodIds])))
+          .groupBy(diaryEntries.foodId),
+      );
+      return new Map(result.map((row) => [row.food_id, row]));
+    },
+
+    // One row per food the user logged, newest first.
+    async recent(limit: number): Promise<FoodHistory[]> {
+      return rows(
+        executor
+          .select(select)
+          .from(diaryEntries)
+          .where(base)
+          .groupBy(diaryEntries.foodId)
+          .orderBy(desc(lastAt), asc(diaryEntries.foodId))
+          .limit(limit),
+      );
+    },
+
+    // Foods logged in the last HISTORY_DAYS, most often first.
+    async frequent(limit: number): Promise<FoodHistory[]> {
+      return rows(
+        executor
+          .select(select)
+          .from(diaryEntries)
+          .where(and(base, sql`${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS})`))
+          .groupBy(diaryEntries.foodId)
+          .orderBy(desc(windowed), desc(lastAt), asc(diaryEntries.foodId))
+          .limit(limit),
+      );
     },
   };
 }

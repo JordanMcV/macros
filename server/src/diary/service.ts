@@ -104,7 +104,7 @@ export function diaryService(deps: DiaryServiceDeps) {
   ): Promise<Result<Output<T>, DiaryError>> {
     const parsed = tool.inputSchema.safeParse(rawInput);
     if (!parsed.success) {
-      return { ok: false, error: { code: "invalid_input", message: z.prettifyError(parsed.error) } };
+      return { ok: false, error: { code: "invalid_request", message: z.prettifyError(parsed.error) } };
     }
     const input = parsed.data as z.infer<T["inputSchema"]> & { idempotency_key: string };
     const now = deps.now();

@@ -76,7 +76,7 @@ export function quantityColumns(
   return { quantity: quantity.count, quantityUnit: "serving", servingId: quantity.serving_id };
 }
 
-function quantityOf(entry: Entry): Quantity | null {
+export function quantityOf(entry: Entry): Quantity | null {
   if (entry.quantity === null) {
     return null;
   }

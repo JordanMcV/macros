@@ -1,4 +1,4 @@
-import { daysFor, entriesFor, goalsFor } from "./diary.ts";
+import { daysFor, entriesFor, goalsFor, historyFor } from "./diary.ts";
 import { foodsFor } from "./foods.ts";
 import { operationsFor } from "./operations.ts";
 import type { Executor, UserScope } from "./scope.ts";
@@ -9,6 +9,7 @@ export function dataFor(executor: Executor, scope: UserScope) {
     scope,
     foods: foodsFor(executor, scope),
     entries: entriesFor(executor, scope),
+    history: historyFor(executor, scope),
     goals: goalsFor(executor, scope),
     days: daysFor(executor, scope),
     operations: operationsFor(executor, scope),

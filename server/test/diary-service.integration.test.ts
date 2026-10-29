@@ -287,7 +287,7 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
         meal: "lunch",
         items: [item],
       } as never);
-      expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+      expect(result).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     });
 
     it("refuses a retired serving for a new log", async () => {
@@ -696,7 +696,7 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       };
       expect(await a.updateEntry(smuggled as never)).toMatchObject({
         ok: false,
-        error: { code: "invalid_input" },
+        error: { code: "invalid_request" },
       });
       expect(await entryRow(id)).toMatchObject({
         userId: alice.userId,
