@@ -24,16 +24,19 @@ MACROS_PG_CONTAINER="${MACROS_PG_CONTAINER:-macros-postgres-1}"
 #
 # The dump is written to a .partial name and renamed only after pg_restore --list reads it back,
 # so a truncated file never takes the place of a good one in the retention window.
+#
+# backup.sh calls items through try, inside an if, where errexit does not apply. Every command here
+# therefore checks its own status and returns non-zero, so a failed step can never log "ok".
 backup_macros_db() {
   local dir="${NAS_ROOT}/${PROFILE}/macros-db"
   local partial="${dir}/daily/${DATE}.dump.partial"
   local final="${dir}/daily/${DATE}.dump"
-  mkdir -p "${dir}/daily" "${dir}/weekly"
+  mkdir -p "${dir}/daily" "${dir}/weekly" || return 1
 
-  docker exec "${MACROS_PG_CONTAINER}" pg_dump -U macros -d macros -Fc > "${partial}" || {
+  if ! docker exec "${MACROS_PG_CONTAINER}" pg_dump -U macros -d macros -Fc > "${partial}"; then
     rm -f "${partial}"
     return 1
-  }
+  fi
 
   # A dump that pg_restore cannot list is not a backup. Reading the table of contents is cheap and
   # catches truncation; it runs inside the container, so the host needs no Postgres client.
@@ -42,26 +45,33 @@ backup_macros_db() {
     rm -f "${partial}"
     return 1
   fi
-  mv "${partial}" "${final}"
+  mv "${partial}" "${final}" || return 1
   log "          macros dump $(du -h "${final}" | cut -f1)"
 
+  # Sunday's dump is also that week's weekly copy, published the same way: .partial, then rename.
   if [ "${DOW}" = "7" ]; then
-    cp "${final}" "${dir}/weekly/${DATE}.dump"
+    local weekly="${dir}/weekly/${DATE}.dump"
+    if ! cp "${final}" "${weekly}.partial"; then
+      rm -f "${weekly}.partial"
+      return 1
+    fi
+    mv "${weekly}.partial" "${weekly}" || return 1
   fi
-  prune_macros_dumps "${dir}/daily" "${DAILY_KEEP}"
-  prune_macros_dumps "${dir}/weekly" "${WEEKLY_KEEP}"
+  prune_macros_dumps "${dir}/daily" "${DAILY_KEEP}" || return 1
+  prune_macros_dumps "${dir}/weekly" "${WEEKLY_KEEP}" || return 1
 }
 
-# prune() in backup.sh only matches *.tar.gz, so the dumps get their own copy of it.
+# prune() in backup.sh only matches *.tar.gz, so the dumps get their own copy of it. A failed delete
+# fails the item.
 prune_macros_dumps() {
   local dir="$1" keep="$2"
-  local count
-  count="$(find "${dir}" -maxdepth 1 -name '*.dump' | wc -l)"
+  local count old
+  count="$(find "${dir}" -maxdepth 1 -name '*.dump' | wc -l)" || return 1
   [ "${count}" -le "${keep}" ] && return 0
-  find "${dir}" -maxdepth 1 -name '*.dump' | sort | head -n -"${keep}" | while read -r old; do
-    rm -f "${old}"
+  while read -r old; do
+    rm -f "${old}" || return 1
     log "  pruned  macros-db/$(basename "$(dirname "${old}")")/$(basename "${old}")"
-  done
+  done < <(find "${dir}" -maxdepth 1 -name '*.dump' | sort | head -n "$((count - keep))")
 }
 
 # The sidecar's tailscaled state: node "macros", its tailnet identity and its certificate. Losing
