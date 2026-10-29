@@ -7,6 +7,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { E2E, launcherStateFile } from "./env.ts";
+import { type DiarySeed, seedDiary } from "./seed.ts";
 
 const serverDir = new URL("../../server/", import.meta.url);
 const webDist = fileURLToPath(new URL("../dist", import.meta.url));
@@ -25,7 +26,7 @@ async function fixtureMetadataFetch(input: RequestInfo | URL) {
   return new Response(body, { headers: { "content-type": "application/json" } });
 }
 
-function writeState(state: { bootstrapLink?: string; database?: string; skip?: string }) {
+function writeState(state: { bootstrapLink?: string; database?: string; skip?: string; diary?: DiarySeed }) {
   writeFileSync(launcherStateFile(), JSON.stringify(state));
 }
 
@@ -116,7 +117,8 @@ async function start() {
   };
 
   const bootstrapLink = await ensureBootstrap(database.db, config);
-  writeState({ bootstrapLink, database: database.kind });
+  const diary = await seedDiary(database.db);
+  writeState({ bootstrapLink, database: database.kind, diary });
   await listening(serve({ fetch: createAdminApp(deps).fetch, hostname: "localhost", port: E2E.adminPort }));
   await listening(serve({ fetch: createPublicApp(deps).fetch, hostname: "localhost", port: E2E.publicPort }));
   console.log(`[E2E] macros on ${E2E.publicOrigin} and ${E2E.adminOrigin}, database ${database.kind}`);

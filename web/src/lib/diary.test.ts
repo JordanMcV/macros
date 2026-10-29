@@ -43,14 +43,34 @@ describe("diary display helpers", () => {
   });
 
   it("describes quantities, servings, and unknown nutrients", () => {
-    expect(describeQuantity({ quantity: { grams: 49.96 }, serving_label: null })).toBe("50 g");
-    expect(
-      describeQuantity({ quantity: { serving_id: "s", count: 1 }, serving_label: "1 can (330 ml)" }),
-    ).toBe("1 can (330 ml)");
-    expect(describeQuantity({ quantity: { serving_id: "s", count: 2 }, serving_label: "1 slice" })).toBe(
-      "2 × 1 slice",
+    expect(describeQuantity({ quantity: { grams: 49.96 }, serving_label: null, conversion: null })).toBe(
+      "50 g",
     );
-    expect(describeQuantity({ quantity: null, serving_label: null })).toBe("Quick add");
+    const conversion = {
+      basis: "mass" as const,
+      amount: 80,
+      via: "serving" as const,
+      serving_id: "s",
+      grams_per_ml: null,
+    };
+    expect(
+      describeQuantity({ quantity: { serving_id: "s", count: 2 }, serving_label: "1 slice", conversion }),
+    ).toBe("2 × 1 slice (40 g)");
+    expect(
+      describeQuantity({
+        quantity: { serving_id: "s", count: 1 },
+        serving_label: "1 can (330 ml)",
+        conversion: null,
+      }),
+    ).toBe("1 can (330 ml)");
+    expect(
+      describeQuantity({
+        quantity: { serving_id: "s", count: 2 },
+        serving_label: "1 slice",
+        conversion: null,
+      }),
+    ).toBe("2 × 1 slice");
+    expect(describeQuantity({ quantity: null, serving_label: null, conversion: null })).toBe("Quick add");
     expect(servingText({ serving_id: "s", label: "1 slice", grams: 40, ml: null })).toBe("1 slice (40 g)");
     expect(servingText({ serving_id: "s", label: "1 slice (40 g)", grams: 40, ml: null })).toBe(
       "1 slice (40 g)",
@@ -82,6 +102,10 @@ describe("write errors", () => {
 describe("touch targets", () => {
   const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
   const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split("}")[0];
+
+  it("leaves room for a toast above the navigation, so the last control can scroll clear", () => {
+    expect(rule(".app-shell:has(.toast)")).toContain("padding-bottom: calc(57px + 80px");
+  });
 
   it.each([".segmented label", ".stepper__value", ".stepper button"])(
     "gives %s the 44 px minimum",

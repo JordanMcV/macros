@@ -135,13 +135,20 @@ export function quantityParts(quantity: EntryQuantity): QuantityParts {
   return { kind: "millilitres", value: quantity.millilitres };
 }
 
-// "50 g", "200 ml", "1 slice (40 g)", "2 × 1 slice (40 g)", or "Quick add".
-export function describeQuantity(entry: Pick<Entry, "quantity" | "serving_label">) {
+// "50 g", "200 ml", "1 slice (40 g)", "2 × 1 slice (40 g)", or "Quick add". The serving's size comes
+// from the entry's conversion (the amount for all servings), unless the label already states it.
+export function describeQuantity(entry: Pick<Entry, "quantity" | "serving_label" | "conversion">) {
   if (!entry.quantity) return "Quick add";
   const parts = quantityParts(entry.quantity);
   if (parts.kind === "grams") return `${roundQuantity(parts.value)} g`;
   if (parts.kind === "millilitres") return `${roundQuantity(parts.value)} ml`;
-  const label = entry.serving_label ?? "serving";
+  const base = entry.serving_label ?? "serving";
+  const conversion = entry.conversion;
+  const size =
+    conversion && parts.count > 0 && !/\(.*\)/.test(base)
+      ? ` (${roundQuantity(conversion.amount / parts.count)} ${conversion.basis === "mass" ? "g" : "ml"})`
+      : "";
+  const label = `${base}${size}`;
   return parts.count === 1 ? label : `${roundQuantity(parts.count)} × ${label}`;
 }
 

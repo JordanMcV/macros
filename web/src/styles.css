@@ -864,6 +864,11 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+/* While a toast shows above the navigation, the page can scroll its last control clear of both. */
+.app-shell:has(.toast) {
+  padding-bottom: calc(57px + 80px + env(safe-area-inset-bottom));
+}
+
 .bottom-nav {
   position: fixed;
   left: 0;
