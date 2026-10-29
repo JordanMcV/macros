@@ -176,6 +176,8 @@ export function stepUpRoutes(deps: Deps) {
         (await body(c)).step_up,
         (tx, profile) => issueDeviceLink(tx, config, user.id, profile.authEpoch),
       );
+      // After the commit: withStepUp may run its transaction more than once.
+      log.info("[Accounts] Device link issued", { link_id: link.id });
       return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
     } catch (error) {
       const { error: code, status } = fail(error);

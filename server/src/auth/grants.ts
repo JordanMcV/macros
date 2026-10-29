@@ -13,7 +13,7 @@ import {
   session,
   userProfiles,
 } from "../db/schema.ts";
-import { log } from "../log.ts";
+import { describeError, log } from "../log.ts";
 import { exchangeTooSlow, refuseIfExchangeTooSlow } from "./exchange-clock.ts";
 import { type HookContext, rawForm } from "./oauth-guard.ts";
 import { currentAuthRequest } from "./request-context.ts";
@@ -74,10 +74,13 @@ async function activeGrantForRefreshToken(db: Db, tokenHash: string) {
 
 // Lock order for every revocation, ours and the library's: refresh-token rows first, then grants,
 // each by id. Better Auth locks a refresh row and its trigger then updates the grant; doing the same
-// here means the two can never wait on each other in a cycle. One library path is unordered: refresh
-// reuse deletes the whole token family in one statement, in no particular row order. A deadlock
-// there with one of our revocations is possible; Postgres aborts one side, and retryOnConflict
-// reruns ours.
+// here means the two can never wait on each other in a cycle.
+//
+// Accepted: one library path is unordered. Refresh reuse deletes the whole token family in one
+// statement, in no particular row order, so it can deadlock with one of our revocations. When ours
+// is the victim, retryOnConflict reruns it. When Better Auth's is the victim, that refresh request
+// answers 500; its transaction rolled back, so the token was not rotated, and the client's retry
+// gets a normal answer (a new token, or invalid_grant once the revocation has committed).
 async function lockRows(tx: Tx, codeIds: { authorizationCodeId?: string; userId?: string }) {
   const refreshWhere = codeIds.authorizationCodeId
     ? eq(oauthRefreshToken.authorizationCodeId, codeIds.authorizationCodeId)
@@ -260,22 +263,62 @@ export async function recordCodeReplay(ctx: HookContext, db: Db) {
 
 // Request boundary around Better Auth. An error that is not an APIError (a signing failure, say)
 // skips the after hooks, so the grant a code exchange made is settled here: it stays active only if
-// the token response succeeded within the exchange limit.
-export async function settleExchange(db: Db, run: () => Promise<Response>): Promise<Response> {
+// the token response succeeded within the exchange limit and reached the client. A client that goes
+// away first aborts the request signal (the node server aborts it when the connection closes before
+// the response finished), or cancels the body; either revokes the grant.
+export async function settleExchange(
+  db: Db,
+  signal: AbortSignal,
+  run: () => Promise<Response>,
+): Promise<Response> {
   let response: Response;
   try {
     response = await run();
   } catch (error) {
-    await revokeUnsettledGrant(db, "exchange_failed");
+    await revokeUnsettledGrant(db, currentAuthRequest()?.grantCodeId, "exchange_failed");
     throw error;
   }
-  if (!response.ok) await revokeUnsettledGrant(db, "exchange_failed");
-  else if (exchangeTooSlow()) await revokeUnsettledGrant(db, "exchange_timeout");
+  const codeId = currentAuthRequest()?.grantCodeId;
+  if (!codeId) return response;
+  if (!response.ok) await revokeUnsettledGrant(db, codeId, "exchange_failed");
+  else if (exchangeTooSlow()) await revokeUnsettledGrant(db, codeId, "exchange_timeout");
+  else if (signal.aborted) await revokeUnsettledGrant(db, codeId, "exchange_aborted");
+  else return untilDelivered(response, signal, () => revokeUnsettledGrant(db, codeId, "exchange_aborted"));
   return response;
 }
 
-async function revokeUnsettledGrant(db: Db, reason: string) {
-  const authorizationCodeId = currentAuthRequest()?.grantCodeId;
+function untilDelivered(response: Response, signal: AbortSignal, abandon: () => Promise<void>): Response {
+  const abandonQuietly = () =>
+    abandon().catch((error) =>
+      log.error("[Grants] Revoking an undelivered grant failed", describeError(error)),
+    );
+  signal.addEventListener("abort", abandonQuietly, { once: true });
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        await abandonQuietly();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      await abandonQuietly();
+      await reader.cancel(reason);
+    },
+  });
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
+async function revokeUnsettledGrant(db: Db, authorizationCodeId: string | undefined, reason: string) {
   if (!authorizationCodeId) return;
   const revoked = await revokeByCode(db, authorizationCodeId, reason);
   if (revoked.length) {
