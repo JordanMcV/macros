@@ -105,10 +105,25 @@ describe("advertised JSON Schema", () => {
     expect(Object.keys(invalidInputs).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort());
   });
 
-  it("leaves zone existence to the runtime check", () => {
-    const getDay = MCP_TOOLS.find((tool) => tool.name === "get_day");
-    const input = { date: "today", time_zone: "Moon/Base" };
-    expect(getDay && ajv.compile(z.toJSONSchema(getDay.inputSchema, { io: "input" }))(input)).toBe(true);
-    expect(getDay?.inputSchema.safeParse(input).success).toBe(false);
+  // JSON Schema cannot express these, so only the server checks them: whether a zone exists, and
+  // get_summary's range order and length.
+  it.each([
+    ["get_day", { date: "today", time_zone: "Moon/Base" }],
+    ["get_summary", { from: "2026-10-31", to: "2026-10-01" }],
+    ["get_summary", { from: "2025-01-01", to: "2026-10-31" }],
+  ])("leaves %s %j to the runtime check", (name, input) => {
+    const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
+    expect(tool && ajv.compile(z.toJSONSchema(tool.inputSchema, { io: "input" }))(input)).toBe(true);
+    expect(tool?.inputSchema.safeParse(input).success).toBe(false);
   });
+
+  it.each(["GMT", "CET", "Eire", "UTC", "EST5EDT", "GB-Eire", "Etc/GMT+1"])(
+    "accepts the single or multi-segment zone %s in both schemas",
+    (zone) => {
+      const tool = MCP_TOOLS.find((candidate) => candidate.name === "get_day");
+      const input = { date: "today", time_zone: zone };
+      expect(tool && ajv.compile(z.toJSONSchema(tool.inputSchema, { io: "input" }))(input)).toBe(true);
+      expect(tool?.inputSchema.safeParse(input).success).toBe(true);
+    },
+  );
 });

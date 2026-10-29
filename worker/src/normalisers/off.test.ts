@@ -220,7 +220,7 @@ describe("parseAmounts", () => {
     ["1/2 g", { grams: 0.5, ml: null, invalid: [] }],
     ["1/2 can (207 g)", { grams: 207, ml: null, invalid: [] }],
     ["1 large egg", { grams: null, ml: null, invalid: [] }],
-    ["30-40 g", { grams: null, ml: null, invalid: [] }],
+    ["30-40 g", { grams: null, ml: null, invalid: ["grams"] }],
     ["0 g", { grams: null, ml: null, invalid: ["grams"] }],
     ["-40 g", { grams: null, ml: null, invalid: ["grams"] }],
     ["1/0 g", { grams: null, ml: null, invalid: ["grams"] }],
@@ -229,13 +229,51 @@ describe("parseAmounts", () => {
     ["-40 g (40 g)", { grams: null, ml: null, invalid: ["grams"] }],
     ["1 1/2 g", { grams: 1.5, ml: null, invalid: [] }],
     ["2 x 1/2 l", { grams: null, ml: 500, invalid: [] }],
-    ["30 - 40 g", { grams: null, ml: null, invalid: [] }],
-    ["30\u201340 g", { grams: null, ml: null, invalid: [] }],
-    ["30\u2014 40 g", { grams: null, ml: null, invalid: [] }],
+    ["30 - 40 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["30\u201340 g", { grams: null, ml: null, invalid: ["grams"] }],
+    ["30\u2014 40 g", { grams: null, ml: null, invalid: ["grams"] }],
     ["\u22125 g", { grams: null, ml: null, invalid: ["grams"] }],
     ["1 bar (\u221235 g)", { grams: null, ml: null, invalid: ["grams"] }],
   ])("reads %j", (text, expected) => {
     expect(parseAmounts(text)).toEqual(expected);
+  });
+});
+
+describe("parseAmounts whitelist", () => {
+  it.each([
+    "- 40 g",
+    "\u2212 40 g",
+    "30\u201540 g",
+    "30\uff0d40 g",
+    "30 \u2212 40 g",
+    "1/2 - 3/4 g",
+    "1 1/2 - 2 g",
+    ".5 - 1 g",
+    "1 234 g",
+    "1\u00a0234 g",
+    "1\u202f234 g",
+    "1 234,5 g",
+    "1.000 g",
+    "40  g",
+    "40 g or 50 g",
+  ])("gives no amount for %j", (text) => {
+    expect(parseAmounts(text)).toEqual({ grams: null, ml: null, invalid: ["grams"] });
+  });
+
+  it.each([
+    ["250 ml (258 g)", { grams: 258, ml: 250, invalid: [] }],
+    ["1.5kg", { grams: 1500, ml: null, invalid: [] }],
+    ["6x330ml", { grams: null, ml: 330, invalid: [] }],
+    ["1 slice (40g)", { grams: 40, ml: null, invalid: [] }],
+    ["Wholegrain 500g", { grams: 500, ml: null, invalid: [] }],
+    ["50 ml (prepared)", { grams: null, ml: 50, invalid: [] }],
+    ["10 eggs", { grams: null, ml: null, invalid: [] }],
+  ])("reads %j", (text, expected) => {
+    expect(parseAmounts(text)).toEqual(expected);
+  });
+
+  it("keeps the valid dimension apart from an invalid one", () => {
+    expect(parseAmounts("250 ml (1,000 g)")).toEqual({ grams: null, ml: 250, invalid: ["grams"] });
   });
 });
 
@@ -247,7 +285,16 @@ describe("serving amounts", () => {
   ) => normaliseOff({ ...deltaBread, serving_size, serving_quantity, serving_quantity_unit });
 
   it("never invents an amount from a negative, leading-dot, or fraction token", () => {
-    expect(food(serving("-40 g", undefined, undefined)).servings).toEqual([]);
+    expect(food(serving("-40 g", undefined, undefined))).toMatchObject({
+      servings: [],
+      warnings: [{ code: "serving_dropped" }],
+    });
+    for (const text of ["- 40 g", "1 234 g", "30\u201540 g", "250 ml (1,000 g)"]) {
+      expect(food(serving(text, undefined, undefined))).toMatchObject({
+        servings: [],
+        warnings: [{ code: "serving_dropped", detail: expect.stringContaining("no single amount") }],
+      });
+    }
     expect(food(serving(".5 g", undefined, undefined)).servings[0]).toMatchObject({
       grams: 0.5,
       amount: 0.5,

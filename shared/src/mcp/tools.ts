@@ -393,6 +393,7 @@ export const getSummary = {
   annotations: read(),
   inputSchema: z
     .strictObject({ from: dateInput, to: dateInput, time_zone: timeZone.optional() })
+    // Runtime only: JSON Schema cannot compare two fields, so the advertised schema omits this.
     .refine(
       ({ from, to }) =>
         !isIsoDate(from) || !isIsoDate(to) || (to >= from && dayCount(from, to) <= MAX_SUMMARY_DAYS),

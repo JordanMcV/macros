@@ -32,7 +32,8 @@ export const idempotencyKey = z
   .describe("A key you make once per request. Send the same key again when you retry this request.");
 export const meal = z.enum(MEALS);
 // The patterns carry into the advertised JSON Schema; the refinements add what a pattern cannot
-// express (calendar validity, a zone the runtime knows).
+// express (calendar validity, a zone the runtime knows). The zone pattern is lexical only: one to
+// three capitalised segments, so "GMT", "Eire", and "America/Argentina/Buenos_Aires" pass.
 export const dateInput = z
   .string()
   .regex(/^(?:today|yesterday|\d{4}-\d{2}-\d{2})$/)
@@ -43,7 +44,7 @@ export const dateInput = z
 export const timeZone = z
   .string()
   .max(64)
-  .regex(/^(?:UTC|[A-Z][A-Za-z0-9_+-]*(?:\/[A-Z0-9][A-Za-z0-9_+-]*){1,2})$/)
+  .regex(/^[A-Z][A-Za-z0-9_+-]*(?:\/[A-Z0-9][A-Za-z0-9_+-]*){0,2}$/)
   .refine(isTimeZone, { message: "Use an IANA time zone, for example Europe/Dublin" })
   .describe("IANA time zone for today and yesterday, when the user is away from their usual zone.");
 export const isoDate = z

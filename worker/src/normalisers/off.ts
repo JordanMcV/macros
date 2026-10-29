@@ -271,26 +271,35 @@ function preparedBasis(product: OffProduct): Basis | null {
   return null;
 }
 
-// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. When it is
-// invalid or disagrees with an amount of the same dimension in the serving_size text, the serving is
-// dropped with a warning; the per-100 values stay valid.
+// OFF once stored ml as g in serving_quantity, so it is used only with a stated unit. The serving is
+// dropped with a warning when its text holds an amount outside the whitelist, or when the structured
+// quantity is invalid or disagrees with the text; the per-100 values stay valid.
 function servings(product: OffProduct): { servings: NormalisedServing[]; warnings: NormaliseWarning[] } {
   const label = cleanText(product.serving_size);
   const text = parseAmounts(label);
   const amounts = { grams: text.grams, ml: text.ml };
   const unit = cleanText(product.serving_quantity_unit)?.toLowerCase();
   const quantity = parseNumber(product.serving_quantity);
+  const drop = (detail: string) => ({
+    servings: [],
+    warnings: [{ code: "serving_dropped" as const, detail }],
+  });
+  if (text.invalid.length > 0) {
+    return drop(
+      `serving_size ${JSON.stringify(product.serving_size)} has no single amount in ${text.invalid.join(" and ")}`,
+    );
+  }
   if ((unit === "g" || unit === "ml") && quantity !== null) {
     const dimension = unit === "g" ? "grams" : "ml";
     const stated = text[dimension];
     const contradicted =
       quantity === INVALID ||
       !(quantity > 0) ||
-      text.invalid.includes(dimension) ||
       (stated !== null && Math.abs(stated - quantity) > SERVING_TOLERANCE * quantity);
     if (contradicted) {
-      const detail = `serving_size ${JSON.stringify(product.serving_size)} disagrees with serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit}`;
-      return { servings: [], warnings: [{ code: "serving_dropped", detail }] };
+      return drop(
+        `serving_size ${JSON.stringify(product.serving_size)} disagrees with serving_quantity ${JSON.stringify(product.serving_quantity)} ${unit}`,
+      );
     }
     amounts[dimension] = quantity;
   }
@@ -311,19 +320,16 @@ function servings(product: OffProduct): { servings: NormalisedServing[]; warning
   return { servings: [serving], warnings: [] };
 }
 
-// A whole numeric expression before a unit: an integer, a decimal with "." or ",", a decimal with a
-// leading separator (".5"), a fraction ("1/2"), or a mixed fraction ("1 1/2"). A number joined to a
-// letter, digit, separator, or dash on its left is not a separate amount. A range such as "30-40 g",
-// "30 - 40 g", or "30–40 g" gives no amount. A leading "-" or Unicode minus makes it negative.
-const DASHES = "\\-\u2010\u2011\u2012\u2013\u2014";
-const AMOUNT = new RegExp(
-  `(?<![\\p{L}\\p{N}.,/${DASHES}\u2212])` +
-    `(\\d+(?:[.,]\\d+)?\\s*[${DASHES}]\\s*)?` +
-    `([-\u2212]?)` +
-    "(\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?|[.,]\\d+)" +
-    "\\s*(kg|g|ml|cl|dl|l)(?![\\p{L}\\p{N}])",
-  "giu",
-);
+// Units of mass and volume, as whole words.
+const UNIT = /(?<!\p{L})(kg|g|ml|cl|dl|l)(?![\p{L}\p{N}])/giu;
+// The numeric phrase right before a unit: digits, separators, signs, dashes, spaces, and a slash
+// between digits. Anything in it beyond one whitelisted amount means no amount.
+const PHRASE = /(?:[\d.,+\u2212\p{Pd}\s]|(?<=\d)\/(?=\d))+$/u;
+// The whitelist: an integer, a decimal with "." or ",", a leading-separator decimal (".5"), a simple
+// fraction ("1/2"), or a mixed fraction ("1 1/2").
+const WHITELIST = /^(?:\d+(?:[.,]\d+)?|[.,]\d+|\d+\/\d+|\d+\s\d+\/\d+)$/;
+// "1,000" and "1.000" may be grouping or a decimal, so they are not amounts.
+const GROUPED = /^\d{1,3}[.,]\d{3}$/;
 const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
   kg: ["grams", 1000],
   g: ["grams", 1],
@@ -336,40 +342,49 @@ const FACTORS: Record<string, [dimension: "grams" | "ml", factor: number]> = {
 export interface ParsedAmounts {
   grams: number | null;
   ml: number | null;
-  // Dimensions whose first amount is negative, zero, not finite, or ambiguous ("1,000 g").
+  // Dimensions whose text holds something other than one whitelisted amount: a sign, a range,
+  // grouping, a zero or non-finite value, or a second amount.
   invalid: Array<"grams" | "ml">;
 }
 
-// The first mass and the first volume in a text such as "1 glass (250 ml)" or "6 x 330 ml".
+// One mass and one volume at most, as in "1 glass (250 ml / 258 g)" or "6 x 330 ml".
 export function parseAmounts(text: unknown): ParsedAmounts {
   const found: ParsedAmounts = { grams: null, ml: null, invalid: [] };
   if (typeof text !== "string") {
     return found;
   }
-  for (const [, range, sign, token = "", unit = ""] of text.matchAll(AMOUNT)) {
-    const [dimension, factor] = FACTORS[unit.toLowerCase()] ?? [];
-    if (range || !dimension || !factor || found[dimension] !== null || found.invalid.includes(dimension)) {
+  const seen = { grams: 0, ml: 0 };
+  for (const match of text.matchAll(UNIT)) {
+    const [dimension, factor] = FACTORS[(match[1] ?? "").toLowerCase()] ?? [];
+    const phrase = PHRASE.exec(text.slice(0, match.index))?.[0] ?? "";
+    const amount = phrase.trim();
+    if (!dimension || !factor || amount === "") {
       continue;
     }
-    const value = sign ? Number.NaN : tokenValue(token) * factor;
-    if (Number.isFinite(value) && value > 0) {
+    seen[dimension] += 1;
+    const value = amountValue(amount, phrase.length - phrase.trimEnd().length) * factor;
+    if (seen[dimension] === 1 && Number.isFinite(value) && value > 0) {
       found[dimension] = value;
     } else {
-      found.invalid.push(dimension);
+      found[dimension] = null;
+      if (!found.invalid.includes(dimension)) {
+        found.invalid.push(dimension);
+      }
     }
   }
   return found;
 }
 
-function tokenValue(token: string): number {
-  const fraction = token.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/);
+// NaN unless `amount` is on the whitelist with at most one space before the unit.
+function amountValue(amount: string, spacesBeforeUnit: number): number {
+  if (spacesBeforeUnit > 1 || !WHITELIST.test(amount) || GROUPED.test(amount)) {
+    return Number.NaN;
+  }
+  const fraction = amount.match(/^(?:(\d+)\s)?(\d+)\/(\d+)$/);
   if (fraction) {
     return Number(fraction[1] ?? 0) + Number(fraction[2]) / Number(fraction[3]);
   }
-  if (/^\d+,\d{3}$/.test(token)) {
-    return Number.NaN;
-  }
-  return Number(token.replace(",", ".").replace(/^\./, "0."));
+  return Number(amount.replace(",", ".").replace(/^\./, "0."));
 }
 
 function parseNumber(value: unknown): Parsed<number> {
