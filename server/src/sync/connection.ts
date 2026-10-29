@@ -46,6 +46,13 @@ export function advisoryLocks(db: Executor) {
   };
 }
 
+// Takes the source's lock for the rest of the transaction, so an admin command cannot change the
+// manifest while the worker runs that source. It conflicts with the worker's session lock.
+export async function tryTransactionLock(tx: Executor, source: string): Promise<boolean> {
+  const result = await tx.execute(sql`select pg_try_advisory_xact_lock(${lockKey(source)}) as locked`);
+  return (result as unknown as { rows: Array<{ locked: boolean }> }).rows[0]?.locked === true;
+}
+
 // A dedicated client outside the request pool.
 export function pinnedConnection(databaseUrl: string): ConnectSync {
   return async () => {

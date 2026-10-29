@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createDb } from "../src/db/client.ts";
+import { retryUnit } from "../src/sync/commands.ts";
 import { pinnedConnection } from "../src/sync/connection.ts";
 import { testDatabaseKind } from "./database.ts";
 
@@ -19,6 +21,26 @@ describe.skipIf(testDatabaseKind !== "postgres")("pinned connections (postgres)"
       expect(await second.tryLock("off")).toBe(true);
       await second.destroy();
     } finally {
+      await container.stop();
+    }
+  }, 180_000);
+
+  it("refuses an admin command while the worker holds the source lock", async () => {
+    const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
+    const container = await new PostgreSqlContainer("postgres:17").start();
+    const { pool, db } = createDb(container.getConnectionUri());
+    try {
+      const worker = await pinnedConnection(container.getConnectionUri())();
+      expect(await worker.tryLock("off")).toBe(true);
+      expect(await retryUnit(db, "off", "u1")).toEqual({
+        ok: false,
+        message: "The worker is running off now. Try again in a minute.",
+      });
+      await worker.destroy();
+      // The lock is free again, so the command gets as far as the missing unit.
+      expect(await retryUnit(db, "off", "u1")).toEqual({ ok: false, message: "off has no unit u1." });
+    } finally {
+      await pool.end();
       await container.stop();
     }
   }, 180_000);

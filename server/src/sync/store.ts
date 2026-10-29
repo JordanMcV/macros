@@ -48,6 +48,18 @@ export function syncStoreFor(executor: Executor) {
       return row;
     },
 
+    async sources(): Promise<SyncSource[]> {
+      return executor.select().from(syncSources).orderBy(asc(syncSources.source));
+    },
+
+    async units(source: string): Promise<SyncUnit[]> {
+      return executor
+        .select()
+        .from(syncUnits)
+        .where(eq(syncUnits.source, source))
+        .orderBy(asc(syncUnits.seq));
+    },
+
     async source(source: string): Promise<SyncSource | null> {
       const [row] = await executor.select().from(syncSources).where(eq(syncSources.source, source));
       return row ?? null;
