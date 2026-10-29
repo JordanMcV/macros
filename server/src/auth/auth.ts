@@ -15,13 +15,7 @@ import { describeError, log } from "../log.ts";
 import { withDeadline } from "./cimd-transport.ts";
 import { consumeConsentRequest, recordConsentRequest } from "./consent-binding.ts";
 import { captureSignInEpoch, dropStaleSession, stampSession } from "./epoch.ts";
-import {
-  checkRefreshGrant,
-  type GrantPause,
-  grantBinding,
-  recordCodeReplay,
-  revokeSlowExchange,
-} from "./grants.ts";
+import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
 import { checkOAuthClient } from "./oauth-guard.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
@@ -117,7 +111,6 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
       }),
       after: createAuthMiddleware(async (ctx) => {
         await recordCodeReplay(ctx, db);
-        await revokeSlowExchange(ctx, db);
         await recordConsentRequest(ctx, db);
       }),
     },

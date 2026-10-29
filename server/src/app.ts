@@ -5,6 +5,7 @@ import { adminRoutes } from "./accounts/admin.ts";
 import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
+import { settleExchange } from "./auth/grants.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
   CLIENT_IP_HEADER,
@@ -108,7 +109,9 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) =>
-    withAuthRequest(() => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+    withAuthRequest(() =>
+      settleExchange(deps.db, () => deps.auth.handler(withClientIp(c.req.raw, c.get("clientIp")))),
+    ),
   );
 }
 

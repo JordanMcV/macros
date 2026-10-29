@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MAX_EXCHANGE_MS, setExchangeClock } from "../src/auth/exchange-clock.ts";
 import type { GrantPause } from "../src/auth/grants.ts";
-import { revokeGrant } from "../src/auth/grants.ts";
+import { isGrantActive, revokeGrant } from "../src/auth/grants.ts";
+import { jwks } from "../src/db/auth-schema.ts";
 import { auditEvents, oauthCodeReplays, oauthGrants, userProfiles } from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testEnv } from "./env.ts";
@@ -268,25 +269,67 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     async () => {
       for (let round = 0; round < 10; round++) {
         const { browser, tokens, gid, userId } = await connectedUser();
-        const results = await Promise.allSettled([
-          revokeGrant(database.db, gid, { reason: "user", actorId: userId }),
-          browser.fetch("/oauth2/revoke", {
-            method: "POST",
-            headers: { "content-type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-              token: tokens.refresh_token,
-              token_type_hint: "refresh_token",
-              client_id: CLAUDE.clientId,
-            }).toString(),
-          }),
-          refresh(browser, tokens.refresh_token),
+        // Two rotations leave three refresh rows for the revocations to lock.
+        let refreshToken = tokens.refresh_token;
+        for (let rotation = 0; rotation < 2; rotation++) {
+          const rotated = await refresh(browser, refreshToken);
+          expect(rotated.status, JSON.stringify(rotated.body)).toBe(200);
+          refreshToken = rotated.body.refresh_token;
+        }
+        let go: () => void = () => {};
+        const start = new Promise<void>((resolve) => (go = resolve));
+        const pending = Promise.all([
+          start.then(() => revokeGrant(database.db, gid, { reason: "user", actorId: userId })),
+          start.then(() =>
+            browser.fetch("/oauth2/revoke", {
+              method: "POST",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              body: new URLSearchParams({
+                token: refreshToken,
+                token_type_hint: "refresh_token",
+                client_id: CLAUDE.clientId,
+              }).toString(),
+            }),
+          ),
+          start.then(() => refresh(browser, refreshToken)),
         ]);
-        expect(results.every((result) => result.status === "fulfilled")).toBe(true);
+        go();
+        const [revoked, revocation, refreshed] = await pending;
+        expect(typeof revoked).toBe("boolean");
+        expect(revocation.status, await revocation.text()).toBe(200);
+        if (refreshed.status !== 200) {
+          expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(400);
+          expect(refreshed.body.error).toBe("invalid_grant");
+        }
         expect((await grantRow(gid))?.revokedAt).toBeInstanceOf(Date);
       }
     },
     120_000,
   );
+
+  it("revokes the grant when the token response fails after the claims (undecryptable signing key)", async () => {
+    await connectedUser();
+    const browser = stack.browser();
+    const { userId, authenticator } = await seedUser(database.db);
+    const grant = await authorize(browser, authenticator);
+    const keys = await database.db.select().from(jwks);
+    await database.db.update(jwks).set({ privateKey: JSON.stringify("undecryptable") });
+    let result: Awaited<ReturnType<typeof exchangeCode>>;
+    try {
+      result = await exchangeCode(browser, grant);
+    } finally {
+      for (const key of keys) {
+        await database.db.update(jwks).set({ privateKey: key.privateKey }).where(eq(jwks.id, key.id));
+      }
+    }
+    expect(result.status).toBe(500);
+    const rows = await database.db.select().from(oauthGrants).where(eq(oauthGrants.userId, userId));
+    expect(rows.map((row) => row.revokedReason)).toEqual(["exchange_failed"]);
+    expect(await isGrantActive(database.db, rows[0]?.id, userId, CLAUDE.clientId)).toBe(false);
+    expect(await revocationAudits(rows[0]?.id ?? "")).toEqual([
+      { reason: "exchange_failed", via: undefined },
+    ]);
+  });
 
   describe("the five-minute exchange limit", () => {
     afterEach(() => setExchangeClock(() => Date.now()));
@@ -311,7 +354,7 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
       expect(rows.map((row) => row.revokedReason)).toEqual(["exchange_timeout"]);
     });
 
-    it("revokes the grant in the after hook when the limit passes after the claims checks", async () => {
+    it("revokes the grant at the request boundary when the limit passes after the claims checks", async () => {
       const { result, rows } = await slowExchange("after-claims");
       expect(result.status).toBe(200);
       expect(rows.map((row) => row.revokedReason)).toEqual(["exchange_timeout"]);

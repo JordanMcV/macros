@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
 import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
-import { revokeAllGrants } from "../auth/grants.ts";
+import { lockUserTokenRows, revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { UNIQUE_VIOLATION } from "../db/errors.ts";
@@ -236,6 +236,7 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     // and the new epoch makes anything already in flight for this account useless.
     await bumpEpoch(tx, token.sub);
     await tx.delete(passkey).where(eq(passkey.userId, token.sub));
+    await lockUserTokenRows(tx, token.sub);
     await tx.delete(session).where(eq(session.userId, token.sub));
     await revokeAllGrants(tx, token.sub, "recovery");
     await tx

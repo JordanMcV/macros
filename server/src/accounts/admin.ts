@@ -4,7 +4,7 @@ import { z } from "zod";
 import { audit } from "../audit.ts";
 import type { Auth } from "../auth/auth.ts";
 import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
-import { revokeAllGrants } from "../auth/grants.ts";
+import { lockUserTokenRows, revokeAllGrants } from "../auth/grants.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { retryOnConflict } from "../db/retry.ts";
@@ -172,6 +172,7 @@ export function adminRoutes(deps: Deps) {
         if (!profile || profile.disabledAt) return false;
         await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, target));
         await bumpEpoch(tx, target);
+        await lockUserTokenRows(tx, target);
         await tx.delete(session).where(eq(session.userId, target));
         await revokeAllGrants(tx, target, "suspended", actor);
         await audit(tx, { kind: "account.disabled", userId: target, actorId: actor });
