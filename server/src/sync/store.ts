@@ -83,6 +83,46 @@ export interface GapSpec {
 
 export const UNCOVERED_REASON = "No unit covers this time; a re-seed closes it";
 
+// The entries to add for a new gap: the parts of its range that no open gap holds yet, whatever
+// recorded that gap (a plan, a late unit, a skip). A part that is the whole range keeps the gap's id;
+// a smaller part is named by its own range. A gap without a range is added once per id.
+export function newGapEntries(open: readonly OpenGap[], gap: OpenGap): OpenGap[] {
+  if (open.some((known) => known.unit_id === gap.unit_id)) {
+    return [];
+  }
+  if (gap.from === null || gap.to === null) {
+    return [gap];
+  }
+  const held = open
+    .flatMap((known) =>
+      known.from === null || known.to === null
+        ? []
+        : [[Date.parse(known.from), Date.parse(known.to)] as const],
+    )
+    .sort((a, b) => a[0] - b[0]);
+  const start = Date.parse(gap.from);
+  const end = Date.parse(gap.to);
+  const pieces: Array<[number, number]> = [];
+  let from = start;
+  for (const [heldFrom, heldTo] of held) {
+    if (heldTo <= from || heldFrom >= end) {
+      continue;
+    }
+    if (heldFrom > from) {
+      pieces.push([from, heldFrom]);
+    }
+    from = Math.max(from, heldTo);
+  }
+  if (from < end) {
+    pieces.push([from, end]);
+  }
+  return pieces.map(([pieceFrom, pieceTo]) => {
+    const whole = pieceFrom === start && pieceTo === end;
+    const iso = [new Date(pieceFrom).toISOString(), new Date(pieceTo).toISOString()] as const;
+    return { ...gap, from: iso[0], to: iso[1], unit_id: whole ? gap.unit_id : `gap-${iso[0]}-${iso[1]}` };
+  });
+}
+
 export interface PlanResult {
   added: number;
   // Gaps recorded by this plan for units discovered after a later unit.
@@ -178,12 +218,14 @@ export function syncStoreFor(executor: Executor) {
           }
           const start = spec.range_from?.getTime();
           if (index < lastKnown || (start !== undefined && start < bound)) {
-            late.push({
-              from: spec.range_from?.toISOString() ?? null,
-              to: spec.range_to?.toISOString() ?? null,
-              unit_id: spec.unit_id,
-              reason: LATE_UNIT_REASON,
-            });
+            late.push(
+              ...newGapEntries([...current.openGaps, ...late], {
+                from: spec.range_from?.toISOString() ?? null,
+                to: spec.range_to?.toISOString() ?? null,
+                unit_id: spec.unit_id,
+                reason: LATE_UNIT_REASON,
+              }),
+            );
             continue;
           }
           fresh.push(spec);
@@ -191,15 +233,14 @@ export function syncStoreFor(executor: Executor) {
         }
         const gaps: OpenGap[] = [];
         for (const gap of uncovered) {
-          const unitId = `gap-${gap.from.toISOString()}-${gap.to.toISOString()}`;
-          if (!gapped.has(unitId) && !gaps.some((known) => known.unit_id === unitId)) {
-            gaps.push({
+          gaps.push(
+            ...newGapEntries([...current.openGaps, ...late, ...gaps], {
               from: gap.from.toISOString(),
               to: gap.to.toISOString(),
-              unit_id: unitId,
+              unit_id: `gap-${gap.from.toISOString()}-${gap.to.toISOString()}`,
               reason: UNCOVERED_REASON,
-            });
-          }
+            }),
+          );
         }
         if (late.length > 0 || gaps.length > 0) {
           await tx
@@ -445,14 +486,16 @@ export function syncStoreFor(executor: Executor) {
           .orderBy(asc(syncUnits.seq));
         const position = sync.advanceCursor(later, { seq: current.cursorSeq, cursor: current.cursor });
         let openGaps = current.openGaps;
-        if (status === "skipped" && !openGaps.some((open) => open.unit_id === finished.unitId)) {
-          const gap: OpenGap = {
-            from: finished.rangeFrom?.toISOString() ?? null,
-            to: finished.rangeTo?.toISOString() ?? null,
-            unit_id: finished.unitId,
-            ...(finished.lastError ? { reason: finished.lastError } : {}),
-          };
-          openGaps = [...openGaps, gap];
+        if (status === "skipped") {
+          openGaps = [
+            ...openGaps,
+            ...newGapEntries(openGaps, {
+              from: finished.rangeFrom?.toISOString() ?? null,
+              to: finished.rangeTo?.toISOString() ?? null,
+              unit_id: finished.unitId,
+              ...(finished.lastError ? { reason: finished.lastError } : {}),
+            }),
+          ];
         }
         const [updated] = await tx
           .update(syncSources)

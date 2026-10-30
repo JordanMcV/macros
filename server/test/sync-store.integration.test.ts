@@ -237,6 +237,30 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     ]);
   });
 
+  it("records only time no open gap already holds, whatever recorded it", async () => {
+    await store().ensureSource("coalesce");
+    const day = (n: number) => new Date(Date.UTC(2026, 9, n));
+    // Retention moves the oldest file on: the second plan reports a longer gap from the same cursor.
+    expect((await store().plan("coalesce", [], [{ from: day(1), to: day(3) }])).gaps).toHaveLength(1);
+    const longer = await store().plan("coalesce", [], [{ from: day(1), to: day(5) }]);
+    expect(longer.gaps.map((gap) => [gap.from, gap.to])).toEqual([
+      [day(3).toISOString(), day(5).toISOString()],
+    ]);
+    // A unit skipped over time that is already a gap adds nothing.
+    await store().plan("coalesce", [unit(2), unit(9)]);
+    await store().finish((await store().unit("coalesce", "delta-2")) ?? required(), "skipped", {
+      lastError: "Skipped: bad file",
+    });
+    // One that reaches past the gaps adds only the uncovered part.
+    await store().finish((await store().unit("coalesce", "delta-9")) ?? required(), "skipped");
+    const gaps = (await store().source("coalesce"))?.openGaps.map((gap) => [gap.from, gap.to]);
+    expect(gaps).toEqual([
+      [day(1).toISOString(), day(3).toISOString()],
+      [day(3).toISOString(), day(5).toISOString()],
+      [day(9).toISOString(), day(10).toISOString()],
+    ]);
+  });
+
   it("gives a unit listed twice one sequence, and refuses conflicting repeats", async () => {
     await store().ensureSource("dupes");
     expect(await store().plan("dupes", [unit(1), unit(1), unit(2)])).toEqual({
