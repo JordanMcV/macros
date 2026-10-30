@@ -240,16 +240,3 @@ function report(io: CommandIo, result: CommandResult): number {
   io.err(result.message);
   return 1;
 }
-
-// `macros reseed off`. The seed needs the OFF seed adapter (plan step 3.7), so for now it only says
-// so. Exit code 69 is EX_UNAVAILABLE.
-export function reseedCommand(args: readonly string[], io: Pick<CommandIo, "err">): number {
-  if (args.length !== 1 || args[0] !== "off") {
-    io.err("usage: macros reseed off");
-    return 64;
-  }
-  io.err(
-    "macros reseed off is not available yet: it needs the Open Food Facts seed adapter (plan step 3.7). Open gaps stay open until then.",
-  );
-  return 69;
-}

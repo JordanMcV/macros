@@ -75,6 +75,11 @@ services:
     <<: *app
     restart: unless-stopped
     command: ["worker"]
+    environment:
+      <<: *app-env
+      # The OFF sync runs only once this names a contact; downloads and the seed's local database go to
+      # the container's /tmp/macros-sync.
+      OFF_USER_AGENT_CONTACT: ${OFF_USER_AGENT_CONTACT:-}
     # Provisional until the M3 seed benchmark (SDD 15). Keeps an import from starving the web app.
     cpus: 1.0
     mem_limit: 768m

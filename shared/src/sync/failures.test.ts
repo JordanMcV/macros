@@ -27,6 +27,15 @@ describe("classifyFailure", () => {
     expect(classifyFailure(failure).class).toBe("permanent");
   });
 
+  it("quarantines a snapshot that failed its checks, naming the problems", () => {
+    expect(
+      classifyFailure({ kind: "seed_check", problems: ["12 rows, outside 150000 to 600000", "x"] }),
+    ).toEqual({
+      class: "permanent",
+      reason: "The snapshot failed its checks: 12 rows, outside 150000 to 600000; x",
+    });
+  });
+
   it("carries Retry-After from a 429 or 5xx", () => {
     expect(classifyFailure({ kind: "http", status: 429, retry_after: "120" })).toEqual({
       class: "transient",

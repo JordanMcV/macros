@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -155,8 +155,11 @@ describe("removePartials", () => {
   it("removes partial downloads and leaves other files", async () => {
     const dir = await mkdtemp(join(tmpdir(), "macros-partials-"));
     await writeFile(join(dir, "a.json.gz.1234.part"), "x");
+    await writeFile(join(dir, "off-seed-abc.1234.duckdb.part.wal"), "x");
+    await mkdir(join(dir, "off-seed-abc.1234.tmp.part"));
+    await writeFile(join(dir, "off-seed-abc.1234.tmp.part", "spill"), "x");
     await writeFile(join(dir, "keep.txt"), "x");
-    expect(await removePartials(dir)).toBe(1);
+    expect(await removePartials(dir)).toBe(3);
     expect(await readdir(dir)).toEqual(["keep.txt"]);
     expect(await removePartials(join(dir, "missing"))).toBe(0);
   });

@@ -1,0 +1,299 @@
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import type { normalisers } from "@macros/shared";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { foods, syncUnits } from "../src/db/schema.ts";
+import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
+import { failureFromError } from "../src/sync/failures.ts";
+import { offAdapter } from "../src/sync/off/delta.ts";
+import { reseedCommand } from "../src/sync/off/reseed.ts";
+import { duckdbSeedReader, OFF_SEED_CHECKS, type SeedChecks } from "../src/sync/off/seed.ts";
+import { sourceRunner } from "../src/sync/runner.ts";
+import { syncStoreFor } from "../src/sync/store.ts";
+import { runTick } from "../src/sync/tick.ts";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { type SnapshotRow, writeSnapshot } from "./off-snapshot.ts";
+
+const REVISION = "a89f4cc11373b70ffdf62888ff8862bbc70aff53";
+const SNAPSHOT_AT = new Date("2026-10-30T10:11:25Z");
+const snapshotSeconds = SNAPSHOT_AT.getTime() / 1000;
+const HOUR = 3600;
+
+const sample: SnapshotRow[] = [
+  {
+    code: "5060088709269",
+    name: "Protein Flapjacks Smooth Lemon",
+    countries: ["en:united-kingdom"],
+    kcal: 460,
+    fat: 3.2,
+    modified: snapshotSeconds - HOUR,
+  },
+  {
+    code: "5010511478545",
+    name: "Wham Softies",
+    countries: ["en:united-kingdom"],
+    kcal: 337,
+    modified: snapshotSeconds - 2 * HOUR,
+  },
+  {
+    code: "0096619313952",
+    name: "Granola Bar",
+    countries: ["en:united-kingdom", "en:united-states"],
+    kcal: 416.67,
+    modified: snapshotSeconds - 3 * HOUR,
+  },
+];
+const filler = (count: number, countries: string[], prefix: string): SnapshotRow[] =>
+  Array.from({ length: count }, (_, index) => ({
+    code: `${prefix}${String(index).padStart(6, "0")}`,
+    name: `Product ${index}`,
+    countries,
+    kcal: index % 4 === 0 ? null : 100 + index,
+    modified: snapshotSeconds - 10 * HOUR,
+  }));
+
+const checks: SeedChecks = { ...OFF_SEED_CHECKS, minRows: 20, maxRows: 100 };
+const unit = (url: string) =>
+  ({
+    id: "00000000-0000-0000-0000-000000000001",
+    source: "off",
+    unitId: `off-seed-${REVISION}`,
+    url,
+    rangeTo: SNAPSHOT_AT,
+  }) as never;
+
+describe("duckdbSeedReader", () => {
+  let dir: string;
+  let snapshot: string;
+  let tempDir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "macros-seed-"));
+    snapshot = join(dir, "food.parquet");
+    tempDir = join(dir, "sync");
+    await writeSnapshot(snapshot, [
+      ...sample,
+      ...filler(30, ["en:ireland"], "500"),
+      ...filler(10, ["en:france"], "300"),
+    ]);
+  }, 60_000);
+
+  const read = async (
+    reader = duckdbSeedReader({ tempDir, checks, location: () => snapshot }),
+    signal?: AbortSignal,
+  ) => {
+    const rows: normalisers.OffProduct[] = [];
+    for await (const row of reader.read(
+      unit("https://huggingface.example/food.parquet"),
+      signal ?? new AbortController().signal,
+    )) {
+      rows.push(row);
+    }
+    return rows;
+  };
+
+  it("streams only UK and Irish products, with exact values, and removes its files", async () => {
+    const rows = await read();
+    expect(rows).toHaveLength(33);
+    expect(rows.map((row) => row.code)).not.toContain("300000000");
+    const flapjack = rows.find((row) => row.code === "5060088709269");
+    // FLOAT in the export, but 3.2 here, not 3.200000047683716.
+    expect(flapjack?.nutriments).toEqual([
+      { name: "energy-kcal", "100g": 460, unit: "kcal", prepared_100g: null, prepared_unit: null },
+      { name: "fat", "100g": 3.2, unit: "g", prepared_100g: null, prepared_unit: null },
+    ]);
+    expect(flapjack).toMatchObject({
+      product_name: [{ lang: "main", text: "Protein Flapjacks Smooth Lemon" }],
+      countries_tags: ["en:united-kingdom"],
+      rev: 1,
+    });
+    expect(await readdir(tempDir)).toEqual([]);
+  });
+
+  it("refuses a snapshot that fails its checks before yielding anything", async () => {
+    const strict = duckdbSeedReader({
+      tempDir,
+      checks: {
+        ...checks,
+        minRows: 50,
+        minEnergyShare: 0.9,
+        sample: [...checks.sample, { code: "1", name: "x", kcal: 1 }],
+      },
+      location: () => snapshot,
+    });
+    const error = await read(strict).catch((caught: unknown) => caught);
+    expect(failureFromError(error)).toEqual({
+      kind: "seed_check",
+      problems: ["33 rows, outside 50 to 100", "energy on 25 of 33 rows, under 90 %"],
+    });
+    expect(await readdir(tempDir)).toEqual([]);
+  });
+
+  it("stops with the attempt's reason when the attempt aborts", async () => {
+    const attempt = new AbortController();
+    const stop = new Error("stopping");
+    attempt.abort(stop);
+    await expect(read(undefined, attempt.signal)).rejects.toBe(stop);
+    expect(await readdir(tempDir)).toEqual([]);
+  });
+
+  it("treats a missing file as a failure of the unit", async () => {
+    const missing = duckdbSeedReader({ tempDir, checks, location: () => join(dir, "missing.parquet") });
+    await expect(read(missing)).rejects.toThrow();
+  });
+});
+
+describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  let dir: string;
+  let snapshot: string;
+  let index = "";
+  const deltaFile = (from: number, to: number) => `openfoodfacts_products_${from}_${to}.json.gz`;
+  const files = new Map<string, Buffer>();
+
+  // Hugging Face metadata and OFF's static host, from memory.
+  const fetch = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+    const url = String(input);
+    if (
+      url === `https://hf.example/api/datasets/openfoodfacts/product-database/revision/main` ||
+      url === `https://hf.example/api/datasets/openfoodfacts/product-database/revision/${REVISION}`
+    ) {
+      return Response.json({
+        sha: REVISION,
+        lastModified: SNAPSHOT_AT.toISOString(),
+        siblings: [{ rfilename: "README.md" }, { rfilename: "food.parquet" }],
+      });
+    }
+    if (url === "https://static.example/delta/index.txt") {
+      return new Response(index);
+    }
+    const body = files.get(url.replace("https://static.example/delta/", ""));
+    return body ? new Response(new Uint8Array(body)) : new Response("missing", { status: 404 });
+  });
+  const lines: string[] = [];
+  const reseed = (...args: string[]) =>
+    reseedCommand(args, {
+      db: database.db,
+      fetch,
+      userAgent: "macros/test (ops@example.test)",
+      out: (line) => lines.push(line),
+      err: (line) => lines.push(line),
+      hfApi: "https://hf.example/api/datasets/",
+      indexUrl: "https://static.example/delta/index.txt",
+    });
+  const connect = async (): Promise<SyncConnection> => ({
+    db: database.db,
+    signal: new AbortController().signal,
+    ...advisoryLocks(database.db),
+    destroy: async () => {},
+  });
+  const now = new Date(SNAPSHOT_AT.getTime() + 2 * 3_600_000);
+  const tick = async () => {
+    const tempDir = join(dir, "sync");
+    const adapter = offAdapter({
+      fetch,
+      userAgent: "macros/test (ops@example.test)",
+      tempDir,
+      now: () => now,
+      seed: duckdbSeedReader({ tempDir, checks, location: () => snapshot }),
+      indexUrl: "https://static.example/delta/index.txt",
+      baseUrl: "https://static.example/delta/",
+    });
+    await runTick({
+      connect,
+      runners: [
+        sourceRunner(adapter, { now: () => now, random: () => 0.5, alerter: { send: async () => {} } }),
+      ],
+      stopping: new AbortController().signal,
+    });
+  };
+  const offFood = async (code: string) =>
+    (
+      await database.db
+        .select()
+        .from(foods)
+        .where(and(eq(foods.source, "off"), eq(foods.sourceId, code)))
+    )[0];
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    dir = await mkdtemp(join(tmpdir(), "macros-seed-e2e-"));
+    snapshot = join(dir, "food.parquet");
+    await writeSnapshot(snapshot, [...sample, ...filler(30, ["en:ireland"], "500")]);
+  }, 120_000);
+  afterAll(() => database?.close());
+
+  it("refuses bad arguments and a snapshot the deltas cannot reach", async () => {
+    expect(await reseed()).toBe(64);
+    expect(await reseed("cofid")).toBe(64);
+    expect(await reseed("off", "--revision", "main2")).toBe(64);
+    expect(await reseed("off", "--force")).toBe(64);
+    // The oldest delta starts after the snapshot: the time between could never be filled.
+    index = deltaFile(snapshotSeconds + HOUR, snapshotSeconds + 25 * HOUR);
+    lines.length = 0;
+    expect(await reseed("off")).toBe(1);
+    expect(lines[0]).toMatch(/is older than the oldest delta/);
+    expect(await database.db.select().from(syncUnits)).toEqual([]);
+  });
+
+  it("queues the newest revision once, seeds it, and resumes deltas 48 hours before the snapshot", async () => {
+    const before = snapshotSeconds - 72 * HOUR;
+    index = [
+      deltaFile(before, snapshotSeconds - 24 * HOUR),
+      deltaFile(snapshotSeconds - 24 * HOUR, snapshotSeconds + HOUR),
+    ].join("\n");
+    files.set(
+      deltaFile(snapshotSeconds - 24 * HOUR, snapshotSeconds + HOUR),
+      gzipSync(
+        JSON.stringify({
+          code: "5010511478545",
+          product_name: "Wham Softies",
+          countries_tags: ["en:united-kingdom"],
+          last_modified_t: snapshotSeconds + 30 * 60,
+          rev: 9,
+          nutriments: { "energy-kcal_100g": 340 },
+        }),
+      ),
+    );
+    files.set(deltaFile(before, snapshotSeconds - 24 * HOUR), gzipSync(""));
+    // An earlier skip left a gap that this snapshot covers, and one after it that it does not.
+    const store = syncStoreFor(database.db);
+    await store.ensureSource("off");
+    await store.plan(
+      "off",
+      [],
+      [
+        { from: new Date((before - 48 * HOUR) * 1000), to: new Date((before - 24 * HOUR) * 1000) },
+        {
+          from: new Date((snapshotSeconds + 48 * HOUR) * 1000),
+          to: new Date((snapshotSeconds + 50 * HOUR) * 1000),
+        },
+      ],
+    );
+
+    lines.length = 0;
+    expect(await reseed("off")).toBe(0);
+    expect(lines[0]).toContain(`off-seed-${REVISION}`);
+    expect(await reseed("off", "--revision", REVISION)).toBe(1);
+
+    await tick();
+    const seeded = await store.unit("off", `off-seed-${REVISION}`);
+    expect(seeded).toMatchObject({ status: "applied", readCount: 33, insertedCount: 33, rejectedCount: 0 });
+    const source = await store.source("off");
+    expect(source?.cursor).toBe(String(snapshotSeconds - 48 * HOUR));
+    expect(source?.openGaps.map((gap) => gap.from)).toEqual([
+      new Date((snapshotSeconds + 48 * HOUR) * 1000).toISOString(),
+    ]);
+    expect(await offFood("5060088709269")).toMatchObject({ energyKcal: 460, fatG: 3.2, inScope: true });
+
+    // The next tick plans the deltas from the cursor; the newer edit in a delta wins.
+    await tick();
+    expect(await offFood("5010511478545")).toMatchObject({ energyKcal: 340 });
+    expect((await store.source("off"))?.cursor).toBe(String(snapshotSeconds + HOUR));
+    expect(await reseed("off", "--revision", REVISION)).toBe(1);
+    expect(lines.at(-1)).toBe(`off was already seeded from revision ${REVISION}.`);
+  });
+});

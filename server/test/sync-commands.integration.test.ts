@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type CommandIo, reseedCommand, syncCommand } from "../src/sync/commands.ts";
+import { type CommandIo, syncCommand } from "../src/sync/commands.ts";
 import { syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -192,16 +192,6 @@ describe.skipIf(!testDatabaseKind)(`sync admin commands (${testDatabaseKind})`, 
       expect(result.code).toBe(64);
       expect(result.err).toContain("usage: macros sync status");
     }
-  });
-});
-
-describe("macros reseed", () => {
-  it("explains that the OFF re-seed needs the seed adapter", () => {
-    const err: string[] = [];
-    expect(reseedCommand(["off"], { err: (line) => err.push(line) })).toBe(69);
-    expect(err[0]).toContain("plan step 3.7");
-    expect(reseedCommand([], { err: () => {} })).toBe(64);
-    expect(reseedCommand(["cofid"], { err: () => {} })).toBe(64);
   });
 });
 

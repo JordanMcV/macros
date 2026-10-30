@@ -59,6 +59,20 @@ const ip = z.string().transform((value, ctx) => {
 
 // Unset or exactly empty sends sync alerts to the log only. Any other value must be an https URL
 // once trimmed, so a blank or mistyped value fails closed instead of turning alerts off.
+// The contact in the User-Agent of Open Food Facts requests, as OFF asks: an email address or an
+// https URL the user chooses. Unset or empty disables the barcode lookup and the OFF sync.
+export const offUserAgentContact = z
+  .string()
+  .optional()
+  .transform((value) => value?.trim() || undefined)
+  .pipe(
+    z
+      .string()
+      .max(200)
+      .regex(/^[\x21-\x27\x2a-\x7e]+$/, "must be one printable token, without spaces or parentheses")
+      .optional(),
+  );
+
 export const alertWebhookUrl = z
   .string()
   .optional()
@@ -90,19 +104,7 @@ const configSchema = z
       )
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
-    // The contact in the User-Agent of Open Food Facts lookups, as OFF asks: an email address or an
-    // https URL the user chooses. Unset or empty disables the on-demand barcode lookup.
-    OFF_USER_AGENT_CONTACT: z
-      .string()
-      .optional()
-      .transform((value) => value?.trim() || undefined)
-      .pipe(
-        z
-          .string()
-          .max(200)
-          .regex(/^[\x21-\x27\x2a-\x7e]+$/, "must be one printable token, without spaces or parentheses")
-          .optional(),
-      ),
+    OFF_USER_AGENT_CONTACT: offUserAgentContact,
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()

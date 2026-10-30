@@ -1,19 +1,22 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   alertWebhookUrl,
   databaseUrl,
   describeError,
+  duckdbSeedReader,
   log,
+  offAdapter,
+  offUserAgentContact,
   pinnedConnection,
+  removePartials,
   runTick,
   type SourceAdapter,
   sourceRunner,
+  userAgent,
   webhookAlerter,
 } from "@macros/server/sync";
 import { startLoop } from "./loop.ts";
-
-// The source adapters (OFF delta and seed, CoFID) arrive with plan steps 3.5 to 3.7. Until then the
-// loop runs with no sources, so the lock, connection, and shutdown paths can be exercised.
-const adapters: SourceAdapter<unknown>[] = [];
 
 const url = databaseUrl.safeParse(process.env.DATABASE_URL);
 if (!url.success) {
@@ -26,6 +29,32 @@ if (!alertUrl.success) {
   process.exit(1);
 }
 if (!alertUrl.data) log.warn("[Sync] ALERT_WEBHOOK_URL is unset; alerts go to the log only");
+const contact = offUserAgentContact.safeParse(process.env.OFF_USER_AGENT_CONTACT);
+if (!contact.success) {
+  log.error("[Sync] Invalid OFF_USER_AGENT_CONTACT");
+  process.exit(1);
+}
+
+// Downloads and the seed's local database. Leftovers from a crash are removed before the first tick.
+const tempDir = process.env.SYNC_TEMP_DIR || join(tmpdir(), "macros-sync");
+const removed = await removePartials(tempDir);
+if (removed > 0) log.info("[Sync] Removed partial files from an earlier run", { files: removed });
+
+// Open Food Facts asks every client to name a contact, so the OFF source runs only once it is set.
+const adapters: SourceAdapter<unknown>[] = [];
+if (contact.data) {
+  adapters.push(
+    offAdapter({
+      fetch: globalThis.fetch,
+      userAgent: userAgent(contact.data),
+      tempDir,
+      now: () => new Date(),
+      seed: duckdbSeedReader({ tempDir, extensionDirectory: process.env.DUCKDB_EXTENSION_DIRECTORY }),
+    }) as SourceAdapter<unknown>,
+  );
+} else {
+  log.warn("[Sync] OFF_USER_AGENT_CONTACT is unset; the Open Food Facts sync is off");
+}
 
 const alerter = webhookAlerter({ url: alertUrl.data, fetch: globalThis.fetch });
 const runners = adapters.map((adapter) =>

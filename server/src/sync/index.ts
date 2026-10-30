@@ -1,9 +1,12 @@
-export { alertWebhookUrl, databaseUrl } from "../config.ts";
+export { alertWebhookUrl, databaseUrl, offUserAgentContact } from "../config.ts";
+export { userAgent } from "../foods/off-client.ts";
 export { describeError, log } from "../log.ts";
 export * from "./alerts.ts";
 export * from "./connection.ts";
 export * from "./download.ts";
 export * from "./failures.ts";
+export * from "./off/delta.ts";
+export { duckdbSeedReader } from "./off/seed.ts";
 export * from "./runner.ts";
 export * from "./store.ts";
 export * from "./tick.ts";

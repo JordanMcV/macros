@@ -144,7 +144,8 @@ async function verifyGzip(path: string, signal: AbortSignal): Promise<void> {
   }
 }
 
-// Partial files left by a crash. Only this process writes the directory, so it runs at start-up.
+// Partial files left by a crash: downloads, and the seed's local database and spill directory. Only
+// this process writes the directory, so it runs at start-up.
 export async function removePartials(tempDir: string): Promise<number> {
   let names: string[];
   try {
@@ -152,9 +153,9 @@ export async function removePartials(tempDir: string): Promise<number> {
   } catch {
     return 0;
   }
-  const partials = names.filter((name) => name.endsWith(PARTIAL));
+  const partials = names.filter((name) => /\.part(\.|$)/.test(name));
   for (const name of partials) {
-    await rm(join(tempDir, name), { force: true }).catch((error: unknown) =>
+    await rm(join(tempDir, name), { recursive: true, force: true }).catch((error: unknown) =>
       log.warn("[Sync] Could not remove a partial download", { name, ...describeError(error) }),
     );
   }

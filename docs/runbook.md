@@ -143,3 +143,37 @@ Do the steps in this order:
 
 An unknown value, such as a typo, stops the deploy at `exposure-check`, and the sidecar refuses to
 start. Nothing new is exposed. Correct the value and redeploy.
+
+## Food data from Open Food Facts
+
+The worker keeps the Open Food Facts foods for the UK and Ireland up to date (SDD 11). It starts with
+one seed from the Hugging Face Parquet export and then applies the daily delta files.
+
+### First seed
+
+1. Set `OFF_USER_AGENT_CONTACT` in the stack, for example to an email address you choose. Open Food
+   Facts asks every client to name a contact. The worker does not sync while it is empty.
+2. Deploy, then queue the seed in the worker container:
+
+   ```sh
+   docker exec macros-worker-1 macros reseed off
+   ```
+
+   The command pins the newest revision of the export. To pin a given revision, add
+   `--revision <40-character commit id>`. The command refuses a snapshot that is older than the
+   oldest delta file, because the time between could never be filled.
+3. Watch the seed with `docker exec macros-worker-1 macros sync status`. The worker reads the
+   export, filters it to the UK and Ireland, and checks it before the merge: the row count, the
+   energy coverage, duplicate codes, the newest edit against the snapshot time, and a sample of known
+   products. A failed check quarantines the seed unit and sends an alert.
+
+### Later
+
+- The deltas resume 48 hours before the snapshot time. The worker reads the delta index at most once
+  an hour.
+- If the worker is down for longer than the index keeps files (about 14 days), the missing time
+  becomes an open gap. Run `macros reseed off` again. A seed closes every open gap that ends before
+  its snapshot time.
+- A quarantined unit blocks the units after it. Use `macros sync retry off <unit>` or
+  `macros sync skip off <unit> --reason "..."`. A skip records an open gap.
+

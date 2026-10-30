@@ -8,7 +8,9 @@ export type Failure =
   | { kind: "size_mismatch" }
   | { kind: "bad_gzip" }
   | { kind: "parse_failure" }
-  | { kind: "reject_rate"; read: number; rejected: number };
+  | { kind: "reject_rate"; read: number; rejected: number }
+  // A snapshot failed its checks before the merge (SDD 11.5, "Seed produces suspicious data").
+  | { kind: "seed_check"; problems: string[] };
 
 export type FailureClass =
   | { class: "transient"; retry_after: string | null }
@@ -31,6 +33,8 @@ export function classifyFailure(failure: Failure): FailureClass {
       return { class: "permanent", reason: "The file is not valid gzip" };
     case "parse_failure":
       return { class: "permanent", reason: "The file could not be parsed" };
+    case "seed_check":
+      return { class: "permanent", reason: `The snapshot failed its checks: ${failure.problems.join("; ")}` };
     case "reject_rate":
       return {
         class: "permanent",
