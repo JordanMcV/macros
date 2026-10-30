@@ -55,9 +55,11 @@ export interface NormalisedFood {
 
 export type RejectionReason =
   | "no_source_id"
+  | "invalid_source_id"
   | "no_barcode"
   | "invalid_barcode"
   | "no_name"
+  | "name_too_long"
   | "no_revision"
   | "invalid_revision"
   | "unknown_basis"

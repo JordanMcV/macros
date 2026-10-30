@@ -1,13 +1,6 @@
 import type { NutrientKey } from "../nutrients.ts";
 import type { Result } from "../result.ts";
-import {
-  cleanText,
-  type FoodDraft,
-  finishFood,
-  hasControlCharacters,
-  type NormaliseResult,
-  reject,
-} from "./food.ts";
+import { type FoodDraft, finishFood, type NormaliseResult, reject } from "./food.ts";
 
 export const COFID_NORMALISER_VERSION = 1;
 
@@ -19,6 +12,8 @@ export type CofidRow = Readonly<Record<string, CofidCell>>;
 
 const FOOD_CODE = "Food Code";
 const FOOD_NAME = "Food Name";
+const FOOD_CODE_PATTERN = /^\d{2}-\d{3,4}$/;
+const NAME_MAX = 200;
 
 const COLUMNS: ReadonlyArray<[column: string, key: NutrientKey, unit: string]> = [
   ["Energy (kcal)", "energy_kcal", "kcal"],
@@ -46,28 +41,69 @@ export const COFID_HEADER: readonly string[] = [
 ];
 
 export type CofidHeaderError =
-  | { code: "not_per_100g"; message: string }
+  | { code: "unexpected_layout"; message: string }
   | { code: "missing_columns"; missing: string[]; message: string }
   | { code: "duplicate_columns"; duplicates: string[]; message: string };
 
-// The sheet has three header rows: "per 100g" over the nutrients, the column names, and the units.
-// Two columns are both named "Energy", so a column's header is its name and its unit together, for
-// example "Energy (kJ)" or "Fat (g)".
+// The three header rows of the 2021 sheet, cell by cell from A1 to Q3: "per 100g" at H1, the column
+// names in row 2, and the units in row 3. Any other layout is refused, so a moved, renamed, or
+// re-labelled column (for example kJ and kcal swapped) cannot load values under the wrong nutrient.
+const LAYOUT_NAMES = [
+  FOOD_CODE,
+  FOOD_NAME,
+  "Description",
+  "Group",
+  "Previous",
+  "Main data references",
+  "Footnote",
+  "Energy",
+  "Energy",
+  "Fat",
+  "Saturates",
+  "Carbohydrate",
+  "Sugars",
+  "Starch",
+  "Fibre",
+  "Protein",
+  "Salt",
+];
+const FIRST_NUTRIENT = 7;
+const LAYOUT_UNITS = [
+  ...Array<string>(FIRST_NUTRIENT).fill(""),
+  "(kJ)",
+  "(kcal)",
+  ...Array<string>(8).fill("(g)"),
+];
+const LAYOUT_BASIS = [...Array<string>(FIRST_NUTRIENT).fill(""), "per 100g"];
+
+const cellRef = (column: number, row: number) => `${String.fromCharCode(65 + column)}${row}`;
+
+// Checks the layout and returns each column's header: its name and unit together, because two
+// columns are both named "Energy" ("Energy (kJ)", "Energy (kcal)", "Fat (g)", ...).
 export function cofidHeader(rows: readonly (readonly CofidCell[])[]): Result<string[], CofidHeaderError> {
-  const [basis = [], names = [], units = []] = rows;
   const text = (cell: CofidCell) => (cell === null || cell === undefined ? "" : String(cell).trim());
-  if (!basis.some((cell) => /^per 100\s?g$/i.test(text(cell)))) {
-    return {
-      ok: false,
-      error: { code: "not_per_100g", message: 'The labelling dataset has no "per 100g" header row.' },
-    };
+  const expected = [LAYOUT_BASIS, LAYOUT_NAMES, LAYOUT_UNITS];
+  for (const [index, wanted] of expected.entries()) {
+    const row = rows[index] ?? [];
+    const width = Math.max(row.length, LAYOUT_NAMES.length);
+    for (let column = 0; column < width; column += 1) {
+      const actual = text(row[column]);
+      const want = wanted[column] ?? "";
+      if (actual !== want) {
+        const cell = cellRef(column, index + 1);
+        return {
+          ok: false,
+          error: {
+            code: "unexpected_layout",
+            message: `Cell ${column < 26 ? cell : `${index + 1}:${column + 1}`} is ${JSON.stringify(actual.slice(0, 40))}, expected ${JSON.stringify(want)}. This is not the 2021 labelling dataset layout.`,
+          },
+        };
+      }
+    }
   }
-  const width = Math.max(names.length, units.length);
   return {
     ok: true,
-    value: Array.from({ length: width }, (_, index) =>
-      [text(names[index]), text(units[index])].filter(Boolean).join(" "),
-    ),
+    value: LAYOUT_NAMES.map((name, column) => [name, LAYOUT_UNITS[column]].filter(Boolean).join(" ")),
   };
 }
 
@@ -116,17 +152,26 @@ export function createCofidNormaliser(
 
 // CoFID foods are generic: no barcode, no brand, mass basis, always in scope.
 function normaliseRow(cellOf: (column: string) => CofidCell, revision: string): NormaliseResult {
-  const foodCode = cellOf(FOOD_CODE);
-  const code = cleanText(typeof foodCode === "number" ? String(foodCode) : foodCode);
-  if (code === null) {
+  const code = cellOf(FOOD_CODE);
+  if (code === null || code === undefined || (typeof code === "string" && code.trim() === "")) {
     return reject("cofid", null, "no_source_id", "The row has no Food Code");
   }
-  if (hasControlCharacters(code)) {
-    return reject("cofid", null, "control_characters", "Food Code contains a control character");
+  if (typeof code !== "string" || !FOOD_CODE_PATTERN.test(code)) {
+    return reject(
+      "cofid",
+      null,
+      "invalid_source_id",
+      `Food Code ${JSON.stringify(String(code).slice(0, 20))} is not NN-NNN or NN-NNNN`,
+    );
   }
-  const name = cleanText(cellOf(FOOD_NAME));
-  if (name === null) {
+  const rawName = cellOf(FOOD_NAME);
+  if (typeof rawName !== "string" || rawName.trim() === "") {
     return reject("cofid", code, "no_name", "The row has no Food Name");
+  }
+  // Whitespace is tidied; a long name is refused rather than cut.
+  const name = rawName.length > NAME_MAX * 4 ? null : rawName.replace(/\s+/g, " ").trim();
+  if (name === null || name.length > NAME_MAX) {
+    return reject("cofid", code, "name_too_long", `Food Name is longer than ${NAME_MAX} characters`);
   }
 
   const draft: FoodDraft = {
@@ -163,7 +208,29 @@ function normaliseRow(cellOf: (column: string) => CofidCell, revision: string): 
     }
   }
 
+  const energy = energyProblems(draft.declared.energy_kcal, draft.declared.energy_kj);
+  if (energy.length > 0) {
+    return reject("cofid", code, "impossible_values", energy.join(", "));
+  }
   return finishFood(draft);
+}
+
+// Label energy: fat, the densest component, gives 900 kcal per 100 g, and the label factors put
+// kJ / kcal between about 4.0 and 4.3. The bounds leave a little room around both.
+const MAX_KCAL = 910;
+const MAX_KJ = 3800;
+const KJ_PER_KCAL_RANGE = [3.9, 4.4] as const;
+
+function energyProblems(kcal: number | null | undefined, kj: number | null | undefined): string[] {
+  const problems: string[] = [];
+  if (kcal != null && kcal > MAX_KCAL) problems.push(`energy_kcal_above_${MAX_KCAL}`);
+  if (kj != null && kj > MAX_KJ) problems.push(`energy_kj_above_${MAX_KJ}`);
+  if (kcal != null && kj != null) {
+    const ratio = kj / kcal;
+    const [low, high] = KJ_PER_KCAL_RANGE;
+    if (kcal === 0 ? kj !== 0 : !(ratio >= low && ratio <= high)) problems.push("energy_kj_kcal_ratio");
+  }
+  return problems;
 }
 
 // "N" (not determined) and blanks are unknown. "Tr" (trace) is a measured zero. Any other text,
