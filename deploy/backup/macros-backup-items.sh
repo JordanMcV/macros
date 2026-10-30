@@ -75,6 +75,11 @@ publish_macros_dump() {
     log "          macros dump ${DATE} does not decode with pg_restore"
     return 1
   fi
+  # mv onto a directory moves the file inside it, where cleanup and pruning never look.
+  if [ -d "${final}" ]; then
+    log "          macros dump: ${final} is a directory"
+    return 1
+  fi
   mv "${partial}" "${final}" || return 1
   [ -f "${final}" ] || return 1
   # The size is information only: the dump is already published, so a failing du logs "size unknown"
@@ -92,6 +97,10 @@ publish_macros_dump() {
     weekly_partial="$(mktemp "${weekly}.partial.XXXXXX")" || return 1
     MACROS_PARTIALS+=("${weekly_partial}")
     cp "${final}" "${weekly_partial}" || return 1
+    if [ -d "${weekly}" ]; then
+      log "          macros dump: ${weekly} is a directory"
+      return 1
+    fi
     mv "${weekly_partial}" "${weekly}" || return 1
     [ -f "${weekly}" ] || return 1
   fi

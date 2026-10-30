@@ -257,7 +257,6 @@ describe("deploy/backup/macros-backup-items.sh", () => {
   it.each([
     ["pg_dump", { FAKE_FAIL_PHASE: "dump" }, ""],
     ["pg_restore decoding the dump", { FAKE_FAIL_PHASE: "dump-read" }, ""],
-    ["an empty dump", {}, 'docker() { case "$*" in *pg_dump*) return 0;; *) command docker "$@";; esac; }'],
     ["the rename of the daily dump", {}, "mv() { return 1; }"],
     ["the weekly copy", { DOW: "7" }, "cp() { return 1; }"],
     [
@@ -268,6 +267,31 @@ describe("deploy/backup/macros-backup-items.sh", () => {
   ])("fails the item when %s fails, and leaves no temporary file", (_label, env, stubs) => {
     const { stdout, nas } = backup(env, stubs);
     expect(stdout).toContain("RESULT=failed");
+    expect(partials(nas)).toEqual([]);
+  });
+
+  it("fails an empty dump before decoding it", () => {
+    const { stdout, nas } = backup(
+      {},
+      'docker() { case "$*" in *pg_dump*) return 0;; *) echo DECODED; command docker "$@";; esac; }',
+    );
+    expect(stdout).toContain("RESULT=failed");
+    expect(stdout).toContain("is empty");
+    expect(stdout).not.toContain("DECODED");
+    expect(partials(nas)).toEqual([]);
+  });
+
+  it.each([
+    ["daily", {}, daily],
+    ["weekly", { DOW: "7" }, weekly],
+  ])("fails, and leaves no file behind, when the %s dump path is a directory", (_label, env, at) => {
+    const nas = temp();
+    const blocked = join(at(nas), "2026-11-01.dump");
+    mkdirSync(blocked, { recursive: true });
+    const { stdout } = backup(env, "", nas);
+    expect(stdout).toContain("RESULT=failed");
+    expect(stdout).toContain("is a directory");
+    expect(readdirSync(blocked)).toEqual([]);
     expect(partials(nas)).toEqual([]);
   });
 
