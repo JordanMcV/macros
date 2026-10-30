@@ -15,13 +15,26 @@ describe("webhookAlerter", () => {
     expect(alertText(alert)).toContain("delta-1");
   });
 
-  it("only logs the alert when no URL is set", async () => {
+  it.each([
+    ["no URL is set", undefined, 0],
+    ["a URL is set", "https://hooks.example/macros", 1],
+  ])("logs the alert exactly once when %s", async (_label, url, requests) => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
-    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
-    await webhookAlerter({ url: undefined, fetch }).send(alert);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(warn.mock.calls.flat().join("\n")).toContain("delta-1");
-    warn.mockRestore();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await webhookAlerter({ url, fetch }).send(alert);
+    const records = errors.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .filter((record) => record.message === "[Sync] Alert");
+    errors.mockRestore();
+    expect(fetch).toHaveBeenCalledTimes(requests);
+    expect(records).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        alert_kind: "unit_quarantined",
+        source: "off",
+        text: alertText(alert),
+      }),
+    ]);
   });
 
   it("never throws when the webhook fails or refuses", async () => {

@@ -30,11 +30,19 @@ describe("config", () => {
   );
 
   it("starts without an alert webhook, and reads an empty one as unset", () => {
-    for (const value of [undefined, "", "   "]) {
+    for (const value of [undefined, ""]) {
       const result = parse({ ALERT_WEBHOOK_URL: value });
       expect(result.success, String(value)).toBe(true);
       expect(result.success && result.data.ALERT_WEBHOOK_URL).toBeUndefined();
     }
+  });
+
+  it("refuses a blank alert webhook, and trims one that is set", () => {
+    for (const value of [" ", "\n", "\r\n\t", "\u00a0"]) {
+      expect(parse({ ALERT_WEBHOOK_URL: value }).success, JSON.stringify(value)).toBe(false);
+    }
+    const padded = parse({ ALERT_WEBHOOK_URL: " https://hooks.example/x\n" });
+    expect(padded.success && padded.data.ALERT_WEBHOOK_URL).toBe("https://hooks.example/x");
   });
 
   it("leaves the Open Food Facts lookup disabled unless a contact is set", () => {
