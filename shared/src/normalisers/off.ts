@@ -182,6 +182,19 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
   if (invalid.length > 0) {
     return reject("off", code, "unparseable_value", `Invalid values for ${invalid.join(", ")}`);
   }
+  // Label values that neither reader can see mean the format has moved on, not that the product lost
+  // its nutrition. A rejection keeps the stored values, and many of them trip the 5 % rule.
+  if (
+    !fields.some((field) => read(field, preparation) !== null) &&
+    hasLabelInput(product.nutrition, fields)
+  ) {
+    return reject(
+      "off",
+      code,
+      "unparseable_value",
+      "The record has label nutrition this normaliser cannot read",
+    );
+  }
 
   if (foodBasis === null) {
     return reject(
@@ -335,6 +348,25 @@ function aggregatedNutrition(
       return { value: value * scale, unit, field: `nutrition.aggregated_set.${field}` };
     },
   };
+}
+
+// Whether an input set from the label or the manufacturer gives a value for any field we read.
+function hasLabelInput(nutrition: OffProduct["nutrition"], fields: readonly string[]): boolean {
+  const sets =
+    nutrition && typeof nutrition === "object" && Array.isArray(nutrition.input_sets)
+      ? nutrition.input_sets
+      : [];
+  return sets.some((set) => {
+    const nutrients = set && typeof set === "object" && set.source !== "estimate" ? set.nutrients : null;
+    return (
+      !!nutrients &&
+      typeof nutrients === "object" &&
+      fields.some((field) => {
+        const entry = Object.hasOwn(nutrients, field) ? nutrients[field] : null;
+        return !!entry && typeof entry === "object" && entry.value !== undefined && entry.value !== null;
+      })
+    );
+  });
 }
 
 // Absent values are null. A value that is present but not a finite number is INVALID.

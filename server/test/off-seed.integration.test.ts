@@ -2,6 +2,7 @@ import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { DuckDBInstance } from "@duckdb/node-api";
 import type { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -137,6 +138,22 @@ describe("duckdbSeedReader", () => {
     const stop = new Error("stopping");
     attempt.abort(stop);
     await expect(read(undefined, attempt.signal)).rejects.toBe(stop);
+    expect(await readdir(tempDir)).toEqual([]);
+  });
+
+  it("fails for good when the export no longer has the columns it reads", async () => {
+    const moved = join(dir, "moved.parquet");
+    const instance = await DuckDBInstance.create(":memory:");
+    const connection = await instance.connect();
+    await connection.run(
+      `COPY (SELECT '5060088709269' AS code, ['en:united-kingdom'] AS countries_tags, {'aggregated_set': {'per': '100g'}} AS nutrition) TO '${moved}' (FORMAT parquet)`,
+    );
+    connection.closeSync();
+    instance.closeSync();
+    const reader = duckdbSeedReader({ tempDir, checks, location: () => moved });
+    expect(failureFromError(await read(reader).catch((error: unknown) => error))).toEqual({
+      kind: "parse_failure",
+    });
     expect(await readdir(tempDir)).toEqual([]);
   });
 

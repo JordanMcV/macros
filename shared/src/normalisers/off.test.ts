@@ -238,6 +238,48 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
     expect(food(normaliseOff(estimated)).nutrients).toMatchObject({ energy_kcal: 238, sugars_g: 2.7 });
   });
 
+  it("stores no nutrients, not zeros, when the sets and nutriments are empty", () => {
+    const empty = {
+      ...deltaOatsSchema1004,
+      nutriments: {},
+      nutrition: { input_sets: [], aggregated_set: { per: "100g", preparation: "as_sold", nutrients: {} } },
+    };
+    const result = food(normaliseOff(empty));
+    expect(Object.values(result.nutrients).every((value) => value === null)).toBe(true);
+    expect(result.nutrient_meta).toEqual({});
+  });
+
+  it("stores no nutrients when OFF has only its own estimate", () => {
+    const estimated = {
+      ...deltaOatsSchema1004,
+      nutrition: {
+        input_sets: [
+          { source: "estimate", per: "100g", preparation: "as_sold", nutrients: { sugars: { value: 1 } } },
+        ],
+        aggregated_set: {
+          per: "100g",
+          preparation: "as_sold",
+          nutrients: { sugars: { unit: "g", value: 1, source: "estimate", source_index: 0 } },
+        },
+      },
+    };
+    expect(Object.values(food(normaliseOff(estimated)).nutrients).every((value) => value === null)).toBe(
+      true,
+    );
+  });
+
+  it("rejects label values it cannot read, rather than storing none", () => {
+    const unreadable = structuredClone(deltaOatsSchema1004);
+    if (unreadable.nutrition) {
+      unreadable.nutrition.aggregated_set = null;
+    }
+    expect(normaliseOff(unreadable)).toMatchObject({
+      kind: "rejection",
+      reason: "unparseable_value",
+      detail: "The record has label nutrition this normaliser cannot read",
+    });
+  });
+
   it("does not count a value OFF only computed", () => {
     const computedOnly = structuredClone(deltaSmoothieSchema1004);
     const input = computedOnly.nutrition?.input_sets?.[0]?.nutrients;

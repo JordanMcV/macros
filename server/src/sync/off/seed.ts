@@ -270,9 +270,17 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
 
 // httpfs reports an HTTP failure only in its message. A client error other than 429 will not change
 // on a retry (for example a revision Hugging Face no longer keeps), so it becomes a permanent failure.
+// So does a binder error: the export no longer has a column the query reads, for example if it moves
+// from `nutriments` to the `nutrition` sets the deltas use since schema 1004.
 function seedError(error: unknown): unknown {
   if (error instanceof SyncFailure || !(error instanceof Error)) {
     return error;
+  }
+  if (error.message.startsWith("Binder Error")) {
+    log.error("[Sync] The seed export does not have the expected columns", {
+      message: error.message.slice(0, 300),
+    });
+    return new SyncFailure({ kind: "parse_failure" });
   }
   const status = /HTTP Error[^\n]*?\b([45]\d\d)\b/.exec(error.message)?.[1];
   return status ? new SyncFailure({ kind: "http", status: Number(status), retry_after: null }) : error;

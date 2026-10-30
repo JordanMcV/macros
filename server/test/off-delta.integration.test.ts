@@ -239,6 +239,48 @@ describe.skipIf(!testDatabaseKind)(`OFF delta adapter (${testDatabaseKind})`, ()
     });
     expect(await readdir(tempDir)).toEqual([]);
   });
+
+  it("keeps stored values when a delta's nutrition cannot be read, and follows a real removal", async () => {
+    const store = syncStoreFor(database.db);
+    await store.finish((await store.unit("off", file(6000, 7000))) ?? required(), "skipped");
+    const code = deltaOatsSchema1004.code ?? "";
+    expect(await offFood(code)).toMatchObject({ energyKcal: 374 });
+
+    // A newer revision whose label values sit where this normaliser cannot read them.
+    const unreadable: normalisers.OffProduct = {
+      ...deltaOatsSchema1004,
+      rev: 13,
+      nutrition: { ...deltaOatsSchema1004.nutrition, aggregated_set: null },
+    };
+    // A newer revision where the label nutrition is gone upstream: only OFF's estimate is left.
+    const removed: normalisers.OffProduct = {
+      ...deltaOatsSchema1004,
+      rev: 14,
+      nutrition: {
+        input_sets: [
+          { source: "estimate", per: "100g", preparation: "as_sold", nutrients: { sugars: { value: 1 } } },
+        ],
+        aggregated_set: { per: "100g", preparation: "as_sold", nutrients: {} },
+      },
+    };
+    index = file(7000, 8000);
+    files.set(file(7000, 8000), jsonl([unreadable, ...Array.from({ length: 30 }, () => deltaBread)]));
+    now = new Date(now.getTime() + 2 * INDEX_TTL_MS);
+    await tick(runner());
+    expect((await units()).at(-1)).toMatchObject({ status: "applied", rejectedCount: 1 });
+    expect(await offFood(code)).toMatchObject({ sourceRevision: "001793341000.0000000012", energyKcal: 374 });
+
+    index = [file(7000, 8000), file(8000, 9000)].join("\n");
+    files.set(file(8000, 9000), jsonl([removed]));
+    now = new Date(now.getTime() + 2 * INDEX_TTL_MS);
+    await tick(runner());
+    expect((await units()).at(-1)).toMatchObject({ status: "applied", updatedCount: 1 });
+    expect(await offFood(code)).toMatchObject({
+      sourceRevision: "001793341000.0000000014",
+      energyKcal: null,
+      nutrientMeta: {},
+    });
+  });
 });
 
 function required(): never {
