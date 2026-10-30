@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { createInterface } from "node:readline";
+import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { normalisers, sync } from "@macros/shared";
 import { describeError, log } from "../../log.ts";
@@ -14,12 +14,17 @@ export const INDEX_TTL_MS = 60 * 60 * 1000;
 const INDEX_DEADLINE_MS = 30_000;
 const INDEX_MAX_BYTES = 1_000_000;
 const UNPARSED_SAMPLE = 500;
+// Real product lines were up to about 1 MB in the October 2026 sample; files decompress about 7 to 1.
+export const MAX_RECORD_BYTES = 8 * 1024 * 1024;
+export const MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024;
 const SEED_UNIT_PREFIX = "off-seed-";
 const IN_SCOPE_COUNTRIES = ["en:united-kingdom", "en:ireland"];
 
 // A line of a delta file that is not JSON. It becomes a reject, so a broken file trips the 5 % rule.
 export interface UnparsedLine {
   unparsed: string;
+  // The line was longer than the record cap; `unparsed` holds only its start.
+  oversized?: boolean;
 }
 
 export type OffRecord = normalisers.OffProduct | UnparsedLine;
@@ -38,6 +43,8 @@ export interface OffAdapterDeps {
   indexUrl?: string;
   baseUrl?: string;
   limits?: DownloadLimits;
+  maxRecordBytes?: number;
+  maxDecompressedBytes?: number;
 }
 
 export const isSeedUnit = (unitId: string) => unitId.startsWith(SEED_UNIT_PREFIX);
@@ -66,10 +73,7 @@ export function offAdapter(deps: OffAdapterDeps): SourceAdapter<OffRecord> {
       await response.body?.cancel();
       throw httpFailure(response);
     }
-    const text = await response.text();
-    if (text.length > INDEX_MAX_BYTES) {
-      throw new SyncFailure({ kind: "size_mismatch" });
-    }
+    const text = await readCapped(response, INDEX_MAX_BYTES);
     index = { text, at: deps.now().getTime(), newest: null };
     return index;
   };
@@ -111,7 +115,10 @@ export function offAdapter(deps: OffAdapterDeps): SourceAdapter<OffRecord> {
 
     normalise(raw) {
       if ("unparsed" in raw) {
-        return normalisers.reject("off", null, "unparseable_record", "The line is not a JSON object");
+        const detail = raw.oversized
+          ? `The line is longer than ${deps.maxRecordBytes ?? MAX_RECORD_BYTES} bytes`
+          : "The line is not a JSON object";
+        return normalisers.reject("off", null, "unparseable_record", detail);
       }
       return normalisers.normaliseOff(raw);
     },
@@ -158,32 +165,106 @@ async function* readDelta(
       limits: deps.limits ?? DELTA_DOWNLOAD_LIMITS,
       expectedSize: unit.size,
       gzip: true,
+      maxDecompressedBytes: deps.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES,
     },
   );
+  const maxRecord = deps.maxRecordBytes ?? MAX_RECORD_BYTES;
+  const maxDecompressed = deps.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES;
+  const source = createReadStream(file.path, { signal });
+  const gunzip = createGunzip();
+  // pipeline forwards an error or an abort of either stream to the other, so the loop below sees it.
+  pipeline(source, gunzip, () => {});
   try {
-    const lines = createInterface({
-      input: createReadStream(file.path, { signal }).pipe(createGunzip()),
-      crlfDelay: Number.POSITIVE_INFINITY,
-    });
-    for await (const line of lines) {
-      if (line.trim() === "") {
-        continue;
+    let parts: Buffer[] = [];
+    let length = 0;
+    let oversized: string | null = null;
+    let decompressed = 0;
+    const finishLine = (): OffRecord | null => {
+      if (oversized !== null) {
+        const record = { unparsed: oversized, oversized: true };
+        oversized = null;
+        return record;
       }
-      let record: unknown;
-      try {
-        record = JSON.parse(line);
-      } catch {
-        record = null;
+      const line = Buffer.concat(parts, length).toString("utf8");
+      parts = [];
+      length = 0;
+      return line.trim() === "" ? null : parseLine(line);
+    };
+    for await (const chunk of gunzip as AsyncIterable<Buffer>) {
+      decompressed += chunk.length;
+      if (decompressed > maxDecompressed) {
+        log.error("[Sync] A delta file decompresses past its cap", {
+          unit_id: unit.unitId,
+          cap: maxDecompressed,
+        });
+        throw new SyncFailure({ kind: "parse_failure" });
       }
-      yield record && typeof record === "object" && !Array.isArray(record)
-        ? (record as normalisers.OffProduct)
-        : { unparsed: line.slice(0, UNPARSED_SAMPLE) };
+      for (let start = 0; start < chunk.length; ) {
+        const newline = chunk.indexOf(0x0a, start);
+        const piece = chunk.subarray(start, newline === -1 ? chunk.length : newline);
+        if (oversized === null && length + piece.length > maxRecord) {
+          oversized = Buffer.concat([...parts, piece])
+            .subarray(0, UNPARSED_SAMPLE * 4)
+            .toString("utf8")
+            .slice(0, UNPARSED_SAMPLE);
+          parts = [];
+          length = 0;
+        } else if (oversized === null) {
+          parts.push(piece);
+          length += piece.length;
+        }
+        if (newline === -1) {
+          break;
+        }
+        const record = finishLine();
+        if (record) {
+          signal.throwIfAborted();
+          yield record;
+        }
+        start = newline + 1;
+      }
     }
+    const last = finishLine();
+    if (last) {
+      yield last;
+    }
+  } catch (error) {
+    throw signal.aborted ? signal.reason : error;
   } finally {
+    source.destroy();
+    gunzip.destroy();
     await file
       .remove()
       .catch((error: unknown) =>
         log.warn("[Sync] Could not remove a delta file", { unit_id: unit.unitId, ...describeError(error) }),
       );
   }
+}
+
+function parseLine(line: string): OffRecord {
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    record = null;
+  }
+  return record && typeof record === "object" && !Array.isArray(record)
+    ? (record as normalisers.OffProduct)
+    : { unparsed: line.slice(0, UNPARSED_SAMPLE) };
+}
+
+// Reads a body up to `cap` bytes, and stops reading as soon as it passes the cap.
+async function readCapped(response: Response, cap: number): Promise<string> {
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (let next = await reader?.read(); next && !next.done; next = await reader?.read()) {
+    total += next.value.length;
+    if (total > cap) {
+      await reader?.cancel();
+      throw new SyncFailure({ kind: "size_mismatch" });
+    }
+    chunks.push(next.value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }

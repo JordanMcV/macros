@@ -40,6 +40,8 @@ export interface DownloadRequest {
   limits: DownloadLimits;
   expectedSize?: number | null;
   gzip?: boolean;
+  // Verification stops a file that decompresses past this, as a permanent parse failure.
+  maxDecompressedBytes?: number;
 }
 
 export interface Downloaded {
@@ -110,7 +112,7 @@ export async function downloadToTemp(deps: DownloadDeps, request: DownloadReques
       throw new SyncFailure({ kind: "size_mismatch" });
     }
     if (request.gzip) {
-      await verifyGzip(path, controller.signal);
+      await verifyGzip(path, controller.signal, request.maxDecompressedBytes ?? Number.POSITIVE_INFINITY);
     }
     return { path, bytes, remove: () => rm(path, { force: true }) };
   } catch (error) {
@@ -124,20 +126,22 @@ export async function downloadToTemp(deps: DownloadDeps, request: DownloadReques
   }
 }
 
-async function verifyGzip(path: string, signal: AbortSignal): Promise<void> {
+async function verifyGzip(path: string, signal: AbortSignal, cap: number): Promise<void> {
+  let decompressed = 0;
   try {
     await pipeline(
       createReadStream(path),
       createGunzip(),
       new Writable({
-        write(_chunk, _encoding, done) {
-          done();
+        write(chunk: Buffer, _encoding, done) {
+          decompressed += chunk.length;
+          done(decompressed > cap ? new SyncFailure({ kind: "parse_failure" }) : null);
         },
       }),
       { signal },
     );
   } catch (error) {
-    if (signal.aborted) {
+    if (signal.aborted || error instanceof SyncFailure) {
       throw error;
     }
     throw new SyncFailure({ kind: "bad_gzip" });

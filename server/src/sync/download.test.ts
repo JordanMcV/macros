@@ -107,6 +107,14 @@ describe("downloadToTemp", () => {
     expect(await files()).toEqual([]);
   });
 
+  it("stops verifying a file that decompresses past its cap", async () => {
+    const bomb = gzipSync(Buffer.alloc(200_000));
+    expect(await failure(run(respond(body([bomb])), { maxDecompressedBytes: 10_000 }))).toEqual({
+      kind: "parse_failure",
+    });
+    expect(await files()).toEqual([]);
+  });
+
   it("reports the HTTP status and Retry-After", async () => {
     const busy = respond(body([]), { status: 503, headers: { "retry-after": "120" } });
     expect(await failure(run(busy))).toEqual({ kind: "http", status: 503, retry_after: "120" });
