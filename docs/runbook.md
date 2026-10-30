@@ -26,7 +26,7 @@ In `~/projects/host-stacks` on your workstation:
 
    | Host | Item | How |
    |---|---|---|
-   | host | macros Postgres | `pg_dump -Fc` streamed to `backups/host/macros-db/{daily,weekly}/`, checked with `pg_restore --list` |
+   | host | macros Postgres | `pg_dump -Fc` streamed to `backups/host/macros-db/{daily,weekly}/`, decoded to the end with `pg_restore --file=/dev/null` |
    | host | macros sidecar state (`~/data/macros/tailscale`) | copy, a secret |
 
 5. Add a restore row as well: "macros: see `docs/restore-test.md` in the macros repository".
@@ -48,21 +48,22 @@ ls -l /mnt/nas/backups/host/macros-db/daily/
 The run logs `ok  macros postgres` and `ok  macros tailscale`. If the container has another name,
 set `MACROS_PG_CONTAINER` in the pasted block.
 
-`pg_restore --list` reads the dump's table of contents only. It catches a truncated or corrupt
-file, but it does not prove that the data restores. The restore test (step 5) is the real check of
-the data.
+The item decodes the whole dump with `pg_restore --file=/dev/null` before it publishes it. Do not
+use `pg_restore --list` for this check: it reads only the table of contents, and it accepts a dump
+whose data is cut short (verified on Postgres 17). Decoding does not prove that the data restores.
+The restore test (step 5) is the real check of the data.
 
 To check a dump by hand:
 
 ```
-docker exec -i macros-postgres-1 pg_restore --list < /mnt/nas/backups/host/macros-db/daily/$(date +%F).dump | head
+docker exec -i macros-postgres-1 pg_restore --file=/dev/null < /mnt/nas/backups/host/macros-db/daily/$(date +%F).dump && echo decodes
 ```
 
 ### 3. Failure signal
 
 `backup.sh` has no alert of its own. A failed item makes the run exit non-zero, and the run logs
-`ERROR: N item(s) failed: ...` to `~/backup.log`. A macros dump that `pg_restore --list` cannot
-read is deleted, not kept, so a bad night never replaces a good dump in the retention window.
+`ERROR: N item(s) failed: ...` to `~/backup.log`. A macros dump that `pg_restore` cannot
+decode is deleted, not kept, so a bad night never replaces a good dump in the retention window.
 Overlapping runs take turns on `macros-db/.lock`; a run that waits longer than `MACROS_LOCK_WAIT`
 seconds (default 600) fails the item. To
 get an alert, wire the cron line to `ALERT_WEBHOOK_URL` or to the heartbeat script. That is a

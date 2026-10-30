@@ -165,9 +165,13 @@ describe("deploy/restore-test.sh", () => {
     });
 
     it("refuses an archive that is not a pg_dump archive", () => {
-      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "")).toBe(97);
-      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "not a dump")).toBe(97);
-      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--list"], "PGDMP x")).toBe(0);
+      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--file=/dev/null"], "")).toBe(97);
+      expect(
+        fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--file=/dev/null"], "not a dump"),
+      ).toBe(97);
+      expect(fake()(["exec", "-i", "macros-postgres-1", "pg_restore", "--file=/dev/null"], "PGDMP x")).toBe(
+        0,
+      );
     });
   });
 
@@ -252,7 +256,8 @@ describe("deploy/backup/macros-backup-items.sh", () => {
 
   it.each([
     ["pg_dump", { FAKE_FAIL_PHASE: "dump" }, ""],
-    ["pg_restore --list", { FAKE_FAIL_PHASE: "dump-list" }, ""],
+    ["pg_restore decoding the dump", { FAKE_FAIL_PHASE: "dump-read" }, ""],
+    ["an empty dump", {}, 'docker() { case "$*" in *pg_dump*) return 0;; *) command docker "$@";; esac; }'],
     ["the rename of the daily dump", {}, "mv() { return 1; }"],
     ["the weekly copy", { DOW: "7" }, "cp() { return 1; }"],
     [
@@ -288,6 +293,19 @@ describe("deploy/backup/macros-backup-items.sh", () => {
         "2026-10-03.dump",
       ].sort(),
     );
+  });
+
+  it("counts and deletes only regular files named like its own dumps", () => {
+    const nas = temp();
+    oldDumps(nas, 7);
+    const odd = ["notes.dump", "2026-10-09.dump.bak", "a\n2026-10-01.dump"];
+    for (const name of odd) writeFileSync(join(daily(nas), name), "other");
+    mkdirSync(join(daily(nas), "2026-09-30.dump"));
+    expect(backup({}, "", nas).stdout).toContain("RESULT=ok");
+    const left = readdirSync(daily(nas));
+    expect(left).toEqual(expect.arrayContaining([...odd, "2026-09-30.dump", "2026-11-01.dump"]));
+    expect(left).not.toContain("2026-10-01.dump");
+    expect(left).toHaveLength(odd.length + 1 + 7);
   });
 
   it.each([
@@ -339,9 +357,9 @@ describe("deploy/backup/macros-backup-items.sh", () => {
 
   describe("the Tailscale state", () => {
     const copied = 'root_copy() { mkdir -p "$2" && echo state > "$2/tailscaled.state"; }';
-    const tailscale = (stubs: string) => {
+    const tailscale = (stubs: string, existing = false) => {
       const nas = temp();
-      mkdirSync(join(nas, "stage"), { recursive: true });
+      mkdirSync(join(nas, existing ? "stage/macros-tailscale" : "stage"), { recursive: true });
       return spawnSync("bash", ["-c", harness("backup_macros_tailscale", nas, stubs)], options(nas, {}))
         .stdout;
     };
@@ -360,6 +378,23 @@ describe("deploy/backup/macros-backup-items.sh", () => {
       );
       expect(out).toContain("RESULT=failed");
       expect(out).toContain("is not owned by");
+    });
+
+    it.each([
+      ["no state file", 'root_copy() { mkdir -p "$2" && echo cert > "$2/macros.crt"; }'],
+      ["an empty state file", 'root_copy() { mkdir -p "$2" && : > "$2/tailscaled.state"; }'],
+      ["a state directory", 'root_copy() { mkdir -p "$2/tailscaled.state"; }'],
+    ])("fails when the staged copy has %s", (_label, stubs) => {
+      const out = tailscale(stubs);
+      expect(out).toContain("RESULT=failed");
+      expect(out).toContain("no readable tailscaled.state");
+    });
+
+    it("fails, without copying, when a killed run left the destination", () => {
+      const out = tailscale(`${copied}\n    root_copy() { echo COPIED; }`, true);
+      expect(out).toContain("RESULT=failed");
+      expect(out).toContain("already exists");
+      expect(out).not.toContain("COPIED");
     });
   });
 });

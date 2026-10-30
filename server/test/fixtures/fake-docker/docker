@@ -9,7 +9,7 @@
 # Restore-test phases, in order: config, cleanup, up, list, restore, migrate, checks, probe (any
 # number), revoke, verify, cleanup. cleanup (compose down -v) is allowed at any point after config,
 # because the script's exit trap runs it on every failure.
-# Backup phases, no order: dump, dump-list.
+# Backup phases, no order: dump, dump-read.
 args=("$@")
 input=""
 if [ ! -t 0 ]; then input="$(cat)"; fi
@@ -81,8 +81,8 @@ if [ "${#args[@]}" -ge 5 ] && [ "${args[0]}" = compose ] && [ "${args[1]}" = --p
   fi
 elif tail_is 0 exec "${CONTAINER}" pg_dump -U macros -d macros -Fc; then
   phase=dump
-elif tail_is 0 exec -i "${CONTAINER}" pg_restore --list; then
-  is_archive && phase=dump-list
+elif tail_is 0 exec -i "${CONTAINER}" pg_restore --file=/dev/null; then
+  is_archive && phase=dump-read
 fi
 [ -n "${phase}" ] || refuse 97 "unexpected call or input"
 
