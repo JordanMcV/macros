@@ -317,7 +317,9 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
           unit.rangeTo,
           checks,
         );
-        log.info("[Sync] Seed checks", { ...logContext, ...seedStats, problems });
+        // `codes` would be redacted: the logger treats any key containing "code" as a secret.
+        const { codes, ...shown } = seedStats;
+        log.info("[Sync] Seed checks", { ...logContext, ...shown, distinct_products: codes, problems });
         if (problems.length > 0) {
           throw new SyncFailure({ kind: "seed_check", problems });
         }

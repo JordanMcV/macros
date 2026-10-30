@@ -68,4 +68,15 @@ describe("rejectRateExceeded", () => {
   ])("read %d, rejected %d -> %s", (read, rejected, expected) => {
     expect(rejectRateExceeded(read, rejected)).toBe(expected);
   });
+
+  it.each([
+    // The first OFF seed: 17,811 without a name and 751 other rejects.
+    [277_883, 18_562, 17_811, false],
+    [100, 25, 25, false],
+    [100, 26, 26, true],
+    [100, 30, 25, false],
+    [100, 31, 25, true],
+  ])("read %d, rejected %d of which %d have no name -> %s", (read, rejected, nameless, expected) => {
+    expect(rejectRateExceeded(read, rejected, nameless)).toBe(expected);
+  });
 });

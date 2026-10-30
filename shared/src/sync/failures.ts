@@ -19,6 +19,11 @@ export type FailureClass =
   | { class: "permanent"; reason: string };
 
 export const MAX_REJECT_RATE = 0.05;
+// A product with no name is a common upstream stub: about 6.4 % of the UK and Irish OFF products in
+// October 2026, most with no nutrients either. It is still rejected and recorded, but it counts against
+// its own, looser limit, so a normal unit is not quarantined and a broken name field still is.
+export const NAMELESS_REASON = "no_name";
+export const MAX_NAMELESS_RATE = 0.25;
 
 export function classifyFailure(failure: Failure): FailureClass {
   switch (failure.kind) {
@@ -46,7 +51,8 @@ export function classifyFailure(failure: Failure): FailureClass {
   }
 }
 
-// More than 5 % rejected records quarantines the unit. Batches already applied stay applied.
-export function rejectRateExceeded(read: number, rejected: number): boolean {
-  return read > 0 && rejected / read > MAX_REJECT_RATE;
+// More than 5 % of the records rejected for other reasons, or more than 25 % rejected for having no
+// name, quarantines the unit. `rejected` includes `nameless`. Batches already applied stay applied.
+export function rejectRateExceeded(read: number, rejected: number, nameless = 0): boolean {
+  return read > 0 && ((rejected - nameless) / read > MAX_REJECT_RATE || nameless / read > MAX_NAMELESS_RATE);
 }

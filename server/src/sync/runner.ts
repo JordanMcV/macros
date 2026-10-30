@@ -324,7 +324,7 @@ async function runUnit<Raw>(
     return outcome;
   };
 
-  let counts: UnitCounts;
+  let counts: AttemptCounts;
   try {
     counts = await applyRecords(connection, adapter, unit, stopping);
   } catch (error) {
@@ -369,7 +369,7 @@ async function runUnit<Raw>(
 
   // Over the records that were processed: out-of-scope records that were skipped count only in read.
   const processed = counts.inserted + counts.updated + counts.unchanged + counts.rejected;
-  if (sync.rejectRateExceeded(processed, counts.rejected)) {
+  if (sync.rejectRateExceeded(processed, counts.rejected, counts.nameless)) {
     const reason = sync.classifyFailure({
       kind: "reject_rate",
       read: processed,
@@ -398,6 +398,9 @@ async function runUnit<Raw>(
 
 class Stopping extends Error {}
 
+// The attempt's counts, with the rejects for having no name, which have their own limit.
+type AttemptCounts = UnitCounts & { nameless: number };
+
 // Reads the unit and upserts batches of BATCH_SIZE, each in one transaction with its rejects and
 // counts. Batches already committed stay applied if a later one fails (SDD N3); a replay is safe
 // because a merge keeps only a newer revision.
@@ -406,21 +409,21 @@ async function applyRecords<Raw>(
   adapter: SourceAdapter<Raw>,
   unit: SyncUnit,
   stopping: AbortSignal,
-): Promise<UnitCounts> {
-  const total: UnitCounts = { read: 0, inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
+): Promise<AttemptCounts> {
+  const total: AttemptCounts = { read: 0, inserted: 0, updated: 0, unchanged: 0, rejected: 0, nameless: 0 };
   let batchBytes = 0;
   let batch: Raw[] = [];
   const flush = async () => {
     if (connection.signal.aborted) {
       throw new ConnectionLost("The pinned connection was lost before a batch");
     }
-    let counts: UnitCounts;
+    let counts: AttemptCounts;
     try {
       counts = await applyBatch(connection.db, adapter, unit, batch);
     } catch (error) {
       throw databaseError(connection, error);
     }
-    for (const key of Object.keys(total) as Array<keyof UnitCounts>) {
+    for (const key of Object.keys(total) as Array<keyof AttemptCounts>) {
       total[key] += counts[key];
     }
     batch = [];
@@ -447,9 +450,16 @@ async function applyBatch<Raw>(
   adapter: SourceAdapter<Raw>,
   unit: SyncUnit,
   batch: readonly Raw[],
-): Promise<UnitCounts> {
+): Promise<AttemptCounts> {
   return db.transaction(async (tx) => {
-    const counts: UnitCounts = { read: batch.length, inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
+    const counts: AttemptCounts = {
+      read: batch.length,
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      rejected: 0,
+      nameless: 0,
+    };
     const rejects = [];
     const scopes = adapter.scope ? batch.map((raw) => adapter.scope?.(raw)) : [];
     const stored = new Set<string>();
@@ -489,6 +499,9 @@ async function applyBatch<Raw>(
       }
       if (result.kind === "rejection") {
         counts.rejected += 1;
+        if (result.reason === sync.NAMELESS_REASON) {
+          counts.nameless += 1;
+        }
         rejects.push({
           source_id: result.source_id,
           reason: result.reason,

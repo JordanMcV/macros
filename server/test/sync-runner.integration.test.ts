@@ -269,17 +269,17 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
 
   it("writes rejects and continues, but quarantines a unit with more than 5 % rejects", async () => {
     const good = (n: number) => product(`50${String(n).padStart(4, "0")}`, 1, 1);
-    const nameless = (n: number) => product(`59${String(n).padStart(4, "0")}`, 1, 1, "");
+    const broken = (n: number) => product(`59-${n}`, 1, 1);
     const { adapter } = fakeAdapter("rejects", [
       {
         spec: spec(1),
-        records: [...Array.from({ length: 98 }, (_, n) => good(n)), nameless(1), nameless(2)],
+        records: [...Array.from({ length: 98 }, (_, n) => good(n)), broken(1), broken(2)],
       },
       {
         spec: spec(2),
         records: [
           ...Array.from({ length: 90 }, (_, n) => good(n + 100)),
-          ...Array.from({ length: 10 }, (_, n) => nameless(n + 10)),
+          ...Array.from({ length: 10 }, (_, n) => broken(n + 10)),
         ],
       },
     ]);
@@ -718,6 +718,43 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
       rejectedCount: 0,
     });
     expect(await database.db.select().from(syncRejects).where(eq(syncRejects.source, "scoped"))).toEqual([]);
+  });
+
+  it("holds products without a name to their own 25 % limit", async () => {
+    const good = (n: number) => product(`51${String(n).padStart(4, "0")}`, 1, 1);
+    const nameless = (n: number) => product(`58${String(n).padStart(4, "0")}`, 1, 1, "");
+    const broken = (n: number) => product(`58-${n}`, 1, 1);
+    const { adapter } = fakeAdapter("nameless", [
+      {
+        // 20 % without a name and 5 % other rejects: within both limits.
+        spec: spec(1),
+        records: [
+          ...Array.from({ length: 75 }, (_, n) => good(n)),
+          ...Array.from({ length: 20 }, (_, n) => nameless(n)),
+          ...Array.from({ length: 5 }, (_, n) => broken(n)),
+        ],
+      },
+      {
+        spec: spec(2),
+        records: [
+          ...Array.from({ length: 74 }, (_, n) => good(n + 100)),
+          ...Array.from({ length: 26 }, (_, n) => nameless(n + 100)),
+        ],
+      },
+    ]);
+    await tick(adapter);
+    expect((await units("nameless")).map((unit) => [unit.status, unit.rejectedCount])).toEqual([
+      ["applied", 25],
+      ["quarantined", 26],
+    ]);
+    const reasons = await database.db
+      .select({ reason: syncRejects.reason })
+      .from(syncRejects)
+      .where(eq(syncRejects.source, "nameless"));
+    expect(reasons.filter((row) => row.reason === "no_name")).toHaveLength(46);
+    expect(alertsFor("nameless")).toEqual([
+      expect.objectContaining({ unit_id: "u2", detail: "26 of 100 records were rejected" }),
+    ]);
   });
 
   it("judges the reject rate over the records in scope, not every record read", async () => {
