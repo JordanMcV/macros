@@ -797,6 +797,26 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     ]);
   });
 
+  it("does not reopen a late-unit gap that an applied snapshot repaired", async () => {
+    const listed: FakeUnit[] = [{ spec: spec(10), records: [] }];
+    const { adapter } = fakeAdapter("repaired", listed);
+    adapter.plan = async () => listed.map((unit) => unit.spec);
+    adapter.snapshotAt = (unit) => (unit.unitId === "seed" ? unit.rangeTo : null);
+    await tick(adapter);
+    // A unit turns up before the applied one; then a snapshot at day 30 repairs that time.
+    listed.unshift({
+      spec: { unit_id: "late5", cursor: "c5", range_from: day(5), range_to: day(12) },
+      records: [],
+    });
+    listed.push({ spec: { unit_id: "seed", cursor: "s30", range_to: day(30) }, records: [] });
+    await tick(adapter);
+    expect((await source("repaired"))?.openGaps).toEqual([]);
+    await tick(adapter);
+    await tick(adapter);
+    expect((await source("repaired"))?.openGaps).toEqual([]);
+    expect(alertsFor("repaired").filter((alert) => alert.kind === "open_gap")).toHaveLength(1);
+  });
+
   it("closes the open gaps a snapshot covers when it is applied", async () => {
     const store = syncStoreFor(database.db);
     await store.ensureSource("snapshot");

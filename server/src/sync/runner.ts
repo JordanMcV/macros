@@ -108,7 +108,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       }
       let planned: PlanResult;
       try {
-        planned = await store.plan(adapter.id, specs, uncovered);
+        planned = await store.plan(adapter.id, specs, uncovered, await repairedUntil(store, adapter));
       } catch (error) {
         if (!(error instanceof PlanConflict)) {
           throw databaseError(connection, error);
@@ -168,6 +168,21 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       }
     },
   };
+}
+
+// The latest snapshot time among the applied units, for a source with snapshots.
+async function repairedUntil<Raw>(store: SyncStore, adapter: SourceAdapter<Raw>): Promise<Date | null> {
+  if (!adapter.snapshotAt) {
+    return null;
+  }
+  let latest: Date | null = null;
+  for (const unit of await store.units(adapter.id)) {
+    const at = unit.status === "applied" ? adapter.snapshotAt(unit) : null;
+    if (at && (!latest || at > latest)) {
+      latest = at;
+    }
+  }
+  return latest;
 }
 
 // A database error on the pinned connection: a lost session becomes ConnectionLost, anything else is

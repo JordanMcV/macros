@@ -87,7 +87,12 @@ export const UNCOVERED_REASON = "No unit covers this time; a re-seed closes it";
 // The entries to add for a new gap: the parts of its range that no open gap holds yet, whatever
 // recorded that gap (a plan, a late unit, a skip). A part that is the whole range keeps the gap's id;
 // a smaller part is named by its own range. A gap without a range is added once per id.
-export function newGapEntries(open: readonly OpenGap[], gap: OpenGap): OpenGap[] {
+// `repairedUntil` is the time an applied snapshot covers: a gap before it was repaired already.
+export function newGapEntries(
+  open: readonly OpenGap[],
+  gap: OpenGap,
+  repairedUntil: Date | null = null,
+): OpenGap[] {
   if (open.some((known) => known.unit_id === gap.unit_id)) {
     return [];
   }
@@ -100,6 +105,7 @@ export function newGapEntries(open: readonly OpenGap[], gap: OpenGap): OpenGap[]
         ? []
         : [[Date.parse(known.from), Date.parse(known.to)] as const],
     )
+    .concat(repairedUntil ? [[Number.NEGATIVE_INFINITY, repairedUntil.getTime()] as const] : [])
     .sort((a, b) => a[0] - b[0]);
   const start = Date.parse(gap.from);
   const end = Date.parse(gap.to);
@@ -185,10 +191,13 @@ export function syncStoreFor(executor: Executor) {
     // that unit and move the cursor out of order, so it is recorded as an open gap instead. A unit is
     // late when the listing puts it before a stored unit, or when its range starts before the latest
     // stored or accepted range. A unit already recorded as a gap is never inserted.
+    // `repairedUntil` is the latest snapshot time applied for the source: late units and uncovered
+    // time before it are no gap, because that snapshot already holds them.
     async plan(
       source: string,
       specs: readonly UnitSpec[],
       uncovered: readonly GapSpec[] = [],
+      repairedUntil: Date | null = null,
     ): Promise<PlanResult> {
       const unique = dedupeSpecs(specs);
       if (unique.length === 0 && uncovered.length === 0) {
@@ -220,12 +229,16 @@ export function syncStoreFor(executor: Executor) {
           const start = spec.range_from?.getTime();
           if (index < lastKnown || (start !== undefined && start < bound)) {
             late.push(
-              ...newGapEntries([...current.openGaps, ...late], {
-                from: spec.range_from?.toISOString() ?? null,
-                to: spec.range_to?.toISOString() ?? null,
-                unit_id: spec.unit_id,
-                reason: LATE_UNIT_REASON,
-              }),
+              ...newGapEntries(
+                [...current.openGaps, ...late],
+                {
+                  from: spec.range_from?.toISOString() ?? null,
+                  to: spec.range_to?.toISOString() ?? null,
+                  unit_id: spec.unit_id,
+                  reason: LATE_UNIT_REASON,
+                },
+                repairedUntil,
+              ),
             );
             continue;
           }
@@ -235,12 +248,16 @@ export function syncStoreFor(executor: Executor) {
         const gaps: OpenGap[] = [];
         for (const gap of uncovered) {
           gaps.push(
-            ...newGapEntries([...current.openGaps, ...late, ...gaps], {
-              from: gap.from.toISOString(),
-              to: gap.to.toISOString(),
-              unit_id: `gap-${gap.from.toISOString()}-${gap.to.toISOString()}`,
-              reason: UNCOVERED_REASON,
-            }),
+            ...newGapEntries(
+              [...current.openGaps, ...late, ...gaps],
+              {
+                from: gap.from.toISOString(),
+                to: gap.to.toISOString(),
+                unit_id: `gap-${gap.from.toISOString()}-${gap.to.toISOString()}`,
+                reason: UNCOVERED_REASON,
+              },
+              repairedUntil,
+            ),
           );
         }
         if (late.length > 0 || gaps.length > 0) {
