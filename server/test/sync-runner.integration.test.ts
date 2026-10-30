@@ -720,6 +720,51 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     expect(await database.db.select().from(syncRejects).where(eq(syncRejects.source, "scoped"))).toEqual([]);
   });
 
+  it("judges the reject rate over the records in scope, not every record read", async () => {
+    const irishBroken = (n: number): Raw => product(`86${String(n).padStart(4, "0")}`, 1, 1, "");
+    const french = (n: number): Raw => ({
+      ...product(`87${String(n).padStart(4, "0")}`, 1, 1),
+      countries_tags: ["en:france"],
+    });
+    const { adapter } = fakeAdapter("rate-in-scope", [
+      {
+        spec: spec(1),
+        records: [
+          ...Array.from({ length: 40 }, (_, n) => irishBroken(n)),
+          ...Array.from({ length: 960 }, (_, n) => french(n)),
+        ],
+      },
+    ]);
+    adapter.scope = (raw) => ({
+      source: "off",
+      sourceId: typeof raw.code === "string" ? raw.code : null,
+      inScope: (raw.countries_tags ?? []).includes("en:ireland"),
+    });
+    await tick(adapter);
+    expect((await units("rate-in-scope"))[0]).toMatchObject({
+      status: "quarantined",
+      readCount: 1000,
+      rejectedCount: 40,
+      lastError: "40 of 40 records were rejected",
+    });
+  });
+
+  it("sees a product inserted earlier in the same batch when a later record leaves scope", async () => {
+    const { adapter } = fakeAdapter("same-batch", [
+      {
+        spec: spec(1),
+        records: [product("8801", 1, 100), { ...product("8801", 2, 120), countries_tags: ["en:france"] }],
+      },
+    ]);
+    adapter.scope = (raw) => ({
+      source: "off",
+      sourceId: typeof raw.code === "string" ? raw.code : null,
+      inScope: (raw.countries_tags ?? []).includes("en:ireland"),
+    });
+    await tick(adapter);
+    expect((await offFoods("8801")).map((row) => [row.energyKcal, row.inScope])).toEqual([[120, false]]);
+  });
+
   it("closes the open gaps a snapshot covers when it is applied", async () => {
     const store = syncStoreFor(database.db);
     await store.ensureSource("snapshot");

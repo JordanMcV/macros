@@ -342,10 +342,12 @@ async function runUnit<Raw>(
     });
   }
 
-  if (sync.rejectRateExceeded(counts.read, counts.rejected)) {
+  // Over the records that were processed: out-of-scope records that were skipped count only in read.
+  const processed = counts.inserted + counts.updated + counts.unchanged + counts.rejected;
+  if (sync.rejectRateExceeded(processed, counts.rejected)) {
     const reason = sync.classifyFailure({
       kind: "reject_rate",
-      read: counts.read,
+      read: processed,
       rejected: counts.rejected,
     });
     log.error("[Sync] Unit quarantined for its reject rate", { ...logContext, ...counts });
@@ -469,6 +471,8 @@ async function applyBatch<Raw>(
       }
       const merged = await mergeSyncedFood(tx, result);
       counts[merged.outcome] += 1;
+      // Stored now, so a later record of the same product in this batch is applied even out of scope.
+      stored.add(`${result.source}:${result.source_id}`);
     }
     const store = syncStoreFor(tx);
     await store.reject(unit.source, unit.unitId, rejects);
