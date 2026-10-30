@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { normalisers } from "@macros/shared";
@@ -122,6 +122,20 @@ export interface DuckSeedDeps {
   checks?: SeedChecks;
   // The Parquet file to read; the unit's URL unless a test gives a local file.
   location?: (unit: SyncUnit) => string;
+  // Free bytes on the staging path; statfs unless a test says otherwise.
+  freeBytes?: (path: string) => Promise<number>;
+  minFreeBytes?: number;
+  maxSpill?: string;
+}
+
+// The local database holds the filtered rows (well under 1 GB for about 250,000 products), and DuckDB
+// may spill up to SEED_MAX_SPILL while sorting. The reserve keeps the rest of the host's disk usable.
+export const SEED_MIN_FREE_BYTES = 10 * 1024 ** 3;
+export const SEED_MAX_SPILL = "4GiB";
+
+async function statfsFree(path: string): Promise<number> {
+  const stats = await statfs(path);
+  return stats.bavail * stats.bsize;
 }
 
 export const SEED_TOTAL_MS = 4 * 60 * 60 * 1000;
@@ -142,6 +156,16 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
       const location = deps.location?.(unit) ?? unit.url;
       const base = join(deps.tempDir, `${unit.unitId}.${randomUUID()}`);
       await mkdir(deps.tempDir, { recursive: true });
+      const minFree = deps.minFreeBytes ?? SEED_MIN_FREE_BYTES;
+      const free = await (deps.freeBytes ?? statfsFree)(deps.tempDir);
+      if (free < minFree) {
+        throw new SyncFailure({
+          kind: "seed_check",
+          problems: [
+            `${(free / 1024 ** 3).toFixed(1)} GB free in ${deps.tempDir}, under the ${Math.round(minFree / 1024 ** 3)} GB the seed needs`,
+          ],
+        });
+      }
       const limit = AbortSignal.any([signal, AbortSignal.timeout(deps.totalMs ?? SEED_TOTAL_MS)]);
       let instance: DuckDBInstance | null = null;
       let connection: DuckDBConnection | null = null;
@@ -155,10 +179,24 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
           temp_directory: `${base}.tmp.part`,
           preserve_insertion_order: "false",
           autoinstall_known_extensions: "false",
+          // Only the httpfs the image installed loads, and only when this code asks for it.
+          autoload_known_extensions: "false",
+          max_temp_directory_size: deps.maxSpill ?? SEED_MAX_SPILL,
           ...(deps.extensionDirectory ? { extension_directory: deps.extensionDirectory } : {}),
         });
         connection = await instance.connect();
         limit.throwIfAborted();
+        const [settings] = await (
+          await connection.runAndReadAll(
+            "SELECT current_setting('max_temp_directory_size') AS spill, current_setting('autoload_known_extensions') AS autoload",
+          )
+        ).getRowObjectsJson();
+        log.info("[Sync] Seed staging", {
+          ...logContext,
+          free_bytes: free,
+          max_temp_directory_size: settings?.spill,
+          autoload_known_extensions: settings?.autoload,
+        });
         if (/^https?:/.test(location)) {
           await connection.run("LOAD httpfs");
         }

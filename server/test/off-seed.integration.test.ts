@@ -7,6 +7,7 @@ import type { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { foods, syncUnits } from "../src/db/schema.ts";
+import { log } from "../src/log.ts";
 import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
 import { failureFromError } from "../src/sync/failures.ts";
 import { offAdapter } from "../src/sync/off/delta.ts";
@@ -83,7 +84,7 @@ describe("duckdbSeedReader", () => {
   }, 60_000);
 
   const read = async (
-    reader = duckdbSeedReader({ tempDir, checks, location: () => snapshot }),
+    reader = duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => snapshot }),
     signal?: AbortSignal,
   ) => {
     const rows: normalisers.OffProduct[] = [];
@@ -117,6 +118,7 @@ describe("duckdbSeedReader", () => {
   it("refuses a snapshot that fails its checks before yielding anything", async () => {
     const strict = duckdbSeedReader({
       tempDir,
+      minFreeBytes: 0,
       checks: {
         ...checks,
         minRows: 50,
@@ -150,15 +152,51 @@ describe("duckdbSeedReader", () => {
     );
     connection.closeSync();
     instance.closeSync();
-    const reader = duckdbSeedReader({ tempDir, checks, location: () => moved });
+    const reader = duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => moved });
     expect(failureFromError(await read(reader).catch((error: unknown) => error))).toEqual({
       kind: "parse_failure",
     });
     expect(await readdir(tempDir)).toEqual([]);
   });
 
+  it("refuses to stage the seed without enough free disk, and bounds DuckDB's spill and extensions", async () => {
+    const short = duckdbSeedReader({
+      tempDir,
+      checks,
+      location: () => snapshot,
+      freeBytes: async () => 2 * 1024 ** 3,
+    });
+    expect(failureFromError(await read(short).catch((error: unknown) => error))).toEqual({
+      kind: "seed_check",
+      problems: [`2.0 GB free in ${tempDir}, under the 10 GB the seed needs`],
+    });
+
+    const info = vi.spyOn(log, "info");
+    try {
+      await read(
+        duckdbSeedReader({
+          tempDir,
+          checks,
+          location: () => snapshot,
+          freeBytes: async () => 50 * 1024 ** 3,
+        }),
+      );
+      expect(info).toHaveBeenCalledWith(
+        "[Sync] Seed staging",
+        expect.objectContaining({ max_temp_directory_size: "4.0 GiB", autoload_known_extensions: false }),
+      );
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it("treats a missing file as a failure of the unit", async () => {
-    const missing = duckdbSeedReader({ tempDir, checks, location: () => join(dir, "missing.parquet") });
+    const missing = duckdbSeedReader({
+      tempDir,
+      checks,
+      minFreeBytes: 0,
+      location: () => join(dir, "missing.parquet"),
+    });
     await expect(read(missing)).rejects.toThrow();
   });
 });
@@ -241,7 +279,7 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
       userAgent: "macros/test (ops@example.test)",
       tempDir,
       now: () => now,
-      seed: duckdbSeedReader({ tempDir, checks, location: () => snapshot }),
+      seed: duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => snapshot }),
       indexUrl: "https://static.example/delta/index.txt",
       baseUrl: "https://static.example/delta/",
     });
