@@ -30,6 +30,9 @@ export interface UnparsedLine {
 
 export type OffRecord = normalisers.OffProduct | UnparsedLine;
 
+// The size of each record's line, for the runner's batch byte budget.
+const LINE_BYTES = new WeakMap<OffRecord, number>();
+
 // Reads one seed unit's records (plan step 3.7).
 export interface SeedReader {
   read(unit: SyncUnit, signal: AbortSignal, db: Executor): AsyncIterable<normalisers.OffProduct>;
@@ -141,6 +144,10 @@ export function offAdapter(deps: OffAdapterDeps): SourceAdapter<OffRecord> {
       };
     },
 
+    rawBytes(raw) {
+      return LINE_BYTES.get(raw) ?? 0;
+    },
+
     snapshotAt(unit) {
       return isSeedUnit(unit.unitId) ? unit.rangeTo : null;
     },
@@ -186,10 +193,16 @@ async function* readDelta(
         oversized = null;
         return record;
       }
+      const bytes = length;
       const line = Buffer.concat(parts, length).toString("utf8");
       parts = [];
       length = 0;
-      return line.trim() === "" ? null : parseLine(line);
+      if (line.trim() === "") {
+        return null;
+      }
+      const record = parseLine(line);
+      LINE_BYTES.set(record, bytes);
+      return record;
     };
     for await (const chunk of gunzip as AsyncIterable<Buffer>) {
       decompressed += chunk.length;

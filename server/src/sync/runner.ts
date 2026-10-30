@@ -21,6 +21,9 @@ import {
 import type { SourceRunner } from "./tick.ts";
 
 export const BATCH_SIZE = 1_000;
+// A batch also ends when its raw records reach this size, so a run of very large records cannot hold
+// close to BATCH_SIZE times the record cap in memory (the worker has 768 MB).
+export const BATCH_BYTES = 64 * 1024 * 1024;
 
 // The adapter contract (SDD 11.2). plan must be deterministic and return units in source order; read
 // streams one unit's raw records and restarts from the unit's start; normalise is pure.
@@ -47,6 +50,8 @@ export interface SourceAdapter<Raw> {
   // The snapshot time of a unit that is a full snapshot. Applying it closes the open gaps that end
   // before that time.
   snapshotAt?(unit: SyncUnit): Date | null;
+  // The size of a raw record as read, for the batch byte budget. Without it only BATCH_SIZE applies.
+  rawBytes?(raw: Raw): number;
 }
 
 // The connection went away mid-unit. Nothing more is written on it; the unit stays running and the
@@ -403,6 +408,7 @@ async function applyRecords<Raw>(
   stopping: AbortSignal,
 ): Promise<UnitCounts> {
   const total: UnitCounts = { read: 0, inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
+  let batchBytes = 0;
   let batch: Raw[] = [];
   const flush = async () => {
     if (connection.signal.aborted) {
@@ -418,13 +424,15 @@ async function applyRecords<Raw>(
       total[key] += counts[key];
     }
     batch = [];
+    batchBytes = 0;
     if (stopping.aborted) {
       throw new Stopping();
     }
   };
   for await (const raw of adapter.read(unit, connection.signal, connection.db)) {
     batch.push(raw);
-    if (batch.length >= BATCH_SIZE) {
+    batchBytes += adapter.rawBytes?.(raw) ?? 0;
+    if (batch.length >= BATCH_SIZE || batchBytes >= BATCH_BYTES) {
       await flush();
     }
   }

@@ -85,6 +85,16 @@ describe("reading a delta file", () => {
     }
   });
 
+  it("reports each record's line size for the batch byte budget", async () => {
+    const lines = [record("1"), record("2", 3_000)];
+    const { adapter } = await setup(() => new Uint8Array(gzipSync(lines.join("\n"))));
+    const sizes: number[] = [];
+    for await (const raw of adapter.read(unit, new AbortController().signal, {} as never)) {
+      sizes.push(adapter.rawBytes?.(raw) ?? -1);
+    }
+    expect(sizes).toEqual(lines.map((line) => Buffer.byteLength(line)));
+  });
+
   it("fails for good when a file decompresses past the cap", async () => {
     const lines = Array.from({ length: 200 }, (_, index) => record(String(index), 100)).join("\n");
     const { adapter, tempDir } = await setup(() => new Uint8Array(gzipSync(lines)), {

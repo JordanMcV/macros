@@ -817,6 +817,23 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     expect(alertsFor("repaired").filter((alert) => alert.kind === "open_gap")).toHaveLength(1);
   });
 
+  it("flushes a batch early when its raw records pass the byte budget", async () => {
+    const committed: number[] = [];
+    const records = Array.from({ length: 20 }, (_, n) => product(`89${String(n).padStart(3, "0")}`, 1, 1));
+    const { adapter } = fakeAdapter("byte-budget", [{ spec: spec(1), records }], {
+      onRecord: async (unit, index) => {
+        if (index === 8) {
+          committed.push((await syncStoreFor(database.db).unit("byte-budget", unit.unitId))?.readCount ?? -1);
+        }
+      },
+    });
+    // Each record claims 10 MiB, so 7 of them pass the 64 MiB budget.
+    adapter.rawBytes = () => 10 * 1024 * 1024;
+    await tick(adapter);
+    expect(committed).toEqual([7]);
+    expect((await units("byte-budget"))[0]).toMatchObject({ status: "applied", readCount: 20 });
+  });
+
   it("closes the open gaps a snapshot covers when it is applied", async () => {
     const store = syncStoreFor(database.db);
     await store.ensureSource("snapshot");
