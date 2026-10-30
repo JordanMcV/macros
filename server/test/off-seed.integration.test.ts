@@ -161,11 +161,26 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
       url === `https://hf.example/api/datasets/openfoodfacts/product-database/revision/main` ||
       url === `https://hf.example/api/datasets/openfoodfacts/product-database/revision/${REVISION}`
     ) {
-      return Response.json({
-        sha: REVISION,
-        lastModified: SNAPSHOT_AT.toISOString(),
-        siblings: [{ rfilename: "README.md" }, { rfilename: "food.parquet" }],
-      });
+      return Response.json({ sha: REVISION, lastModified: new Date(SNAPSHOT_AT.getTime() + 3_600_000) });
+    }
+    if (
+      url === `https://hf.example/api/datasets/openfoodfacts/product-database/tree/${REVISION}?expand=true`
+    ) {
+      // A later commit changed only the other exports.
+      return Response.json([
+        { path: "README.md", lastCommit: { date: "2025-10-10T13:20:32.000Z" } },
+        { path: "food.parquet", lastCommit: { date: SNAPSHOT_AT.toISOString() } },
+        {
+          path: "beauty.parquet",
+          lastCommit: { date: new Date(SNAPSHOT_AT.getTime() + 3_600_000).toISOString() },
+        },
+      ]);
+    }
+    if (url.includes(`/revision/${"b".repeat(40)}`)) {
+      return Response.json({ sha: "b".repeat(40) });
+    }
+    if (url.includes(`/tree/${"b".repeat(40)}`)) {
+      return Response.json([{ path: "beauty.parquet", lastCommit: { date: SNAPSHOT_AT.toISOString() } }]);
     }
     if (url === "https://static.example/delta/index.txt") {
       return new Response(index);
@@ -231,6 +246,11 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
     expect(await reseed("cofid")).toBe(64);
     expect(await reseed("off", "--revision", "main2")).toBe(64);
     expect(await reseed("off", "--force")).toBe(64);
+    lines.length = 0;
+    expect(await reseed("off", "--revision", "b".repeat(40))).toBe(1);
+    expect(lines).toEqual([
+      `Revision ${"b".repeat(40)} of openfoodfacts/product-database has no food.parquet.`,
+    ]);
     // The oldest delta starts after the snapshot: the time between could never be filled.
     index = deltaFile(snapshotSeconds + HOUR, snapshotSeconds + 25 * HOUR);
     lines.length = 0;

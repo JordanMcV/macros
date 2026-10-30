@@ -25,7 +25,7 @@ const USAGE = "usage: macros reseed off [--revision <40-character commit id>]";
 
 // `macros reseed off`: pins one revision of the Hugging Face export (the one given, or the newest)
 // and queues it as a seed unit, which the worker reads on its next tick (SDD 11.3). The snapshot
-// time is the revision's commit time; deltas resume 48 hours before it. A snapshot older than the
+// time is the time of the commit that last changed food.parquet; deltas resume 48 hours before it. A snapshot older than the
 // oldest delta in the index leaves time no delta covers, so it is refused. A non-terminal seed must be
 // retried or skipped first. Returns the exit code.
 export async function reseedCommand(args: readonly string[], io: ReseedIo): Promise<number> {
@@ -63,19 +63,20 @@ export async function reseedCommand(args: readonly string[], io: ReseedIo): Prom
   try {
     const info = (await (
       await get(`${io.hfApi ?? HF_API}${OFF_SEED_DATASET}/revision/${wanted}`)
-    ).json()) as {
-      sha?: unknown;
-      lastModified?: unknown;
-      siblings?: Array<{ rfilename?: unknown }>;
-    };
-    snapshotAt = new Date(typeof info.lastModified === "string" ? info.lastModified : Number.NaN);
-    if (
-      typeof info.sha !== "string" ||
-      !REVISION.test(info.sha) ||
-      Number.isNaN(snapshotAt.getTime()) ||
-      !info.siblings?.some((file) => file.rfilename === OFF_SEED_FILE)
-    ) {
-      io.err(`Hugging Face did not describe a revision of ${OFF_SEED_DATASET} with ${OFF_SEED_FILE}.`);
+    ).json()) as { sha?: unknown };
+    if (typeof info.sha !== "string" || !REVISION.test(info.sha)) {
+      io.err(`Hugging Face did not describe a revision of ${OFF_SEED_DATASET}.`);
+      return 1;
+    }
+    // The snapshot time is the last commit of food.parquet itself: a later commit may change only the
+    // other exports.
+    const tree = (await (
+      await get(`${io.hfApi ?? HF_API}${OFF_SEED_DATASET}/tree/${info.sha}?expand=true`)
+    ).json()) as Array<{ path?: unknown; lastCommit?: { date?: unknown } }>;
+    const file = Array.isArray(tree) ? tree.find((entry) => entry.path === OFF_SEED_FILE) : undefined;
+    snapshotAt = new Date(typeof file?.lastCommit?.date === "string" ? file.lastCommit.date : Number.NaN);
+    if (Number.isNaN(snapshotAt.getTime())) {
+      io.err(`Revision ${info.sha} of ${OFF_SEED_DATASET} has no ${OFF_SEED_FILE}.`);
       return 1;
     }
     revision = info.sha;
