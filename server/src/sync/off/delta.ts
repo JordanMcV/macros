@@ -3,6 +3,7 @@ import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { normalisers, sync } from "@macros/shared";
 import { describeError, log } from "../../log.ts";
+import type { Executor } from "../../repository/index.ts";
 import { DELTA_DOWNLOAD_LIMITS, type DownloadLimits, downloadToTemp } from "../download.ts";
 import { httpFailure, SyncFailure } from "../failures.ts";
 import type { SourceAdapter } from "../runner.ts";
@@ -31,7 +32,7 @@ export type OffRecord = normalisers.OffProduct | UnparsedLine;
 
 // Reads one seed unit's records (plan step 3.7).
 export interface SeedReader {
-  read(unit: SyncUnit, signal: AbortSignal): AsyncIterable<normalisers.OffProduct>;
+  read(unit: SyncUnit, signal: AbortSignal, db: Executor): AsyncIterable<normalisers.OffProduct>;
 }
 
 export interface OffAdapterDeps {
@@ -109,8 +110,8 @@ export function offAdapter(deps: OffAdapterDeps): SourceAdapter<OffRecord> {
       return { units, gaps };
     },
 
-    read(unit, signal) {
-      return isSeedUnit(unit.unitId) ? deps.seed.read(unit, signal) : readDelta(deps, unit, signal);
+    read(unit, signal, db) {
+      return isSeedUnit(unit.unitId) ? deps.seed.read(unit, signal, db) : readDelta(deps, unit, signal);
     },
 
     normalise(raw) {

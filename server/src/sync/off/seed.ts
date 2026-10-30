@@ -3,7 +3,10 @@ import { mkdir, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { normalisers } from "@macros/shared";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { foods } from "../../db/schema.ts";
 import { describeError, log } from "../../log.ts";
+import type { Executor } from "../../repository/index.ts";
 import { SyncFailure } from "../failures.ts";
 import type { SyncUnit } from "../store.ts";
 import type { SeedReader } from "./delta.ts";
@@ -124,6 +127,8 @@ export interface DuckSeedDeps {
   location?: (unit: SyncUnit) => string;
   // Free bytes on the staging path; statfs unless a test says otherwise.
   freeBytes?: (path: string) => Promise<number>;
+  // The OFF codes already stored; read from the run's connection unless a test says otherwise.
+  storedCodes?: (db: Executor) => Promise<string[]>;
   minFreeBytes?: number;
   maxSpill?: string;
 }
@@ -132,6 +137,14 @@ export interface DuckSeedDeps {
 // may spill up to SEED_MAX_SPILL while sorting. The reserve keeps the rest of the host's disk usable.
 export const SEED_MIN_FREE_BYTES = 10 * 1024 ** 3;
 export const SEED_MAX_SPILL = "4GiB";
+
+async function storedOffCodes(db: Executor): Promise<string[]> {
+  const rows = await db
+    .select({ code: foods.sourceId })
+    .from(foods)
+    .where(and(eq(foods.kind, "synced"), eq(foods.source, "off"), isNotNull(foods.sourceId)));
+  return rows.flatMap((row) => (row.code ? [row.code] : []));
+}
 
 async function statfsFree(path: string): Promise<number> {
   const stats = await statfs(path);
@@ -149,7 +162,7 @@ const list = (items: readonly string[]) => `[${items.map(quote).join(", ")}]`;
 // A retry starts again from the same revision, which the unit names.
 export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
   return {
-    async *read(unit, signal) {
+    async *read(unit, signal, db) {
       if (!unit.url || !unit.rangeTo) {
         throw new SyncFailure({ kind: "parse_failure" });
       }
@@ -200,10 +213,22 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
         if (/^https?:/.test(location)) {
           await connection.run("LOAD httpfs");
         }
+        // Products already stored come along whatever their tags, so a product that left the UK and
+        // Ireland since it was stored is updated out of scope. One missing from the snapshot (deleted
+        // upstream) is left as it is: release 1 retires nothing.
+        const stored = await (deps.storedCodes ?? storedOffCodes)(db);
+        await connection.run("CREATE TABLE stored (code VARCHAR PRIMARY KEY)");
+        const appender = await connection.createAppender("stored");
+        for (const code of stored) {
+          appender.appendVarchar(code);
+          appender.endRow();
+        }
+        appender.closeSync();
         const started = Date.now();
         await connection.run(`
           CREATE TABLE seed AS
           SELECT
+            list_has_any(countries_tags, ${list(IN_SCOPE_COUNTRIES)}) AS in_scope,
             code,
             product_name,
             brands,
@@ -228,9 +253,11 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
             rev
           FROM read_parquet(${quote(location)})
           WHERE list_has_any(countries_tags, ${list(IN_SCOPE_COUNTRIES)})
+            OR code IN (SELECT code FROM stored)
         `);
         log.info("[Sync] Seed snapshot filtered", {
           ...logContext,
+          stored: stored.length,
           seconds: Math.round((Date.now() - started) / 1000),
         });
 
@@ -245,13 +272,14 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
               ) AS with_energy,
               max(last_modified_t) AS newest
             FROM seed
+            WHERE in_scope
           `)
         ).getRowObjectsJson();
         const checks = deps.checks ?? OFF_SEED_CHECKS;
         const sampleRows = checks.sample.length
           ? await (
               await connection.runAndReadAll(
-                `SELECT * FROM seed WHERE list_contains(${list(checks.sample.map((entry) => entry.code))}, code)`,
+                `SELECT * EXCLUDE (in_scope) FROM seed WHERE in_scope AND list_contains(${list(checks.sample.map((entry) => entry.code))}, code)`,
               )
             ).getRowObjectsJson()
           : [];
@@ -276,7 +304,7 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
         }
 
         limit.throwIfAborted();
-        const result = await connection.stream("SELECT * FROM seed ORDER BY code");
+        const result = await connection.stream("SELECT * EXCLUDE (in_scope) FROM seed ORDER BY code");
         for await (const rows of result.yieldRowObjectJson()) {
           limit.throwIfAborted();
           for (const row of rows) {

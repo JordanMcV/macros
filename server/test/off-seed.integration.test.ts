@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { DuckDBInstance } from "@duckdb/node-api";
-import type { normalisers } from "@macros/shared";
+import { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { foods, syncUnits } from "../src/db/schema.ts";
 import { log } from "../src/log.ts";
+import { mergeSyncedFood } from "../src/repository/synced.ts";
 import { advisoryLocks, type SyncConnection } from "../src/sync/connection.ts";
 import { failureFromError } from "../src/sync/failures.ts";
 import { offAdapter } from "../src/sync/off/delta.ts";
@@ -84,13 +85,20 @@ describe("duckdbSeedReader", () => {
   }, 60_000);
 
   const read = async (
-    reader = duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => snapshot }),
+    reader = duckdbSeedReader({
+      tempDir,
+      checks,
+      minFreeBytes: 0,
+      storedCodes: async () => [],
+      location: () => snapshot,
+    }),
     signal?: AbortSignal,
   ) => {
     const rows: normalisers.OffProduct[] = [];
     for await (const row of reader.read(
       unit("https://huggingface.example/food.parquet"),
       signal ?? new AbortController().signal,
+      {} as never,
     )) {
       rows.push(row);
     }
@@ -119,6 +127,7 @@ describe("duckdbSeedReader", () => {
     const strict = duckdbSeedReader({
       tempDir,
       minFreeBytes: 0,
+      storedCodes: async () => [],
       checks: {
         ...checks,
         minRows: 50,
@@ -152,7 +161,13 @@ describe("duckdbSeedReader", () => {
     );
     connection.closeSync();
     instance.closeSync();
-    const reader = duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => moved });
+    const reader = duckdbSeedReader({
+      tempDir,
+      checks,
+      minFreeBytes: 0,
+      storedCodes: async () => [],
+      location: () => moved,
+    });
     expect(failureFromError(await read(reader).catch((error: unknown) => error))).toEqual({
       kind: "parse_failure",
     });
@@ -164,6 +179,7 @@ describe("duckdbSeedReader", () => {
       tempDir,
       checks,
       location: () => snapshot,
+      storedCodes: async () => [],
       freeBytes: async () => 2 * 1024 ** 3,
     });
     expect(failureFromError(await read(short).catch((error: unknown) => error))).toEqual({
@@ -179,6 +195,7 @@ describe("duckdbSeedReader", () => {
           checks,
           location: () => snapshot,
           freeBytes: async () => 50 * 1024 ** 3,
+          storedCodes: async () => [],
         }),
       );
       expect(info).toHaveBeenCalledWith(
@@ -303,7 +320,27 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
     database = await startTestDatabase();
     dir = await mkdtemp(join(tmpdir(), "macros-seed-e2e-"));
     snapshot = join(dir, "food.parquet");
-    await writeSnapshot(snapshot, [...sample, ...filler(30, ["en:ireland"], "500")]);
+    await writeSnapshot(snapshot, [
+      ...sample,
+      ...filler(30, ["en:ireland"], "500"),
+      // Stored from an earlier delta as Irish; by this snapshot it is sold only in France.
+      {
+        code: "5000000000777",
+        name: "Moved Away Biscuits",
+        countries: ["en:france"],
+        kcal: 480,
+        modified: snapshotSeconds - 5 * HOUR,
+        rev: 5,
+      },
+      // Never stored, and not in scope: the seed leaves it out.
+      {
+        code: "3000000000999",
+        name: "Pâté",
+        countries: ["en:france"],
+        kcal: 300,
+        modified: snapshotSeconds - 5 * HOUR,
+      },
+    ]);
   }, 120_000);
   afterAll(() => database?.close());
 
@@ -360,6 +397,24 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
       ],
     );
 
+    const stored = (code: string, name: string) => {
+      const result = normalisers.normaliseOff({
+        code,
+        product_name: name,
+        countries_tags: ["en:ireland"],
+        last_modified_t: snapshotSeconds - 100 * HOUR,
+        rev: 1,
+        nutriments: { "energy-kcal_100g": 470 },
+      });
+      if (result.kind !== "food") {
+        throw new Error(result.detail);
+      }
+      return mergeSyncedFood(database.db, result);
+    };
+    await stored("5000000000777", "Moved Away Biscuits");
+    // Deleted upstream: absent from the snapshot. Release 1 retires nothing, so it stays as it is.
+    await stored("5000000000888", "Discontinued Crackers");
+
     lines.length = 0;
     expect(await reseed("off")).toBe(0);
     expect(lines[0]).toContain(`off-seed-${REVISION}`);
@@ -367,7 +422,16 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
 
     await tick();
     const seeded = await store.unit("off", `off-seed-${REVISION}`);
-    expect(seeded).toMatchObject({ status: "applied", readCount: 33, insertedCount: 33, rejectedCount: 0 });
+    expect(seeded).toMatchObject({
+      status: "applied",
+      readCount: 34,
+      insertedCount: 33,
+      updatedCount: 1,
+      rejectedCount: 0,
+    });
+    expect(await offFood("5000000000777")).toMatchObject({ inScope: false, energyKcal: 480 });
+    expect(await offFood("5000000000888")).toMatchObject({ inScope: true, energyKcal: 470 });
+    expect(await offFood("3000000000999")).toBeUndefined();
     const source = await store.source("off");
     expect(source?.cursor).toBe(String(snapshotSeconds - 48 * HOUR));
     expect(source?.openGaps.map((gap) => gap.from)).toEqual([

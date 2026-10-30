@@ -36,7 +36,7 @@ describe("reading a delta file", () => {
     const stop = new Error("connection lost");
     const read = async () => {
       let seen = 0;
-      for await (const _raw of adapter.read(unit, attempt.signal)) {
+      for await (const _raw of adapter.read(unit, attempt.signal, {} as never)) {
         seen += 1;
         if (seen === 10) {
           attempt.abort(stop);
@@ -52,7 +52,7 @@ describe("reading a delta file", () => {
     const lines = [record("1"), record("2", 2_000), record("3")].join("\n");
     const { adapter } = await setup(() => new Uint8Array(gzipSync(lines)), { maxRecordBytes: 1_000 });
     const raws = [];
-    for await (const raw of adapter.read(unit, new AbortController().signal)) {
+    for await (const raw of adapter.read(unit, new AbortController().signal, {} as never)) {
       raws.push(raw);
     }
     expect(raws.map((raw) => ("unparsed" in raw ? `unparsed:${raw.unparsed.length}` : raw.code))).toEqual([
@@ -73,7 +73,7 @@ describe("reading a delta file", () => {
       maxDecompressedBytes: 5_000,
     });
     const error = await (async () => {
-      for await (const _raw of adapter.read(unit, new AbortController().signal)) {
+      for await (const _raw of adapter.read(unit, new AbortController().signal, {} as never)) {
         // reading
       }
     })().catch((caught: unknown) => caught);

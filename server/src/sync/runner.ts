@@ -34,7 +34,8 @@ export interface SourceAdapter<Raw> {
     cursor: string | null,
     signal: AbortSignal,
   ): Promise<UnitSpec[] | { units: UnitSpec[]; gaps: GapSpec[] }>;
-  read(unit: SyncUnit, signal: AbortSignal): AsyncIterable<Raw>;
+  // `db` is the run's pinned connection, for an adapter that must read what is stored.
+  read(unit: SyncUnit, signal: AbortSignal, db: Executor): AsyncIterable<Raw>;
   normalise(raw: Raw): normalisers.NormaliseResult;
   upstreamFreshness(signal: AbortSignal): Promise<Date | null>;
   // Names a record and says whether it is in the source's scope. A record out of scope only updates a
@@ -402,7 +403,7 @@ async function applyRecords<Raw>(
       throw new Stopping();
     }
   };
-  for await (const raw of adapter.read(unit, connection.signal)) {
+  for await (const raw of adapter.read(unit, connection.signal, connection.db)) {
     batch.push(raw);
     if (batch.length >= BATCH_SIZE) {
       await flush();
