@@ -54,6 +54,11 @@ describe("classifyFailure", () => {
       class: "permanent",
       reason: "11 of 200 records were rejected",
     });
+    expect(classifyFailure({ kind: "reject_rate", read: 100, rejected: 26, nameless: 20 })).toEqual({
+      class: "permanent",
+      reason:
+        "26 of 100 records were rejected (20 without a name, limit 25 %; 6 for other reasons, limit 5 %)",
+    });
   });
 });
 

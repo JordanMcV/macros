@@ -8,7 +8,8 @@ export type Failure =
   | { kind: "size_mismatch" }
   | { kind: "bad_gzip" }
   | { kind: "parse_failure" }
-  | { kind: "reject_rate"; read: number; rejected: number }
+  // `rejected` includes `nameless`, the rejects for having no name, which have their own limit.
+  | { kind: "reject_rate"; read: number; rejected: number; nameless?: number }
   // The host has too little free disk for the unit. Freeing space lets a later attempt run.
   | { kind: "disk_space"; free_bytes: number; needed_bytes: number }
   // A snapshot failed its checks before the merge (SDD 11.5, "Seed produces suspicious data").
@@ -43,11 +44,17 @@ export function classifyFailure(failure: Failure): FailureClass {
       return { class: "permanent", reason: "The file could not be parsed" };
     case "seed_check":
       return { class: "permanent", reason: `The snapshot failed its checks: ${failure.problems.join("; ")}` };
-    case "reject_rate":
+    case "reject_rate": {
+      const nameless = failure.nameless ?? 0;
+      const split =
+        nameless > 0
+          ? ` (${nameless} without a name, limit ${MAX_NAMELESS_RATE * 100} %; ${failure.rejected - nameless} for other reasons, limit ${MAX_REJECT_RATE * 100} %)`
+          : "";
       return {
         class: "permanent",
-        reason: `${failure.rejected} of ${failure.read} records were rejected`,
+        reason: `${failure.rejected} of ${failure.read} records were rejected${split}`,
       };
+    }
   }
 }
 

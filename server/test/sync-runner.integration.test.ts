@@ -579,9 +579,10 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     ]);
   });
 
-  it("replays a unit's rejects without duplicating them", async () => {
+  it("replays a unit's rejects without duplicating them, and sums the nameless ones over its batches", async () => {
+    // 20 % without a name, spread over both batches: within their limit only if both batches count.
     const records = Array.from({ length: 1500 }, (_, index) =>
-      product(`22${String(index).padStart(5, "0")}`, 1, 1, index < 10 ? "" : undefined),
+      product(`22${String(index).padStart(5, "0")}`, 1, 1, index % 5 === 0 ? "" : undefined),
     );
     let destroyed = false;
     const { adapter } = fakeAdapter("replay-rejects", [{ spec: spec(1), records }], {
@@ -595,15 +596,15 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     const rejects = () =>
       database.db.select().from(syncRejects).where(eq(syncRejects.source, "replay-rejects"));
     await tick(adapter);
-    expect((await units("replay-rejects"))[0]).toMatchObject({ status: "running", rejectedCount: 10 });
-    expect(await rejects()).toHaveLength(10);
+    expect((await units("replay-rejects"))[0]).toMatchObject({ status: "running", rejectedCount: 200 });
+    expect(await rejects()).toHaveLength(200);
     await tick(adapter);
     expect((await units("replay-rejects"))[0]).toMatchObject({
       status: "applied",
       readCount: 1500,
-      rejectedCount: 10,
+      rejectedCount: 300,
     });
-    expect(await rejects()).toHaveLength(10);
+    expect(await rejects()).toHaveLength(300);
   });
 
   it("records a unit discovered after a later one as an open gap, with one alert", async () => {
@@ -753,7 +754,11 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
       .where(eq(syncRejects.source, "nameless"));
     expect(reasons.filter((row) => row.reason === "no_name")).toHaveLength(46);
     expect(alertsFor("nameless")).toEqual([
-      expect.objectContaining({ unit_id: "u2", detail: "26 of 100 records were rejected" }),
+      expect.objectContaining({
+        unit_id: "u2",
+        detail:
+          "26 of 100 records were rejected (26 without a name, limit 25 %; 0 for other reasons, limit 5 %)",
+      }),
     ]);
   });
 
@@ -782,7 +787,8 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
       status: "quarantined",
       readCount: 1000,
       rejectedCount: 40,
-      lastError: "40 of 40 records were rejected",
+      lastError:
+        "40 of 40 records were rejected (40 without a name, limit 25 %; 0 for other reasons, limit 5 %)",
     });
   });
 

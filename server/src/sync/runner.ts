@@ -374,6 +374,7 @@ async function runUnit<Raw>(
       kind: "reject_rate",
       read: processed,
       rejected: counts.rejected,
+      nameless: counts.nameless,
     });
     log.error("[Sync] Unit quarantined for its reject rate", { ...logContext, ...counts });
     return quarantine(unit.attempts + 1, reason.class === "permanent" ? reason.reason : "reject rate");
