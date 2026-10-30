@@ -8,7 +8,13 @@ import type { Alert } from "../src/sync/alerts.ts";
 import { advisoryLocks, pinnedConnection, type SyncConnection } from "../src/sync/connection.ts";
 import { SyncFailure } from "../src/sync/failures.ts";
 import { type SourceAdapter, sourceRunner } from "../src/sync/runner.ts";
-import { LATE_UNIT_REASON, type SyncUnit, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
+import {
+  LATE_UNIT_REASON,
+  type SyncUnit,
+  syncStoreFor,
+  UNCOVERED_REASON,
+  type UnitSpec,
+} from "../src/sync/store.ts";
 import { runTick } from "../src/sync/tick.ts";
 import { migrationsFolder, startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -647,6 +653,90 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
         detail: LATE_UNIT_REASON,
       },
     ]);
+  });
+
+  it("records time no unit covers as an open gap, once, with an alert", async () => {
+    const { adapter } = fakeAdapter("uncovered", [{ spec: spec(5), records: [] }]);
+    const plan = adapter.plan.bind(adapter);
+    adapter.plan = async (cursor, signal) => ({
+      units: (await plan(cursor, signal)) as UnitSpec[],
+      gaps: [{ from: day(3), to: day(5) }],
+    });
+    await tick(adapter);
+    await tick(adapter);
+    const gap = {
+      from: day(3).toISOString(),
+      to: day(5).toISOString(),
+      unit_id: `gap-${day(3).toISOString()}-${day(5).toISOString()}`,
+      reason: UNCOVERED_REASON,
+    };
+    expect(await source("uncovered")).toMatchObject({ cursor: "c5", openGaps: [gap] });
+    expect(alertsFor("uncovered").filter((alert) => alert.kind === "open_gap")).toEqual([
+      {
+        kind: "open_gap",
+        source: "uncovered",
+        unit_id: gap.unit_id,
+        from: gap.from,
+        to: gap.to,
+        detail: UNCOVERED_REASON,
+      },
+    ]);
+  });
+
+  it("only updates foods already stored for records out of scope, and records nothing else for them", async () => {
+    const foreign = (code: string, rev: number, kcal: number, name?: string): Raw => ({
+      ...product(code, rev, kcal, name),
+      countries_tags: ["en:france"],
+    });
+    const { adapter } = fakeAdapter("scoped", [
+      { spec: spec(1), records: [product("8501", 1, 100)] },
+      {
+        spec: spec(2),
+        records: [
+          // Stored, and now sold only in France: updated and taken out of scope.
+          foreign("8501", 2, 120),
+          // Never stored: not inserted.
+          foreign("8502", 1, 50),
+          // Never stored and broken: not recorded as a reject.
+          foreign("8503", 1, 50, ""),
+        ],
+      },
+    ]);
+    adapter.scope = (raw) => ({
+      source: "off",
+      sourceId: typeof raw.code === "string" ? raw.code : null,
+      inScope: (raw.countries_tags ?? []).includes("en:ireland"),
+    });
+    await tick(adapter);
+    const rows = await offFoods("850");
+    expect(rows.map((row) => [row.sourceId, row.energyKcal, row.inScope])).toEqual([["8501", 120, false]]);
+    expect((await units("scoped"))[1]).toMatchObject({
+      status: "applied",
+      readCount: 3,
+      updatedCount: 1,
+      insertedCount: 0,
+      rejectedCount: 0,
+    });
+    expect(await database.db.select().from(syncRejects).where(eq(syncRejects.source, "scoped"))).toEqual([]);
+  });
+
+  it("closes the open gaps a snapshot covers when it is applied", async () => {
+    const store = syncStoreFor(database.db);
+    await store.ensureSource("snapshot");
+    await store.plan(
+      "snapshot",
+      [],
+      [
+        { from: day(1), to: day(2) },
+        { from: day(10), to: day(12) },
+      ],
+    );
+    const { adapter } = fakeAdapter("snapshot", [
+      { spec: { unit_id: "seed", cursor: "s1", range_to: day(5) }, records: [] },
+    ]);
+    adapter.snapshotAt = (unit) => unit.rangeTo;
+    await tick(adapter);
+    expect((await source("snapshot"))?.openGaps.map((gap) => gap.from)).toEqual([day(10).toISOString()]);
   });
 
   it("leaves a disabled source alone", async () => {

@@ -1,4 +1,6 @@
 import { type normalisers, sync } from "@macros/shared";
+import { and, eq, inArray } from "drizzle-orm";
+import { foods } from "../db/schema.ts";
 import { describeError, log } from "../log.ts";
 import type { Executor } from "../repository/index.ts";
 import { mergeSyncedFood } from "../repository/synced.ts";
@@ -6,6 +8,7 @@ import type { Alerter } from "./alerts.ts";
 import type { SyncConnection } from "./connection.ts";
 import { failureFromError, isConnectionLoss, SyncFailure } from "./failures.ts";
 import {
+  type GapSpec,
   PlanConflict,
   type PlanResult,
   type SyncSource,
@@ -26,10 +29,21 @@ export const BATCH_SIZE = 1_000;
 export interface SourceAdapter<Raw> {
   id: string;
   normaliserVersion: number;
-  plan(cursor: string | null, signal: AbortSignal): Promise<UnitSpec[]>;
+  // New units after the cursor, and time after the cursor that no unit covers (an open gap).
+  plan(
+    cursor: string | null,
+    signal: AbortSignal,
+  ): Promise<UnitSpec[] | { units: UnitSpec[]; gaps: GapSpec[] }>;
   read(unit: SyncUnit, signal: AbortSignal): AsyncIterable<Raw>;
   normalise(raw: Raw): normalisers.NormaliseResult;
   upstreamFreshness(signal: AbortSignal): Promise<Date | null>;
+  // Names a record and says whether it is in the source's scope. A record out of scope only updates a
+  // food already stored: it is never inserted, and its rejection is not recorded. Without this hook
+  // every record is in scope.
+  scope?(raw: Raw): { source: normalisers.SourceId; sourceId: string | null; inScope: boolean };
+  // The snapshot time of a unit that is a full snapshot. Applying it closes the open gaps that end
+  // before that time.
+  snapshotAt?(unit: SyncUnit): Date | null;
 }
 
 // The connection went away mid-unit. Nothing more is written on it; the unit stays running and the
@@ -75,8 +89,11 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
         await alertIfOpened(deps, counted, `Planning: ${detail}`);
       };
       let specs: UnitSpec[];
+      let uncovered: GapSpec[];
       try {
-        specs = await adapter.plan(source.cursor, connection.signal);
+        const listed = await adapter.plan(source.cursor, connection.signal);
+        specs = Array.isArray(listed) ? listed : listed.units;
+        uncovered = Array.isArray(listed) ? [] : listed.gaps;
       } catch (error) {
         if (connection.signal.aborted) {
           throw new ConnectionLost("The pinned connection was lost while planning", { cause: error });
@@ -86,7 +103,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       }
       let planned: PlanResult;
       try {
-        planned = await store.plan(adapter.id, specs);
+        planned = await store.plan(adapter.id, specs, uncovered);
       } catch (error) {
         if (!(error instanceof PlanConflict)) {
           throw databaseError(connection, error);
@@ -97,10 +114,12 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       if (planned.added > 0) {
         log.info("[Sync] Planned new units", { ...logContext, units: planned.added });
       }
-      for (const gap of planned.late) {
-        log.error("[Sync] Unit discovered after a later unit; recorded as an open gap", {
+      for (const gap of [...planned.late, ...planned.gaps]) {
+        log.error("[Sync] Recorded an open gap", {
           ...logContext,
           unit_id: gap.unit_id,
+          from: gap.from,
+          to: gap.to,
         });
         await deps.alerter.send({
           kind: "open_gap",
@@ -335,6 +354,16 @@ async function runUnit<Raw>(
   let cursor: string | null = null;
   const outcome = await settle({ kind: "applied" }, async (txStore) => {
     cursor = (await txStore.finish(unit, "applied")).cursor;
+    const snapshotAt = adapter.snapshotAt?.(unit);
+    if (snapshotAt) {
+      const closed = await txStore.closeGaps(adapter.id, snapshotAt);
+      if (closed.length > 0) {
+        log.info("[Sync] A snapshot closed open gaps", {
+          ...logContext,
+          gaps: closed.map((gap) => gap.unit_id),
+        });
+      }
+    }
   });
   log.info("[Sync] Unit applied", { ...logContext, ...counts, cursor });
   return outcome;
@@ -392,7 +421,29 @@ async function applyBatch<Raw>(
   return db.transaction(async (tx) => {
     const counts: UnitCounts = { read: batch.length, inserted: 0, updated: 0, unchanged: 0, rejected: 0 };
     const rejects = [];
-    for (const raw of batch) {
+    const scopes = adapter.scope ? batch.map((raw) => adapter.scope?.(raw)) : [];
+    const stored = new Set<string>();
+    for (const source of new Set(scopes.flatMap((scope) => (scope ? [scope.source] : [])))) {
+      const outside = scopes.flatMap((scope) =>
+        scope?.source === source && !scope.inScope && scope.sourceId ? [scope.sourceId] : [],
+      );
+      if (outside.length === 0) {
+        continue;
+      }
+      const rows = await tx
+        .select({ sourceId: foods.sourceId })
+        .from(foods)
+        .where(and(eq(foods.kind, "synced"), eq(foods.source, source), inArray(foods.sourceId, outside)));
+      for (const row of rows) {
+        stored.add(`${source}:${row.sourceId}`);
+      }
+    }
+    for (const [index, raw] of batch.entries()) {
+      const scope = scopes[index];
+      // Out of scope and not stored: nothing to update, and its problems are not ours to record.
+      if (scope && !scope.inScope && !stored.has(`${scope.source}:${scope.sourceId}`)) {
+        continue;
+      }
       let result: normalisers.NormaliseResult;
       try {
         result = adapter.normalise(raw);

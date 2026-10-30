@@ -75,10 +75,20 @@ function jsonWithoutNul(value: unknown): unknown {
   return value;
 }
 
+// Time after the cursor that no unit covers, as the adapter's planner finds it.
+export interface GapSpec {
+  from: Date;
+  to: Date;
+}
+
+export const UNCOVERED_REASON = "No unit covers this time; a re-seed closes it";
+
 export interface PlanResult {
   added: number;
   // Gaps recorded by this plan for units discovered after a later unit.
   late: OpenGap[];
+  // Gaps recorded by this plan for time no unit covers.
+  gaps: OpenGap[];
 }
 
 export interface RejectRow {
@@ -134,10 +144,14 @@ export function syncStoreFor(executor: Executor) {
     // that unit and move the cursor out of order, so it is recorded as an open gap instead. A unit is
     // late when the listing puts it before a stored unit, or when its range starts before the latest
     // stored or accepted range. A unit already recorded as a gap is never inserted.
-    async plan(source: string, specs: readonly UnitSpec[]): Promise<PlanResult> {
+    async plan(
+      source: string,
+      specs: readonly UnitSpec[],
+      uncovered: readonly GapSpec[] = [],
+    ): Promise<PlanResult> {
       const unique = dedupeSpecs(specs);
-      if (unique.length === 0) {
-        return { added: 0, late: [] };
+      if (unique.length === 0 && uncovered.length === 0) {
+        return { added: 0, late: [], gaps: [] };
       }
       return executor.transaction(async (tx) => {
         const [current] = await tx
@@ -175,14 +189,26 @@ export function syncStoreFor(executor: Executor) {
           fresh.push(spec);
           bound = Math.max(bound, start ?? -Infinity);
         }
-        if (late.length > 0) {
+        const gaps: OpenGap[] = [];
+        for (const gap of uncovered) {
+          const unitId = `gap-${gap.from.toISOString()}-${gap.to.toISOString()}`;
+          if (!gapped.has(unitId) && !gaps.some((known) => known.unit_id === unitId)) {
+            gaps.push({
+              from: gap.from.toISOString(),
+              to: gap.to.toISOString(),
+              unit_id: unitId,
+              reason: UNCOVERED_REASON,
+            });
+          }
+        }
+        if (late.length > 0 || gaps.length > 0) {
           await tx
             .update(syncSources)
-            .set({ openGaps: [...current.openGaps, ...late], updatedAt: new Date() })
+            .set({ openGaps: [...current.openGaps, ...late, ...gaps], updatedAt: new Date() })
             .where(eq(syncSources.source, source));
         }
         if (fresh.length === 0) {
-          return { added: 0, late };
+          return { added: 0, late, gaps };
         }
         const [{ max } = { max: 0 }] = await tx
           .select({ max: sql<number>`coalesce(max(${syncUnits.seq}), 0)` })
@@ -204,7 +230,7 @@ export function syncStoreFor(executor: Executor) {
             })),
           )
           .returning({ id: syncUnits.id });
-        return { added: rows.length, late };
+        return { added: rows.length, late, gaps };
       });
     },
 
@@ -343,6 +369,31 @@ export function syncStoreFor(executor: Executor) {
           .where(eq(syncSources.source, source))
           .returning();
         return { source: updated ?? current, opened: next.alert };
+      });
+    },
+
+    // A snapshot applied at `snapshotAt` closes every open gap that ends before it (SDD 11.3). A gap
+    // without a time range stays open. Returns the gaps it closed.
+    async closeGaps(source: string, snapshotAt: Date): Promise<OpenGap[]> {
+      return executor.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(syncSources)
+          .where(eq(syncSources.source, source))
+          .for("update");
+        const closed = (current?.openGaps ?? []).filter(
+          (gap) => gap.to !== null && new Date(gap.to).getTime() < snapshotAt.getTime(),
+        );
+        if (closed.length > 0) {
+          await tx
+            .update(syncSources)
+            .set({
+              openGaps: current?.openGaps.filter((gap) => !closed.includes(gap)),
+              updatedAt: new Date(),
+            })
+            .where(eq(syncSources.source, source));
+        }
+        return closed;
       });
     },
 

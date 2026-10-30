@@ -1,7 +1,13 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { syncRejects, syncUnits } from "../src/db/schema.ts";
-import { LATE_UNIT_REASON, PlanConflict, syncStoreFor, type UnitSpec } from "../src/sync/store.ts";
+import {
+  LATE_UNIT_REASON,
+  PlanConflict,
+  syncStoreFor,
+  UNCOVERED_REASON,
+  type UnitSpec,
+} from "../src/sync/store.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 const unit = (n: number, extra: Partial<UnitSpec> = {}): UnitSpec => ({
@@ -48,8 +54,8 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
   });
 
   it("plans units in order and ignores units it already has", async () => {
-    expect(await store().plan("off", [unit(1), unit(2), unit(3)])).toEqual({ added: 3, late: [] });
-    expect(await store().plan("off", [unit(2), unit(3), unit(4)])).toEqual({ added: 1, late: [] });
+    expect(await store().plan("off", [unit(1), unit(2), unit(3)])).toEqual({ added: 3, late: [], gaps: [] });
+    expect(await store().plan("off", [unit(2), unit(3), unit(4)])).toEqual({ added: 1, late: [], gaps: [] });
     const rows = await database.db.select().from(syncUnits).orderBy(syncUnits.seq);
     expect(rows.map((row) => [row.unitId, row.seq, row.status])).toEqual([
       ["delta-1", 1, "pending"],
@@ -131,7 +137,7 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
 
   it("records a unit discovered after a later one as an open gap, and keeps every sequence", async () => {
     await store().ensureSource("late");
-    expect(await store().plan("late", [unit(1), unit(3)])).toEqual({ added: 2, late: [] });
+    expect(await store().plan("late", [unit(1), unit(3)])).toEqual({ added: 2, late: [], gaps: [] });
     const gap = {
       from: "2026-10-02T00:00:00.000Z",
       to: "2026-10-03T00:00:00.000Z",
@@ -141,9 +147,10 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     expect(await store().plan("late", [unit(1), unit(2), unit(3), unit(4)])).toEqual({
       added: 1,
       late: [gap],
+      gaps: [],
     });
     // A replan finds the same late unit, but records and reports it once.
-    expect(await store().plan("late", [unit(2), unit(3), unit(4)])).toEqual({ added: 0, late: [] });
+    expect(await store().plan("late", [unit(2), unit(3), unit(4)])).toEqual({ added: 0, late: [], gaps: [] });
     const rows = await database.db
       .select()
       .from(syncUnits)
@@ -176,6 +183,7 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
           reason: LATE_UNIT_REASON,
         },
       ],
+      gaps: [],
     });
     // A later range listed before an earlier one: the earlier one is late.
     expect(await store().plan("late-alone", [unit(5), unit(4)])).toMatchObject({
@@ -198,13 +206,44 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
       { unit_id: "snap-2", from: null, to: null },
     ]);
     // Listed alone and with no range, only the recorded gap shows it is late.
-    expect(await store().plan("gapped", [bare(2)])).toEqual({ added: 0, late: [] });
+    expect(await store().plan("gapped", [bare(2)])).toEqual({ added: 0, late: [], gaps: [] });
     expect(await store().unit("gapped", "snap-2")).toBeNull();
+  });
+
+  it("records uncovered time once as an open gap, and a snapshot closes the gaps before it", async () => {
+    await store().ensureSource("uncovered");
+    const day = (n: number) => new Date(Date.UTC(2026, 9, n));
+    const first = await store().plan(
+      "uncovered",
+      [],
+      [
+        { from: day(1), to: day(2) },
+        { from: day(1), to: day(2) },
+        { from: day(8), to: day(9) },
+      ],
+    );
+    expect(first.gaps.map((gap) => [gap.from, gap.to, gap.reason])).toEqual([
+      [day(1).toISOString(), day(2).toISOString(), UNCOVERED_REASON],
+      [day(8).toISOString(), day(9).toISOString(), UNCOVERED_REASON],
+    ]);
+    expect((await store().plan("uncovered", [], [{ from: day(1), to: day(2) }])).gaps).toEqual([]);
+    // A gap ending exactly at the snapshot stays open; only a later snapshot covers it.
+    expect((await store().closeGaps("uncovered", day(2))).map((gap) => gap.from)).toEqual([]);
+    expect((await store().closeGaps("uncovered", day(5))).map((gap) => gap.from)).toEqual([
+      day(1).toISOString(),
+    ]);
+    expect((await store().source("uncovered"))?.openGaps.map((gap) => gap.from)).toEqual([
+      day(8).toISOString(),
+    ]);
   });
 
   it("gives a unit listed twice one sequence, and refuses conflicting repeats", async () => {
     await store().ensureSource("dupes");
-    expect(await store().plan("dupes", [unit(1), unit(1), unit(2)])).toEqual({ added: 2, late: [] });
+    expect(await store().plan("dupes", [unit(1), unit(1), unit(2)])).toEqual({
+      added: 2,
+      late: [],
+      gaps: [],
+    });
     const rows = await database.db
       .select()
       .from(syncUnits)
