@@ -81,14 +81,17 @@ export function planDeltas(
   }
 
   const { units: all, ignored } = parseDeltaIndex(index, baseUrl);
-  const units = all.filter((unit) => unit.to > Number(cursor));
+  const units: DeltaUnit[] = [];
   const gaps: DeltaGap[] = [];
   let covered = Number(cursor);
-  for (const unit of units) {
+  for (const unit of all.filter((candidate) => candidate.to > Number(cursor))) {
     if (unit.from > covered) {
       gaps.push({ from: covered, to: unit.from });
     }
     covered = Math.max(covered, unit.to);
+    // The cursor after a unit is the end of all time covered so far, so a range nested in an earlier
+    // one never moves it back.
+    units.push({ ...unit, cursor: String(covered) });
   }
   const newest_at = all.length === 0 ? null : Math.max(...all.map((unit) => unit.to));
   return { ok: true, value: { units, gaps, newest_at, ignored } };

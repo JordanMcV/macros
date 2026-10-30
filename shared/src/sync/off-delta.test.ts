@@ -78,6 +78,16 @@ describe("planDeltas", () => {
     expect(plan(missingMiddle, "1792737062").gaps).toEqual([{ from: 1792910432, to: 1792997789 }]);
   });
 
+  it("never moves the cursor back over a range nested in an earlier one", () => {
+    const nested = ["openfoodfacts_products_100_400.json.gz", "openfoodfacts_products_200_300.json.gz"].join(
+      "\n",
+    );
+    expect(plan(nested, "50").units.map((unit) => [unit.unit_id, unit.cursor])).toEqual([
+      ["openfoodfacts_products_100_400.json.gz", "400"],
+      ["openfoodfacts_products_200_300.json.gz", "400"],
+    ]);
+  });
+
   it("reports the newest upstream time", () => {
     expect(plan(index, "1792737062").newest_at).toBe(1793168139);
     expect(plan("", "1792737062")).toEqual({ units: [], gaps: [], newest_at: null, ignored: [] });
