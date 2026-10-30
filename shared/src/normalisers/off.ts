@@ -184,15 +184,20 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
   }
   // Label values that neither reader can see mean the format has moved on, not that the product lost
   // its nutrition. A rejection keeps the stored values, and many of them trip the 5 % rule.
-  if (
-    !fields.some((field) => read(field, preparation) !== null) &&
-    hasLabelInput(product.nutrition, fields)
-  ) {
+  // A label value that the chosen reader cannot see means the format has moved on, not that the
+  // product lost it: rejecting keeps the stored values, and many rejects trip the 5 % rule. Energy and
+  // salt count as groups, because OFF may carry a label value under another field of the group.
+  const unread = FIELD_GROUPS.filter(
+    (group) =>
+      group.some((field) => labelFields(product.nutrition, preparation).has(field)) &&
+      !group.some((field) => read(field, preparation) !== null),
+  );
+  if (unread.length > 0) {
     return reject(
       "off",
       code,
       "unparseable_value",
-      "The record has label nutrition this normaliser cannot read",
+      `The record has label values this normaliser cannot read: ${unread.map((group) => group.join("/")).join(", ")}`,
     );
   }
 
@@ -362,23 +367,37 @@ function aggregatedNutrition(
   };
 }
 
-// Whether an input set from the label or the manufacturer gives a value for any field we read.
-function hasLabelInput(nutrition: OffProduct["nutrition"], fields: readonly string[]): boolean {
+const FIELD_GROUPS: ReadonlyArray<readonly string[]> = [
+  ["energy-kcal", "energy-kj", "energy"],
+  ["fat"],
+  ["saturated-fat"],
+  ["carbohydrates"],
+  ["sugars"],
+  ["fiber"],
+  ["proteins"],
+  ["salt", "sodium"],
+];
+
+// The fields that an input set from the label or the manufacturer gives a value for, in the chosen
+// preparation.
+function labelFields(nutrition: OffProduct["nutrition"], preparation: Preparation): Set<string> {
+  const found = new Set<string>();
   const sets =
     nutrition && typeof nutrition === "object" && Array.isArray(nutrition.input_sets)
       ? nutrition.input_sets
       : [];
-  return sets.some((set) => {
-    const nutrients = set && typeof set === "object" && set.source !== "estimate" ? set.nutrients : null;
-    return (
-      !!nutrients &&
-      typeof nutrients === "object" &&
-      fields.some((field) => {
-        const entry = Object.hasOwn(nutrients, field) ? nutrients[field] : null;
-        return !!entry && typeof entry === "object" && entry.value !== undefined && entry.value !== null;
-      })
-    );
-  });
+  for (const set of sets) {
+    if (!set || typeof set !== "object" || set.source === "estimate" || set.preparation !== preparation) {
+      continue;
+    }
+    const nutrients = set.nutrients && typeof set.nutrients === "object" ? set.nutrients : {};
+    for (const [field, entry] of Object.entries(nutrients)) {
+      if (entry && typeof entry === "object" && entry.value !== undefined && entry.value !== null) {
+        found.add(field);
+      }
+    }
+  }
+  return found;
 }
 
 // Absent values are null. A value that is present but not a finite number is INVALID.

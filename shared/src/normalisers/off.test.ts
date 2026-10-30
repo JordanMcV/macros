@@ -280,7 +280,9 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
     expect(normaliseOff(unreadable)).toMatchObject({
       kind: "rejection",
       reason: "unparseable_value",
-      detail: "The record has label nutrition this normaliser cannot read",
+      detail: expect.stringMatching(
+        /^The record has label values this normaliser cannot read: energy-kcal\/energy-kj\/energy, fat, /,
+      ),
     });
   });
 
@@ -300,10 +302,41 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
       nutrients: { "saturated-fat": { value: 0.1 } },
     });
     aggregated["saturated-fat"] = { unit: "g", value: 0.1, source: "packaging", source_index: 2 };
-    const result = food(normaliseOff(misattributed));
-    expect(result.nutrients.fat_g).toBeNull();
-    expect(result.nutrients.saturates_g).toBeNull();
-    expect(result.nutrients.energy_kcal).toBe(374);
+    // Neither is counted, so the label's own fat and saturates go unread, and the record is refused.
+    expect(normaliseOff(misattributed)).toMatchObject({
+      kind: "rejection",
+      detail: "The record has label values this normaliser cannot read: fat, saturated-fat",
+    });
+  });
+
+  it("rejects a record when any one label value cannot be read", () => {
+    const partly = structuredClone(deltaOatsSchema1004);
+    const aggregated = partly.nutrition?.aggregated_set?.nutrients;
+    if (aggregated) {
+      delete aggregated.fat;
+    }
+    expect(normaliseOff(partly)).toMatchObject({
+      kind: "rejection",
+      reason: "unparseable_value",
+      detail: "The record has label values this normaliser cannot read: fat",
+    });
+  });
+
+  it("accepts a label energy or salt read through another field of its group", () => {
+    const viaKj = structuredClone(deltaOatsSchema1004);
+    const aggregated = viaKj.nutrition?.aggregated_set?.nutrients;
+    if (aggregated) {
+      // The label's kcal reaches the aggregate only as kJ, and its sodium only as salt.
+      delete aggregated["energy-kcal"];
+      aggregated.salt = { unit: "g", value: 0.02, source: "packaging", source_index: 0 };
+      delete aggregated.sodium;
+    }
+    const input = viaKj.nutrition?.input_sets?.[0]?.nutrients;
+    if (input) {
+      input["energy-kj"] = { unit: "kJ", value: 1565 };
+      input.salt = { unit: "g", value: 0.02 };
+    }
+    expect(normaliseOff(viaKj)).toMatchObject({ kind: "food", nutrients: { energy_kj: 1565, salt_g: 0.02 } });
   });
 
   it("does not count a value OFF only computed", () => {
