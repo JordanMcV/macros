@@ -184,7 +184,7 @@ describe("duckdbSeedReader", () => {
     });
     expect(failureFromError(await read(short).catch((error: unknown) => error))).toEqual({
       kind: "seed_check",
-      problems: [`2.0 GB free in ${tempDir}, under the 10 GB the seed needs`],
+      problems: [`2.0 GiB free in ${tempDir}, under the 10 GiB the seed needs`],
     });
 
     const info = vi.spyOn(log, "info");

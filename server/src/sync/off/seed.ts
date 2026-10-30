@@ -175,7 +175,7 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
         throw new SyncFailure({
           kind: "seed_check",
           problems: [
-            `${(free / 1024 ** 3).toFixed(1)} GB free in ${deps.tempDir}, under the ${Math.round(minFree / 1024 ** 3)} GB the seed needs`,
+            `${(free / 1024 ** 3).toFixed(1)} GiB free in ${deps.tempDir}, under the ${Math.round(minFree / 1024 ** 3)} GiB the seed needs`,
           ],
         });
       }
