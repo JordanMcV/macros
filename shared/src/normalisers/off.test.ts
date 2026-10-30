@@ -8,6 +8,8 @@ import {
   deltaImpossible,
   deltaNoCode,
   deltaNoName,
+  deltaOatsSchema1004,
+  deltaSmoothieSchema1004,
   parquetBeans,
   parquetMilk,
 } from "./fixtures/off.ts";
@@ -144,6 +146,105 @@ describe("normaliseOff on delta records", () => {
   it("treats a missing rev as zero", () => {
     const { rev: _rev, ...noRev } = deltaBread;
     expect(food(normaliseOff(noRev)).source_revision).toBe("001792800000.0000000000");
+  });
+});
+
+describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
+  it("reads label values from the aggregated set and derives the rest", () => {
+    const result = food(normaliseOff(deltaOatsSchema1004));
+    expect(result).toMatchObject({
+      normaliser_version: 2,
+      basis: "mass",
+      preparation: "as_sold",
+      nutrients: {
+        energy_kcal: 374,
+        fat_g: 8,
+        saturates_g: 1.5,
+        carbohydrate_g: 60,
+        // OFF's estimate from ingredients is not a declared value.
+        sugars_g: null,
+        fibre_g: 9,
+        protein_g: 11,
+        salt_g: 0.02,
+      },
+    });
+    // kJ was computed by OFF, and salt from sodium: both are derived here, and marked so.
+    expect(result.nutrients.energy_kj).toBeCloseTo(1565, 0);
+    expect(result.nutrient_meta.energy_kj?.qualifier).toBe("derived");
+    expect(result.nutrient_meta.salt_g).toMatchObject({
+      source_field: "nutrition.aggregated_set.sodium",
+      qualifier: "derived",
+    });
+    expect(result.nutrient_meta.fat_g).toEqual({
+      source_field: "nutrition.aggregated_set.fat",
+      original_unit: "g",
+      qualifier: null,
+      preparation: "as_sold",
+    });
+  });
+
+  it("takes a volume basis from values OFF scaled from a serving to 100 ml", () => {
+    expect(food(normaliseOff(deltaSmoothieSchema1004))).toMatchObject({
+      basis: "volume",
+      nutrients: { energy_kcal: 60, sugars_g: 12, carbohydrate_g: 13 },
+      in_scope: true,
+    });
+  });
+
+  it("reads prepared values with the basis of their set", () => {
+    const prepared = structuredClone(deltaSmoothieSchema1004);
+    if (prepared.nutrition?.aggregated_set) {
+      prepared.nutrition.aggregated_set.preparation = "prepared";
+      prepared.nutrition.aggregated_set.per = "100g";
+    }
+    expect(food(normaliseOff(prepared))).toMatchObject({ basis: "mass", preparation: "prepared" });
+  });
+
+  it("rejects a set that is not per 100 g or 100 ml", () => {
+    const perServing = structuredClone(deltaSmoothieSchema1004);
+    if (perServing.nutrition?.aggregated_set) {
+      perServing.nutrition.aggregated_set.per = "serving";
+    }
+    expect(normaliseOff(perServing)).toMatchObject({ kind: "rejection", reason: "unknown_basis" });
+  });
+
+  it("rejects a value in a unit it does not know", () => {
+    const odd = structuredClone(deltaSmoothieSchema1004);
+    const sugars = odd.nutrition?.aggregated_set?.nutrients?.sugars;
+    if (sugars) {
+      sugars.unit = "oz";
+    }
+    expect(normaliseOff(odd)).toMatchObject({
+      kind: "rejection",
+      reason: "unparseable_value",
+      detail: "Invalid values for sugars",
+    });
+  });
+
+  it("falls back to nutriments when the aggregated set has only estimates", () => {
+    const estimated = {
+      ...deltaBread,
+      nutrition: {
+        input_sets: [
+          { source: "estimate", per: "100g", preparation: "as_sold", nutrients: { sugars: { value: 1 } } },
+        ],
+        aggregated_set: {
+          per: "100g",
+          preparation: "as_sold",
+          nutrients: { sugars: { unit: "g", value: 1, source: "estimate", source_index: 0 } },
+        },
+      },
+    };
+    expect(food(normaliseOff(estimated)).nutrients).toMatchObject({ energy_kcal: 238, sugars_g: 2.7 });
+  });
+
+  it("does not count a value OFF only computed", () => {
+    const computedOnly = structuredClone(deltaSmoothieSchema1004);
+    const input = computedOnly.nutrition?.input_sets?.[0]?.nutrients;
+    if (input) {
+      input.sugars = { unit: "g", value_computed: 30 };
+    }
+    expect(food(normaliseOff(computedOnly)).nutrients.sugars_g).toBeNull();
   });
 });
 

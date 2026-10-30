@@ -12,7 +12,7 @@ import {
   reject,
 } from "./food.ts";
 
-export const OFF_NORMALISER_VERSION = 1;
+export const OFF_NORMALISER_VERSION = 2;
 
 // Field names follow the Open Food Facts product schema
 // (https://openfoodfacts.github.io/documentation/docs/Product-Opener/schemas/schemas/product/) and
@@ -22,6 +22,10 @@ export const OFF_NORMALISER_VERSION = 1;
 // The delta JSONL uses those flat names. The Hugging Face Parquet export
 // (huggingface.co/datasets/openfoodfacts/product-database, food.parquet) stores `product_name` as a
 // list of {lang, text} and `nutriments` as a list of {name, value, 100g, unit, prepared_*} structs.
+// Since product schema 1004 (seen in the deltas on 2026-10-30) a record carries `nutrition` instead
+// of `nutriments`: `input_sets` as entered, per source, preparation and basis, and `aggregated_set`,
+// which OFF reduces to per 100 g or 100 ml in g, kJ and kcal, naming the input set each value came
+// from. Version 2 reads `aggregated_set` when it has label values, and `nutriments` otherwise.
 // Raw records are untrusted, so every field is read defensively.
 export interface OffLocalisedText {
   lang?: string | null;
@@ -40,6 +44,27 @@ export interface OffNutrimentEntry {
   prepared_unit?: string | null;
 }
 
+export interface OffNutrientValue {
+  value?: number | string | null;
+  value_computed?: number | null;
+  unit?: string | null;
+  modifier?: string | null;
+  source?: string | null;
+  source_index?: number | null;
+}
+
+export interface OffNutrientSet {
+  source?: string | null;
+  preparation?: string | null;
+  per?: string | null;
+  nutrients?: Record<string, OffNutrientValue | null> | null;
+}
+
+export interface OffNutrition {
+  input_sets?: Array<OffNutrientSet | null> | null;
+  aggregated_set?: OffNutrientSet | null;
+}
+
 export interface OffProduct {
   code?: string | null;
   product_name?: string | OffLocalisedText[] | null;
@@ -47,6 +72,7 @@ export interface OffProduct {
   brands?: string | null;
   countries_tags?: string[] | null;
   nutriments?: Record<string, number | string | null> | OffNutrimentEntry[] | null;
+  nutrition?: OffNutrition | null;
   serving_size?: string | null;
   serving_quantity?: string | number | null;
   serving_quantity_unit?: string | null;
@@ -89,6 +115,8 @@ type Parsed<T> = T | null | typeof INVALID;
 interface Reading {
   value: number;
   unit: string | null;
+  // The source field for the metadata, when it is not `<field>_100g`.
+  field?: string;
 }
 
 export function offRevision(lastModified: number, rev: number): string {
@@ -126,16 +154,35 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     );
   }
 
-  const read = nutrimentReader(product.nutriments);
   const fields = ["energy", ...FIELDS.map(([field]) => field)];
-  const hasValues = (state: Preparation) => fields.some((field) => read(field, state) !== null);
-  const preparation: Preparation = !hasValues("as_sold") && hasValues("prepared") ? "prepared" : "as_sold";
+  const aggregated = aggregatedNutrition(product.nutrition, fields);
+  let read: (field: string, preparation: Preparation) => Parsed<Reading>;
+  let preparation: Preparation;
+  let foodBasis: Basis | null;
+  if (aggregated === INVALID) {
+    return reject(
+      "off",
+      code,
+      "unknown_basis",
+      "The nutrition set is not per 100 g or 100 ml, as sold or prepared",
+    );
+  }
+  if (aggregated !== null) {
+    read = (field) => aggregated.read(field);
+    preparation = aggregated.preparation;
+    foodBasis = aggregated.basis;
+  } else {
+    const legacy = nutrimentReader(product.nutriments);
+    const hasValues = (state: Preparation) => fields.some((field) => legacy(field, state) !== null);
+    read = legacy;
+    preparation = !hasValues("as_sold") && hasValues("prepared") ? "prepared" : "as_sold";
+    foodBasis = preparation === "as_sold" ? packBasis(product) : preparedBasis(product);
+  }
   const invalid = fields.filter((field) => read(field, preparation) === INVALID);
   if (invalid.length > 0) {
     return reject("off", code, "unparseable_value", `Invalid values for ${invalid.join(", ")}`);
   }
 
-  const foodBasis = preparation === "as_sold" ? packBasis(product) : preparedBasis(product);
   if (foodBasis === null) {
     return reject(
       "off",
@@ -173,7 +220,7 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
         draft,
         key,
         key === "sodium_mg" ? reading.value * 1000 : reading.value,
-        field,
+        reading.field ?? field,
         reading,
         preparation,
       );
@@ -188,7 +235,7 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     draft.declared.energy_kj === undefined &&
     draft.declared.energy_kcal === undefined
   ) {
-    declare(draft, "energy_kj", energy.value, "energy", energy, preparation);
+    declare(draft, "energy_kj", energy.value, energy.field ?? "energy", energy, preparation);
   }
 
   return finishFood(draft);
@@ -204,7 +251,7 @@ function declare(
 ): void {
   draft.declared[key] = value;
   const meta: NutrientMeta = {
-    source_field: `${field}${preparation === "prepared" ? "_prepared" : ""}_100g`,
+    source_field: reading.field ?? `${field}${preparation === "prepared" ? "_prepared" : ""}_100g`,
     original_unit: reading.unit ?? STANDARD_UNIT[field] ?? "g",
     qualifier: null,
     preparation,
@@ -220,6 +267,74 @@ function productName(product: OffProduct): string | null {
     return cleanText(pick?.text);
   }
   return cleanText(product.product_name_en) ?? cleanText(product.product_name);
+}
+
+// Units OFF uses in `aggregated_set`, to the unit `<field>_100g` would use: g for masses, kJ or kcal
+// for energy.
+const AGGREGATED_SCALE: Record<string, Record<string, number>> = {
+  "energy-kcal": { kcal: 1 },
+  "energy-kj": { kj: 1 },
+  energy: { kj: 1 },
+};
+const MASS_SCALE: Record<string, number> = { g: 1, mg: 0.001, µg: 0.000_001, mcg: 0.000_001 };
+
+// The label values of `nutrition.aggregated_set`, or null when it has none (the caller then reads
+// `nutriments`), or INVALID when its basis or preparation is not one this normaliser knows. A value
+// counts only when its input set gave it (`value`, not just `value_computed`) and its source is not
+// OFF's estimate from ingredients; anything derived is derived again here, and marked so.
+function aggregatedNutrition(
+  nutrition: OffProduct["nutrition"],
+  fields: readonly string[],
+):
+  | { basis: Basis; preparation: Preparation; read: (field: string) => Parsed<Reading> }
+  | null
+  | typeof INVALID {
+  const set = nutrition && typeof nutrition === "object" ? nutrition.aggregated_set : null;
+  const nutrients = set && typeof set === "object" ? set.nutrients : null;
+  if (!nutrients || typeof nutrients !== "object") {
+    return null;
+  }
+  const inputs = Array.isArray(nutrition?.input_sets) ? nutrition.input_sets : [];
+  const labelled = (field: string): OffNutrientValue | null => {
+    const entry = Object.hasOwn(nutrients, field) ? nutrients[field] : null;
+    if (!entry || typeof entry !== "object" || entry.source === "estimate") {
+      return null;
+    }
+    const input = typeof entry.source_index === "number" ? inputs[entry.source_index] : null;
+    const given = input?.nutrients && Object.hasOwn(input.nutrients, field) ? input.nutrients[field] : null;
+    return given && typeof given === "object" && given.value !== undefined && given.value !== null
+      ? entry
+      : null;
+  };
+  if (!fields.some((field) => labelled(field) !== null)) {
+    return null;
+  }
+  const basis = set?.per === "100g" ? "mass" : set?.per === "100ml" ? "volume" : null;
+  const preparation =
+    set?.preparation === "as_sold" || set?.preparation === "prepared" ? set.preparation : null;
+  if (basis === null || preparation === null) {
+    return INVALID;
+  }
+  return {
+    basis,
+    preparation,
+    read(field) {
+      const entry = labelled(field);
+      if (entry === null) {
+        return null;
+      }
+      const value = parseNumber(entry.value);
+      if (value === null || value === INVALID) {
+        return value;
+      }
+      const unit = cleanText(entry.unit, 20);
+      const scale = (AGGREGATED_SCALE[field] ?? MASS_SCALE)[unit?.toLowerCase() ?? ""];
+      if (scale === undefined) {
+        return INVALID;
+      }
+      return { value: value * scale, unit, field: `nutrition.aggregated_set.${field}` };
+    },
+  };
 }
 
 // Absent values are null. A value that is present but not a finite number is INVALID.

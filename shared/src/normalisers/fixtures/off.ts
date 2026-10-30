@@ -198,3 +198,102 @@ export const parquetMilk: OffProduct = {
     { name: "salt", "100g": 0.1, unit: "g" },
   ],
 };
+
+// Product schema 1004, as the deltas carry it since October 2026: `nutrition` replaces `nutriments`.
+// The label gave kcal, not kJ (OFF computed kJ), and sodium in mg; OFF's ingredient estimate adds
+// sugars, which must not count as declared.
+export const deltaOatsSchema1004: OffProduct = {
+  code: "5000000000101",
+  product_name: "Porridge Oats",
+  product_name_en: "Porridge Oats",
+  brands: "Hillside",
+  countries_tags: ["en:united-kingdom"],
+  product_quantity: "1000",
+  product_quantity_unit: "g",
+  serving_size: "40 g",
+  serving_quantity: "40",
+  serving_quantity_unit: "g",
+  last_modified_t: 1793341000,
+  rev: 12,
+  nutriments: {},
+  nutrition: {
+    input_sets: [
+      {
+        source: "packaging",
+        preparation: "as_sold",
+        per: "100g",
+        nutrients: {
+          "energy-kcal": { unit: "kcal", value: 374 },
+          "energy-kj": { unit: "kJ", value_computed: 1565 },
+          fat: { unit: "g", value: 8 },
+          "saturated-fat": { unit: "g", value: 1.5 },
+          carbohydrates: { unit: "g", value: 60 },
+          fiber: { unit: "g", value: 9 },
+          proteins: { unit: "g", value: 11 },
+          sodium: { unit: "mg", value: 8 },
+          salt: { unit: "mg", value_computed: 20 },
+        },
+      },
+      {
+        source: "estimate",
+        preparation: "as_sold",
+        per: "100g",
+        nutrients: { sugars: { unit: "g", value: 1.1, modifier: "~" } },
+      },
+    ],
+    aggregated_set: {
+      per: "100g",
+      preparation: "as_sold",
+      nutrients: {
+        "energy-kcal": { unit: "kcal", value: 374, source: "packaging", source_index: 0 },
+        "energy-kj": { unit: "kJ", value: 1565, source: "packaging", source_index: 0 },
+        fat: { unit: "g", value: 8, source: "packaging", source_index: 0 },
+        "saturated-fat": { unit: "g", value: 1.5, source: "packaging", source_index: 0 },
+        carbohydrates: { unit: "g", value: 60, source: "packaging", source_index: 0 },
+        sugars: { unit: "g", value: 1.1, modifier: "~", source: "estimate", source_index: 1 },
+        fiber: { unit: "g", value: 9, source: "packaging", source_index: 0 },
+        proteins: { unit: "g", value: 11, source: "packaging", source_index: 0 },
+        sodium: { unit: "g", value: 0.008, source: "packaging", source_index: 0 },
+        salt: { unit: "g", value: 0.02, modifier: "~", source: "packaging", source_index: 0 },
+      },
+    },
+  },
+};
+
+// Schema 1004 with values given per serving of a drink; OFF scales them to 100 ml.
+export const deltaSmoothieSchema1004: OffProduct = {
+  code: "5000000000202",
+  product_name: "Mango Smoothie",
+  brands: "Orchard",
+  countries_tags: ["en:ireland"],
+  product_quantity: "250",
+  product_quantity_unit: "ml",
+  serving_size: "250 ml",
+  serving_quantity: "250",
+  serving_quantity_unit: "ml",
+  last_modified_t: 1793341100,
+  rev: 3,
+  nutrition: {
+    input_sets: [
+      {
+        source: "packaging",
+        preparation: "as_sold",
+        per: "serving",
+        nutrients: {
+          "energy-kcal": { unit: "kcal", value: 150 },
+          sugars: { unit: "g", value: 30 },
+          carbohydrates: { unit: "g", value: 32.5 },
+        },
+      },
+    ],
+    aggregated_set: {
+      per: "100ml",
+      preparation: "as_sold",
+      nutrients: {
+        "energy-kcal": { unit: "kcal", value: 60, source: "packaging", source_index: 0 },
+        sugars: { unit: "g", value: 12, source: "packaging", source_index: 0 },
+        carbohydrates: { unit: "g", value: 13, source: "packaging", source_index: 0 },
+      },
+    },
+  },
+};

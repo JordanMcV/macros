@@ -283,7 +283,7 @@ describe.skipIf(!testDatabaseKind)(`synced food merge (${testDatabaseKind})`, ()
     expect((await read())?.energyKcal).toBe(240);
     const sameRevision = {
       ...normalised({ rev: 28, nutriments: { "energy-kcal_100g": 2 } }),
-      normaliser_version: 2,
+      normaliser_version: normalisers.OFF_NORMALISER_VERSION + 1,
     };
     expect((await mergeSyncedFood(database.db, sameRevision)).outcome).toBe("updated");
     expect((await read())?.energyKcal).toBe(2);
@@ -297,7 +297,7 @@ describe.skipIf(!testDatabaseKind)(`synced food merge (${testDatabaseKind})`, ()
       .where(eq(foodServings.foodId, food?.id ?? ""));
     await mergeSyncedFood(database.db, {
       ...normalised({ rev: 29, serving_quantity: "45", serving_size: "1 slice (45 g)" }),
-      normaliser_version: 2,
+      normaliser_version: normalisers.OFF_NORMALISER_VERSION + 1,
     });
     const live = await database.db
       .select()
