@@ -1,9 +1,12 @@
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import type { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { foods } from "../src/db/schema.ts";
 import { importCommand } from "../src/foods/cofid-command.ts";
 import { cofidEdition, importCofid } from "../src/foods/cofid-import.ts";
+import { xlsxSheetReader } from "../src/foods/xlsx.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 type Cell = normalisers.CofidCell;
@@ -214,6 +217,24 @@ describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, 
         "  rejected impossible_values: 1",
       ],
       err: [],
+    });
+  });
+
+  it("imports the hand-written xlsx fixture through the real reader", async () => {
+    await database.db.delete(foods).where(eq(foods.source, "cofid"));
+    const out: string[] = [];
+    const code = await importCommand(
+      ["cofid", fileURLToPath(new URL("./fixtures/cofid/labelling.xlsx", import.meta.url))],
+      {
+        db: database.db,
+        readSheet: xlsxSheetReader(Readable.from([])),
+        out: (line) => out.push(line),
+        err: (line) => out.push(line),
+      },
+    );
+    expect({ code, out }).toEqual({
+      code: 0,
+      out: ["CoFID 2021: read 3, inserted 3, updated 0, unchanged 0, rejected 0"],
     });
   });
 

@@ -32,7 +32,8 @@ const COLUMNS: ReadonlyArray<[column: string, key: NutrientKey, unit: string]> =
   ["Salt (g)", "salt_g", "g"],
 ];
 
-// Required so that a change in the layout is caught, but not stored: the app has no starch nutrient.
+// Starch is read for the header check only, so a change in the layout is caught. It is not stored:
+// the app has no starch nutrient.
 const CHECKED_ONLY = ["Starch (g)"];
 
 type Cell = { value: number; trace: boolean } | null | "invalid";

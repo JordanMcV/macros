@@ -143,3 +143,41 @@ Do the steps in this order:
 
 An unknown value, such as a typo, stops the deploy at `exposure-check`, and the sidecar refuses to
 start. Nothing new is exposed. Correct the value and redeploy.
+
+## Import the CoFID labelling dataset
+
+Plan step 2.9. The import loads the UK Composition of Foods Labelling dataset (Quadram Institute
+Bioscience) as generic foods. Do it once after the first deploy, and again only for a newer edition.
+
+The dataset is licensed CC BY-NC-SA 4.0, which allows household, non-commercial use. Do not commit
+the file or any of its rows to the repository. The app credits the dataset, links the licence, and
+states its changes in each CoFID food's notes.
+
+1. Download the labelling dataset (`.xlsx`) from https://fnnbri.quadram.ac.uk/labelling/ (needs a
+   login).
+2. Copy it to host:
+
+   ```
+   scp Labelling-dataset-2021_watercress-corrected.xlsx host:/tmp/cofid-2021.xlsx
+   ```
+
+3. On host, stream the file into the worker container. It is not copied into the container:
+
+   ```
+   docker exec -i macros-worker-1 macros import cofid - < /tmp/cofid-2021.xlsx
+   ```
+
+   The first run prints `CoFID 2021: read 2887, inserted 2887, updated 0, unchanged 0, rejected 0`.
+   A rejected row is listed with its reason and is not stored.
+4. Delete the copy on host:
+
+   ```
+   rm /tmp/cofid-2021.xlsx
+   ```
+
+The import takes the edition year from the citation in the "Dataset notes" sheet. If that sheet has
+no year, give it: `macros import cofid - --edition 2021`.
+
+A rerun of the same edition changes nothing (`unchanged 2887`). A newer edition updates the foods
+that it contains. Foods that only an older edition contains stay. The import refuses a file whose
+header does not match the expected columns, or one larger than 20 MB, and then writes nothing.
