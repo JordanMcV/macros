@@ -204,10 +204,12 @@ async function* readDelta(
         const newline = chunk.indexOf(0x0a, start);
         const piece = chunk.subarray(start, newline === -1 ? chunk.length : newline);
         if (oversized === null && length + piece.length > maxRecord) {
-          oversized = Buffer.concat([...parts, piece])
-            .subarray(0, UNPARSED_SAMPLE * 4)
-            .toString("utf8")
-            .slice(0, UNPARSED_SAMPLE);
+          oversized = normalisers.sliceWhole(
+            Buffer.concat([...parts, piece])
+              .subarray(0, UNPARSED_SAMPLE * 4)
+              .toString("utf8"),
+            UNPARSED_SAMPLE,
+          );
           parts = [];
           length = 0;
         } else if (oversized === null) {
@@ -251,7 +253,7 @@ function parseLine(line: string): OffRecord {
   }
   return record && typeof record === "object" && !Array.isArray(record)
     ? (record as normalisers.OffProduct)
-    : { unparsed: line.slice(0, UNPARSED_SAMPLE) };
+    : { unparsed: normalisers.sliceWhole(line, UNPARSED_SAMPLE) };
 }
 
 // Reads a body up to `cap` bytes, and stops reading as soon as it passes the cap.

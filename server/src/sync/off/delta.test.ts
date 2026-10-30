@@ -67,6 +67,24 @@ describe("reading a delta file", () => {
     });
   });
 
+  it("keeps the sample of a bad or oversized line well formed at the cut", async () => {
+    const emoji = "\u{1F600}";
+    const malformed = `${"a".repeat(499)}${emoji}not json`;
+    const oversized = `{"code":"9","x":"${"b".repeat(491)}${emoji.repeat(400)}"}`;
+    const { adapter } = await setup(() => new Uint8Array(gzipSync([malformed, oversized].join("\n"))), {
+      maxRecordBytes: 1_000,
+    });
+    const samples: string[] = [];
+    for await (const raw of adapter.read(unit, new AbortController().signal, {} as never)) {
+      samples.push("unparsed" in raw ? raw.unparsed : "");
+    }
+    expect(samples).toHaveLength(2);
+    for (const sample of samples) {
+      expect(sample.isWellFormed()).toBe(true);
+      expect([...sample].length).toBeLessThanOrEqual(500);
+    }
+  });
+
   it("fails for good when a file decompresses past the cap", async () => {
     const lines = Array.from({ length: 200 }, (_, index) => record(String(index), 100)).join("\n");
     const { adapter, tempDir } = await setup(() => new Uint8Array(gzipSync(lines)), {

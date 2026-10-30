@@ -429,6 +429,13 @@ describe("normaliseOff rejections", () => {
     expect(result.servings[0]?.label).toBe("1 slice (40 g)");
   });
 
+  it("makes text well formed, replacing a lone surrogate", () => {
+    const result = food(
+      normaliseOff({ ...deltaBread, product_name: "Brennans\ud800 Bread", product_name_en: null }),
+    );
+    expect(result.name).toBe("Brennans\ufffd Bread");
+  });
+
   it("explains which values are impossible", () => {
     expect(normaliseOff(deltaImpossible)).toMatchObject({
       source_id: "5098765432109",

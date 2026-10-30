@@ -107,13 +107,26 @@ export function cleanText(value: unknown, max = 200): string | null {
   if (typeof value !== "string") {
     return null;
   }
-  const cleaned = value
-    .slice(0, max * 4)
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max)
-    .trim();
+  const cleaned = sliceWhole(
+    value
+      .slice(0, max * 4)
+      .toWellFormed()
+      .replace(/\s+/g, " ")
+      .trim(),
+    max,
+  ).trim();
   return cleaned === "" ? null : cleaned;
+}
+
+// Well-formed text of at most `max` UTF-16 units: a lone surrogate becomes U+FFFD, and the cut never
+// splits a surrogate pair. Postgres refuses a lone surrogate in json and jsonb.
+export function sliceWhole(text: string, max: number): string {
+  let end = Math.min(max, text.length);
+  const last = text.charCodeAt(end - 1);
+  if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end).toWellFormed();
 }
 
 // C0 control characters and DEL. The whitespace controls U+0009 to U+000D (tab, newline, carriage

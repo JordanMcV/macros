@@ -55,8 +55,9 @@ export function dedupeSpecs(specs: readonly UnitSpec[]): UnitSpec[] {
 
 const NUL = String.fromCharCode(0);
 
+// Also well formed: Postgres refuses a lone surrogate in json and jsonb.
 function textWithoutNul(value: string): string {
-  return value.replaceAll(NUL, "");
+  return value.replaceAll(NUL, "").toWellFormed();
 }
 
 // Works on the JSON form of the payload, so keys and string values are both covered.

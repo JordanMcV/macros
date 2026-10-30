@@ -135,6 +135,24 @@ describe.skipIf(!testDatabaseKind)(`sync manifest store (${testDatabaseKind})`, 
     });
   });
 
+  it("stores a reject whose payload holds a lone surrogate, with U+FFFD in its place", async () => {
+    await store().ensureSource("surrogate");
+    await store().plan("surrogate", [unit(1)]);
+    await store().reject("surrogate", "delta-1", [
+      {
+        source_id: "1",
+        reason: "no_name",
+        detail: "x\ud800",
+        payload: { product_name: "Bread\ud800", [`k\udc00`]: 1 },
+      },
+    ]);
+    const [row] = await database.db
+      .select()
+      .from(syncRejects)
+      .where(sql`${syncRejects.source} = 'surrogate'`);
+    expect(row).toMatchObject({ detail: "x\ufffd", payload: { product_name: "Bread\ufffd", "k\ufffd": 1 } });
+  });
+
   it("records a unit discovered after a later one as an open gap, and keeps every sequence", async () => {
     await store().ensureSource("late");
     expect(await store().plan("late", [unit(1), unit(3)])).toEqual({ added: 2, late: [], gaps: [] });
