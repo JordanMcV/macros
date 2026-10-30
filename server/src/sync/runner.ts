@@ -30,9 +30,11 @@ export interface SourceAdapter<Raw> {
   id: string;
   normaliserVersion: number;
   // New units after the cursor, and time after the cursor that no unit covers (an open gap).
+  // `known.lastCursor` is the cursor of the last unit already in the manifest, applied or not.
   plan(
     cursor: string | null,
     signal: AbortSignal,
+    known?: { lastCursor: string | null },
   ): Promise<UnitSpec[] | { units: UnitSpec[]; gaps: GapSpec[] }>;
   // `db` is the run's pinned connection, for an adapter that must read what is stored.
   read(unit: SyncUnit, signal: AbortSignal, db: Executor): AsyncIterable<Raw>;
@@ -92,7 +94,9 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       let specs: UnitSpec[];
       let uncovered: GapSpec[];
       try {
-        const listed = await adapter.plan(source.cursor, connection.signal);
+        const listed = await adapter.plan(source.cursor, connection.signal, {
+          lastCursor: (await store.lastUnit(adapter.id))?.cursor ?? null,
+        });
         specs = Array.isArray(listed) ? listed : listed.units;
         uncovered = Array.isArray(listed) ? [] : listed.gaps;
       } catch (error) {

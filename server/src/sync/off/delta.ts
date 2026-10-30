@@ -83,12 +83,12 @@ export function offAdapter(deps: OffAdapterDeps): SourceAdapter<OffRecord> {
     id: "off",
     normaliserVersion: normalisers.OFF_NORMALISER_VERSION,
 
-    async plan(cursor, signal) {
+    async plan(cursor, signal, known) {
       if (cursor === null) {
         return [];
       }
       const current = await readIndex(signal);
-      const planned = sync.planDeltas(current.text, cursor, baseUrl);
+      const planned = sync.planDeltas(current.text, cursor, baseUrl, known?.lastCursor ?? null);
       if (!planned.ok) {
         throw new Error(planned.error.message);
       }

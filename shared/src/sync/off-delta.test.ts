@@ -88,6 +88,17 @@ describe("planDeltas", () => {
     ]);
   });
 
+  it("starts new cursors from the furthest cursor already planned", () => {
+    const relisted = [
+      "openfoodfacts_products_200_300.json.gz",
+      "openfoodfacts_products_250_350.json.gz",
+    ].join("\n");
+    const result = planDeltas(relisted, "50", OFF_DELTA_BASE_URL, "400");
+    expect(result.ok && result.value.units.map((unit) => unit.cursor)).toEqual(["400", "400"]);
+    // Gaps are still judged from the applied cursor.
+    expect(result.ok && result.value.gaps).toEqual([{ from: 50, to: 200 }]);
+  });
+
   it("reports the newest upstream time", () => {
     expect(plan(index, "1792737062").newest_at).toBe(1793168139);
     expect(plan("", "1792737062")).toEqual({ units: [], gaps: [], newest_at: null, ignored: [] });

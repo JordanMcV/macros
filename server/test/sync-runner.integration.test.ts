@@ -1,4 +1,4 @@
-import { normalisers } from "@macros/shared";
+import { normalisers, sync } from "@macros/shared";
 import { and, eq, like, sql } from "drizzle-orm";
 import { migrate as migrateNode } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -763,6 +763,38 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     });
     await tick(adapter);
     expect((await offFoods("8801")).map((row) => [row.energyKcal, row.inScope])).toEqual([[120, false]]);
+  });
+
+  it("never lets a cursor planned later fall behind one planned earlier", async () => {
+    const delta = (from: number, to: number) => `openfoodfacts_products_${from}_${to}.json.gz`;
+    let index = [delta(100, 400), delta(200, 300)].join("\n");
+    const { adapter } = fakeAdapter("multi-plan", []);
+    adapter.plan = async (cursor, _signal, known) => {
+      const planned = sync.planDeltas(
+        index,
+        cursor ?? "50",
+        "https://static.example/",
+        known?.lastCursor ?? null,
+      );
+      if (!planned.ok) {
+        throw new Error(planned.error.message);
+      }
+      return planned.value.units.map((unit) => ({ unit_id: unit.unit_id, cursor: unit.cursor }));
+    };
+    // Every read fails, so the planned units stay pending between the two plans.
+    adapter.read = async function* () {
+      yield* [];
+      throw new SyncFailure({ kind: "timeout" });
+    };
+    await tick(adapter);
+    // The head failed and waits; the index now lists a range inside the first one.
+    index = [delta(200, 300), delta(250, 350)].join("\n");
+    await tick(adapter);
+    expect((await units("multi-plan")).map((unit) => [unit.unitId, unit.cursor])).toEqual([
+      [delta(100, 400), "400"],
+      [delta(200, 300), "400"],
+      [delta(250, 350), "400"],
+    ]);
   });
 
   it("closes the open gaps a snapshot covers when it is applied", async () => {

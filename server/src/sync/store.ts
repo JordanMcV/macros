@@ -1,5 +1,5 @@
 import { sync } from "@macros/shared";
-import { and, asc, eq, gt, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, notInArray, sql } from "drizzle-orm";
 import { type OpenGap, syncRejects, syncSources, syncUnits } from "../db/schema.ts";
 import type { Executor } from "../repository/index.ts";
 
@@ -274,6 +274,17 @@ export function syncStoreFor(executor: Executor) {
           .returning({ id: syncUnits.id });
         return { added: rows.length, late, gaps };
       });
+    },
+
+    // The unit with the highest seq, whatever its status.
+    async lastUnit(source: string): Promise<SyncUnit | null> {
+      const [row] = await executor
+        .select()
+        .from(syncUnits)
+        .where(eq(syncUnits.source, source))
+        .orderBy(desc(syncUnits.seq))
+        .limit(1);
+      return row ?? null;
     },
 
     // The lowest unit that is not terminal, or null when the manifest is done.

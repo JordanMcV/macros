@@ -62,10 +62,13 @@ export function parseDeltaIndex(
 // end of the last applied unit. A unit that overlaps the cursor is planned again, which is safe
 // because a merge keeps only a newer revision. A gap is time after the cursor that no unit covers;
 // it needs a re-seed (SDD 11.5).
+// `planned` is the furthest cursor of the units already in the manifest, applied or not. A new unit's
+// cursor never falls behind it, so the cursor never moves back as units apply in order.
 export function planDeltas(
   index: string,
   cursor: string | null,
   baseUrl = OFF_DELTA_BASE_URL,
+  planned: string | null = null,
 ): Result<DeltaPlan, DeltaPlanError> {
   if (cursor === null) {
     return {
@@ -84,14 +87,16 @@ export function planDeltas(
   const units: DeltaUnit[] = [];
   const gaps: DeltaGap[] = [];
   let covered = Number(cursor);
+  let reached = Math.max(covered, planned !== null && /^\d{1,12}$/.test(planned) ? Number(planned) : 0);
   for (const unit of all.filter((candidate) => candidate.to > Number(cursor))) {
     if (unit.from > covered) {
       gaps.push({ from: covered, to: unit.from });
     }
     covered = Math.max(covered, unit.to);
-    // The cursor after a unit is the end of all time covered so far, so a range nested in an earlier
-    // one never moves it back.
-    units.push({ ...unit, cursor: String(covered) });
+    // The cursor after a unit is the end of all time covered so far, by this plan or by units already
+    // planned, so a range nested in an earlier one never moves it back.
+    reached = Math.max(reached, unit.to);
+    units.push({ ...unit, cursor: String(reached) });
   }
   const newest_at = all.length === 0 ? null : Math.max(...all.map((unit) => unit.to));
   return { ok: true, value: { units, gaps, newest_at, ignored } };
