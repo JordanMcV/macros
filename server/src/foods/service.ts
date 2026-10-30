@@ -244,6 +244,16 @@ export function foodService(deps: FoodServiceDeps) {
 
 export type FoodService = ReturnType<typeof foodService>;
 
+// CC BY-NC-SA 4.0 asks for credit, a licence link, and a statement of changes. The notes are where the
+// web picker and search_foods already show a food's source, as text.
+export function cofidAttribution(edition: string | null): string[] {
+  return [
+    `Generic food: UK CoFID Labelling dataset${edition ? ` ${edition}` : ""}, Quadram Institute Bioscience`,
+    "Licence CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    "Changed by macros: starch left out, kJ derived where missing, values rounded for display",
+  ];
+}
+
 // Distinguishing attributes for the model and the picker. Bounded to the schema's 10 notes.
 export function presentFood(food: Food, servings: readonly FoodServing[], loggedBefore: boolean): FoodOutput {
   const per100 = nutrientsOf(food);
@@ -252,7 +262,7 @@ export function presentFood(food: Food, servings: readonly FoodServing[], logged
     notes.push("Nutrition is for the prepared food");
   }
   if (food.source === "cofid") {
-    notes.push("Generic food (CoFID)");
+    notes.push(...cofidAttribution(food.sourceRevision));
   }
   if (food.kind === "custom") {
     notes.push("Your custom food");

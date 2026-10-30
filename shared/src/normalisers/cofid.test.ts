@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { COFID_HEADER, COFID_NORMALISER_VERSION, type CofidRow, createCofidNormaliser } from "./cofid.ts";
+import {
+  COFID_HEADER,
+  COFID_NORMALISER_VERSION,
+  type CofidRow,
+  cofidHeader,
+  createCofidNormaliser,
+} from "./cofid.ts";
 import { apple, badCell, badSugars, cheddar, noCode, noName, oats, water } from "./fixtures/cofid.ts";
 import type { NormalisedFood, NormaliseResult } from "./food.ts";
 
@@ -41,12 +47,12 @@ describe("normaliseCofid", () => {
       },
       nutrient_meta: expect.objectContaining({
         energy_kcal: {
-          source_field: "Energy_KCAL",
+          source_field: "Energy (kcal)",
           original_unit: "kcal",
           qualifier: null,
           preparation: "as_sold",
         },
-        salt_g: { source_field: "Salt", original_unit: "g", qualifier: null, preparation: "as_sold" },
+        salt_g: { source_field: "Salt (g)", original_unit: "g", qualifier: null, preparation: "as_sold" },
       }),
       preparation: "as_sold",
       in_scope: true,
@@ -84,7 +90,7 @@ describe("normaliseCofid", () => {
     const result = food(normalise(apple));
     expect(result.nutrients.energy_kj).toBe(51 * 4.184);
     expect(result.nutrient_meta.energy_kj).toEqual({
-      source_field: "Energy_KCAL",
+      source_field: "Energy (kcal)",
       original_unit: "kcal",
       qualifier: "derived",
       preparation: "as_sold",
@@ -92,69 +98,156 @@ describe("normaliseCofid", () => {
   });
 
   it("accepts a numeric food code", () => {
-    expect(normalise({ ...cheddar, FoodCode: 12321 })).toMatchObject({ source_id: "12321" });
+    expect(normalise({ ...cheddar, "Food Code": 12321 })).toMatchObject({ source_id: "12321" });
   });
 
   it.each([
     ["impossible values", badSugars, "impossible_values", "sugars_above_carbohydrate"],
-    ["an unparseable cell", badCell, "unparseable_value", 'Protein is "9.4 g"'],
-    ["no name", noName, "no_name", "The row has no FoodName"],
-    ["no food code", noCode, "no_source_id", "The row has no FoodCode"],
+    ["an unparseable cell", badCell, "unparseable_value", 'Protein (g) is "9.4 g"'],
+    ["no name", noName, "no_name", "The row has no Food Name"],
+    ["no food code", noCode, "no_source_id", "The row has no Food Code"],
   ] as const)("rejects a row with %s", (_label, row, reason, detail) => {
     expect(normalise(row)).toMatchObject({ kind: "rejection", source: "cofid", reason, detail });
   });
 
   it("rejects a control character in the name or the food code", () => {
-    expect(normalise({ ...cheddar, FoodName: "Cheese,\u0000 Cheddar" })).toMatchObject({
+    expect(normalise({ ...cheddar, "Food Name": "Cheese,\u0000 Cheddar" })).toMatchObject({
       kind: "rejection",
-      source_id: String(cheddar.FoodCode),
+      source_id: String(cheddar["Food Code"]),
       reason: "control_characters",
       detail: "name contains a control character",
     });
     // The code itself cannot be stored, so the rejection carries none.
-    expect(normalise({ ...cheddar, FoodCode: "12-\u0001321" })).toEqual({
+    expect(normalise({ ...cheddar, "Food Code": "12-\u0001321" })).toEqual({
       kind: "rejection",
       source: "cofid",
       source_id: null,
       reason: "control_characters",
-      detail: "FoodCode contains a control character",
+      detail: "Food Code contains a control character",
     });
   });
 
   it("rejects an invalid number instead of storing a valid-looking value", () => {
-    expect(normalise({ ...cheddar, Salt: "-0.1" })).toMatchObject({
+    expect(normalise({ ...cheddar, "Salt (g)": "-0.1" })).toMatchObject({
       reason: "impossible_values",
       detail: "invalid_value:salt_g",
     });
   });
 
   it("rejects a non-finite number", () => {
-    expect(normalise({ ...cheddar, Fat: Number.NaN })).toMatchObject({
+    expect(normalise({ ...cheddar, "Fat (g)": Number.NaN })).toMatchObject({
       reason: "unparseable_value",
     });
   });
 });
 
+// The three header rows as the 2021 sheet lays them out, before the first data row.
+const NAMES = [
+  "Food Code",
+  "Food Name",
+  "Description",
+  "Group",
+  "Previous",
+  "Main data references",
+  "Footnote",
+  "Energy ",
+  "Energy ",
+  "Fat",
+  "Saturates",
+  "Carbohydrate",
+  "Sugars",
+  "Starch",
+  "Fibre",
+  "Protein",
+  "Salt",
+];
+const UNITS = [
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "(kJ)",
+  "(kcal)",
+  "(g)",
+  "(g)",
+  "(g)",
+  "(g)",
+  "(g)",
+  "(g)",
+  "(g)",
+  "(g)",
+];
+const BASIS = [null, null, null, null, null, null, null, "per 100g"];
+
+describe("cofidHeader", () => {
+  it("names each column by its name and unit, so the two Energy columns differ", () => {
+    expect(cofidHeader([BASIS, NAMES, UNITS])).toEqual({
+      ok: true,
+      value: [
+        "Food Code",
+        "Food Name",
+        "Description",
+        "Group",
+        "Previous",
+        "Main data references",
+        "Footnote",
+        "Energy (kJ)",
+        "Energy (kcal)",
+        "Fat (g)",
+        "Saturates (g)",
+        "Carbohydrate (g)",
+        "Sugars (g)",
+        "Starch (g)",
+        "Fibre (g)",
+        "Protein (g)",
+        "Salt (g)",
+      ],
+    });
+  });
+
+  it("refuses a sheet without the per 100g row", () => {
+    expect(cofidHeader([NAMES, UNITS, []])).toMatchObject({ ok: false, error: { code: "not_per_100g" } });
+  });
+
+  it("gives the real layout a header the normaliser accepts", () => {
+    const header = cofidHeader([BASIS, NAMES, UNITS]);
+    expect(header.ok && createCofidNormaliser(header.value, "2021").ok).toBe(true);
+  });
+
+  it("leaves both Energy columns unmatched when the units row is missing", () => {
+    const header = cofidHeader([BASIS, NAMES, []]);
+    const created = header.ok ? createCofidNormaliser(header.value, "2021") : header;
+    expect(created).toMatchObject({ ok: false, error: { code: "missing_columns" } });
+    expect(!created.ok && created.error.code === "missing_columns" ? created.error.missing : []).toEqual(
+      expect.arrayContaining(["Energy (kcal)", "Energy (kJ)", "Fat (g)", "Starch (g)"]),
+    );
+  });
+});
+
 describe("createCofidNormaliser", () => {
   it("rejects a header with a renamed or missing column before any row", () => {
-    const header = ["FoodCode", "FoodName", "Energy_kcal", "SaturatedFat"];
+    const header = ["Food Code", "FoodName", "Energy (kcal)", "Saturated fat (g)"];
     const result = createCofidNormaliser(header, "2021");
     expect(result).toMatchObject({ ok: false, error: { code: "missing_columns" } });
     expect(!result.ok && result.error.code === "missing_columns" ? result.error.missing : []).toEqual([
-      "Energy_KCAL",
-      "Energy_KJ",
-      "Fat",
-      "Saturates",
-      "Carbohydrate",
-      "Sugars",
-      "Fibre",
-      "Protein",
-      "Salt",
+      "Food Name",
+      "Energy (kJ)",
+      "Fat (g)",
+      "Saturates (g)",
+      "Carbohydrate (g)",
+      "Sugars (g)",
+      "Fibre (g)",
+      "Protein (g)",
+      "Salt (g)",
+      "Starch (g)",
     ]);
   });
 
   it("reads rows through padded header cells instead of loading null nutrients", () => {
-    const header = [...COFID_HEADER.map((column) => ` ${column} `), "Starch"];
+    const header = [...COFID_HEADER.map((column) => ` ${column} `), "Description"];
     const created = createCofidNormaliser(header, "2021");
     if (!created.ok) {
       throw new Error(created.error.message);
@@ -167,15 +260,30 @@ describe("createCofidNormaliser", () => {
     expect(result.nutrients).toMatchObject({ energy_kcal: 416, fat_g: 34.9, salt_g: 1.8 });
   });
 
-  it("rejects a header that names a column twice", () => {
-    expect(createCofidNormaliser([...COFID_HEADER, " Fat"], "2021")).toMatchObject({
-      ok: false,
-      error: { code: "duplicate_columns", duplicates: ["Fat"] },
-    });
+  it.each(["Fat (g)", "Energy (kcal)", "Starch (g)", "Food Code"])(
+    "rejects a header that names %s twice",
+    (column) => {
+      expect(createCofidNormaliser([...COFID_HEADER, ` ${column}`], "2021")).toMatchObject({
+        ok: false,
+        error: { code: "duplicate_columns", duplicates: [column] },
+      });
+    },
+  );
+
+  it("does not store starch", () => {
+    const result = food(normalise({ ...cheddar, "Starch (g)": 12.5 }));
+    expect(Object.keys(result.nutrients)).not.toContain("starch_g");
+    expect(JSON.stringify(result)).not.toContain("Starch");
+  });
+
+  it("reads a long float tail as it is", () => {
+    expect(food(normalise({ ...cheddar, "Energy (kJ)": 1725.0833333333333 })).nutrients.energy_kj).toBe(
+      1725.0833333333333,
+    );
   });
 
   it("treats a key missing from a row as a blank cell once the header is valid", () => {
-    const { Salt: _salt, ...row } = cheddar;
+    const { "Salt (g)": _salt, ...row } = cheddar;
     expect(food(normalise(row as CofidRow)).nutrients.salt_g).toBeNull();
   });
 
@@ -187,7 +295,7 @@ describe("createCofidNormaliser", () => {
 
 describe("trace values", () => {
   it.each(["Trace", "tr", "TR", "trace"])("rejects %j, accepting only Tr", (cell) => {
-    expect(normalise({ ...cheddar, Salt: cell })).toMatchObject({
+    expect(normalise({ ...cheddar, "Salt (g)": cell })).toMatchObject({
       kind: "rejection",
       reason: "unparseable_value",
     });
