@@ -167,17 +167,26 @@ states its changes in each CoFID food's notes.
    docker exec -i macros-worker-1 macros import cofid - < /tmp/cofid-2021.xlsx
    ```
 
-   The first run prints `CoFID 2021: read 2887, inserted 2887, updated 0, unchanged 0, rejected 0`.
-   A rejected row is listed with its reason and is not stored.
+   The first run prints `CoFID 2021: read 2887, inserted 2887, updated 0, unchanged 0`.
 4. Delete the copy on host:
 
    ```
    rm /tmp/cofid-2021.xlsx
    ```
 
-The import takes the edition year from the citation in the "Dataset notes" sheet. If that sheet has
-no year, give it: `macros import cofid - --edition 2021`.
+The import accepts only files it knows by their SHA-256, and takes the edition year from that
+list (`COFID_EDITIONS` in `server/src/foods/cofid-command.ts`). Any other file is refused before it
+is parsed. A new edition needs a reviewed code change: its hash, and its layout in
+`shared/src/normalisers/cofid.ts`.
+
+The import stores the whole file in one transaction, or nothing. It refuses, and writes nothing, when:
+
+- the file is larger than 20 MB, or its hash is not known;
+- the header layout is not the expected one, cell by cell;
+- any row is not valid: a bad food code, a name longer than 200 characters, a value that is not a
+  number, implausible energy, or a repeated food code. Up to 20 such rows are listed with their row
+  numbers and reasons;
+- the sheet has no data rows.
 
 A rerun of the same edition changes nothing (`unchanged 2887`). A newer edition updates the foods
-that it contains. Foods that only an older edition contains stay. The import refuses a file whose
-header does not match the expected columns, or one larger than 20 MB, and then writes nothing.
+that it contains. Foods that only an older edition contains stay.

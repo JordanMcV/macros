@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  worker-f: 0.1.20
+  read-excel-file@9.3.12>worker-f: 0.1.20
 
 importers:
 

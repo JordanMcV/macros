@@ -250,7 +250,8 @@ export function cofidAttribution(edition: string | null): string[] {
   return [
     `Generic food: UK CoFID Labelling dataset${edition ? ` ${edition}` : ""}, Quadram Institute Bioscience`,
     "Licence CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/",
-    "Changed by macros: starch left out; missing kcal or kJ derived; trace as 0; values rounded",
+    "Changed by macros: starch left out; missing kcal or kJ derived; trace as 0",
+    "Changed by macros: whitespace in names tidied; values rounded for display",
   ];
 }
 

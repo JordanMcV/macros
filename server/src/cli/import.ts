@@ -2,7 +2,7 @@
 import { databaseUrl } from "../config.ts";
 import { createDb } from "../db/client.ts";
 import { importCommand } from "../foods/cofid-command.ts";
-import { xlsxSheetReader } from "../foods/xlsx.ts";
+import { parseSheet, readInput } from "../foods/xlsx.ts";
 
 const url = databaseUrl.safeParse(process.env.DATABASE_URL);
 if (!url.success) {
@@ -14,7 +14,8 @@ const { pool, db } = createDb(url.data);
 try {
   process.exitCode = await importCommand(process.argv.slice(2), {
     db,
-    readSheet: xlsxSheetReader(process.stdin),
+    readInput: (path) => readInput(path, process.stdin),
+    parseSheet,
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   });

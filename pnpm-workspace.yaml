@@ -13,4 +13,4 @@ allowBuilds:
 overrides:
   # Holds the two-week rule: read-excel-file 9.3.12 asks for worker-f ^0.1.12, and 0.1.21 was
   # published on 2026-10-26. Remove this pin once 0.1.21 or later is 14 days old.
-  worker-f: 0.1.20
+  "read-excel-file@9.3.12>worker-f": 0.1.20

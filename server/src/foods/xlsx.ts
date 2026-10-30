@@ -1,15 +1,16 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import type { normalisers } from "@macros/shared";
 import { readSheet } from "read-excel-file/node";
-import type { ReadSheet } from "./cofid-command.ts";
 
 // The 2021 labelling dataset is about 440 KB; anything far larger is not that file.
-export const MAX_STDIN_BYTES = 20 * 1024 * 1024;
+export const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
 export class InputTooLarge extends Error {}
 
 export async function readCapped(
   stream: AsyncIterable<Uint8Array>,
-  maxBytes = MAX_STDIN_BYTES,
+  maxBytes = MAX_INPUT_BYTES,
 ): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -21,19 +22,21 @@ export async function readCapped(
   return Buffer.concat(chunks);
 }
 
-// Reads a sheet from an .xlsx file, or from standard input when the path is "-" (read once, capped).
+// The bytes of a file, or of standard input when the path is "-". Both are capped.
+export function readInput(path: string, stdin: AsyncIterable<Uint8Array>, maxBytes = MAX_INPUT_BYTES) {
+  return readCapped(path === "-" ? stdin : createReadStream(path), maxBytes);
+}
+
+export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
 // Cells other than text and numbers, such as dates, become text, which the normaliser refuses.
-export function xlsxSheetReader(stdin: AsyncIterable<Uint8Array>, maxBytes = MAX_STDIN_BYTES): ReadSheet {
-  let buffered: Promise<Buffer> | undefined;
-  return async (path, sheet) => {
-    if (path === "-") buffered ??= readCapped(stdin, maxBytes);
-    const input = buffered && path === "-" ? await buffered : path;
-    const rows = await readSheet(input, sheet);
-    return rows.map((cells) =>
-      cells.map(
-        (cell): normalisers.CofidCell =>
-          cell === null || typeof cell === "string" || typeof cell === "number" ? cell : String(cell),
-      ),
-    );
-  };
+// Parse only bytes whose hash is known: the zip reader trusts the sizes the archive declares.
+export async function parseSheet(bytes: Buffer, sheet: string): Promise<normalisers.CofidCell[][]> {
+  const rows = await readSheet(bytes, sheet);
+  return rows.map((cells) =>
+    cells.map(
+      (cell): normalisers.CofidCell =>
+        cell === null || typeof cell === "string" || typeof cell === "number" ? cell : String(cell),
+    ),
+  );
 }

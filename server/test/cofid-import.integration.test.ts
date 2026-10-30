@@ -1,12 +1,12 @@
-import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import type { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { foods } from "../src/db/schema.ts";
-import { importCommand } from "../src/foods/cofid-command.ts";
-import { cofidEdition, importCofid } from "../src/foods/cofid-import.ts";
-import { xlsxSheetReader } from "../src/foods/xlsx.ts";
+import { COFID_EDITIONS, importCommand } from "../src/foods/cofid-command.ts";
+import { importCofid } from "../src/foods/cofid-import.ts";
+import { parseSheet, sha256 } from "../src/foods/xlsx.ts";
+import { mergeSyncedFood } from "../src/repository/synced.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
 type Cell = normalisers.CofidCell;
@@ -91,26 +91,22 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
       .select()
       .from(foods)
       .where(and(eq(foods.source, "cofid"), eq(foods.kind, "synced")));
-  const imported = async (rows: Cell[][], edition = "2021", batchSize?: number) => {
-    const result = await importCofid(database.db, rows, edition, batchSize);
+  const imported = async (rows: Cell[][], edition = "2021") => {
+    const result = await importCofid(database.db, rows, edition);
     if (!result.ok) throw new Error(result.error.message);
     return result.value;
   };
 
-  it("stores every valid row and counts the rejections by reason", async () => {
-    const counts = await imported([...HEADER, cheddar, oats, apple, impossible, unparseable]);
-    expect(counts).toEqual({
-      read: 5,
+  it("stores every row of a valid sheet", async () => {
+    expect(await imported([...HEADER, cheddar, oats, apple])).toEqual({
+      read: 3,
       inserted: 3,
       updated: 0,
       unchanged: 0,
-      rejected: 2,
-      rejections: { impossible_values: 1, unparseable_value: 1 },
     });
     const rows = await stored();
     expect(rows.map((food) => food.sourceId).sort()).toEqual(["11-902", "12-901", "14-903"]);
-    const cheese = rows.find((food) => food.sourceId === "12-901");
-    expect(cheese).toMatchObject({
+    expect(rows.find((food) => food.sourceId === "12-901")).toMatchObject({
       name: "Cheese, Cheddar, test",
       sourceRevision: "2021",
       basis: "mass",
@@ -123,11 +119,85 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
     expect(rows.find((food) => food.sourceId === "11-902")?.saltG).toBeNull();
   });
 
+  it("refuses the whole sheet when any row is invalid, listing the rows, and writes nothing", async () => {
+    const result = await importCofid(
+      database.db,
+      [...HEADER, cheddar, impossible, oats, unparseable],
+      "2021",
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "rejected_rows",
+        total: 2,
+        rows: [
+          { row: 5, code: "11-904", reason: "impossible_values" },
+          { row: 7, code: "11-905", reason: "unparseable_value", detail: 'Protein (g) is "9.4 g"' },
+        ],
+      },
+    });
+    expect(await stored()).toEqual([]);
+  });
+
+  it("refuses a repeated food code, and lists at most 20 rows", async () => {
+    expect(await importCofid(database.db, [...HEADER, cheddar, oats, cheddar], "2021")).toMatchObject({
+      ok: false,
+      error: {
+        code: "rejected_rows",
+        total: 1,
+        rows: [{ row: 6, code: "12-901", reason: "duplicate_food_code" }],
+      },
+    });
+    const many = Array.from({ length: 25 }, (_, index) => row(`13-${100 + index}`, "", [400, 95]));
+    const result = await importCofid(database.db, [...HEADER, ...many], "2021");
+    expect(result).toMatchObject({ ok: false, error: { code: "rejected_rows", total: 25 } });
+    expect(!result.ok && result.error.code === "rejected_rows" ? result.error.rows : []).toHaveLength(20);
+    expect(await stored()).toEqual([]);
+  });
+
+  it.each([
+    ["no rows", []],
+    ["only blank rows", [[null, " ", null]]],
+  ])("refuses a sheet with %s", async (_label, rows) => {
+    expect(await importCofid(database.db, [...HEADER, ...rows], "2021")).toMatchObject({
+      ok: false,
+      error: { code: "no_rows" },
+    });
+  });
+
+  it("skips blank rows between data rows", async () => {
+    expect(await imported([...HEADER, cheddar, [null, " ", null], oats])).toMatchObject({
+      read: 2,
+      inserted: 2,
+    });
+  });
+
+  it("writes nothing when a later write fails: the import is one transaction", async () => {
+    let calls = 0;
+    const failing = async (
+      executor: Parameters<typeof mergeSyncedFood>[0],
+      food: normalisers.NormalisedFood,
+    ) => {
+      calls += 1;
+      if (calls === 3) throw new Error("injected failure");
+      return mergeSyncedFood(executor, food);
+    };
+    await expect(
+      importCofid(database.db, [...HEADER, cheddar, oats, apple], "2021", failing),
+    ).rejects.toThrow("injected failure");
+    expect(calls).toBe(3);
+    expect(await stored()).toEqual([]);
+  });
+
   it("changes nothing on a rerun of the same edition", async () => {
     await imported([...HEADER, cheddar, oats]);
     const before = await stored();
-    const counts = await imported([...HEADER, cheddar, oats]);
-    expect(counts).toMatchObject({ read: 2, inserted: 0, updated: 0, unchanged: 2 });
+    expect(await imported([...HEADER, cheddar, oats])).toEqual({
+      read: 2,
+      inserted: 0,
+      updated: 0,
+      unchanged: 2,
+    });
     expect(await stored()).toEqual(before);
   });
 
@@ -140,42 +210,18 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
     expect(cheese).toMatchObject({ sourceRevision: "2027", energyKcal: 410 });
   });
 
-  it("imports in batches", async () => {
-    const many = Array.from({ length: 7 }, (_, index) =>
-      row(`13-9${index}0`, `Test food ${index}`, [400, 95, 1, 0.2, 20, 2, 18, 1, 3, 0.1]),
-    );
-    expect(await imported([...HEADER, ...many], "2021", 3)).toMatchObject({ read: 7, inserted: 7 });
-  });
-
-  it("skips blank rows and rejects a repeated food code", async () => {
-    const counts = await imported([...HEADER, cheddar, [null, " ", null], cheddar]);
-    expect(counts).toMatchObject({
-      read: 2,
-      inserted: 1,
-      rejected: 1,
-      rejections: { duplicate_food_code: 1 },
-    });
-  });
-
   it.each([
-    ["no per 100g row", [NAMES, UNITS, []], "not_per_100g"],
-    ["no units row", [BASIS, NAMES, []], "missing_columns"],
-    ["a duplicated column", [BASIS, [...NAMES, "Fat"], [...UNITS, "(g)"]], "duplicate_columns"],
     [
-      "a renamed column",
-      [BASIS, NAMES.map((name) => (name === "Food Code" ? "Code" : name)), UNITS],
-      "missing_columns",
+      "kJ and kcal units swapped",
+      [BASIS, NAMES, UNITS.map((unit, i) => (i === 7 ? "(kcal)" : i === 8 ? "(kJ)" : unit))],
     ],
-  ] as const)("refuses a sheet with %s and writes nothing", async (_label, header, code) => {
-    const result = await importCofid(database.db, [...header, cheddar], "2021");
-    expect(result).toMatchObject({ ok: false, error: { code } });
-    expect(await stored()).toEqual([]);
-  });
-
-  it("refuses an edition that is not a year", async () => {
-    expect(await importCofid(database.db, [...HEADER, cheddar], "2021b")).toMatchObject({
+    ["no per 100g row", [NAMES, UNITS, []]],
+    ["a duplicated column", [BASIS, [...NAMES, "Fat"], [...UNITS, "(g)"]]],
+    ["a renamed column", [BASIS, NAMES.map((name) => (name === "Food Code" ? "Code" : name)), UNITS]],
+  ] as const)("refuses a sheet with %s and writes nothing", async (_label, header) => {
+    expect(await importCofid(database.db, [...header, cheddar], "2021")).toMatchObject({
       ok: false,
-      error: { code: "invalid_edition" },
+      error: { code: "unexpected_layout" },
     });
     expect(await stored()).toEqual([]);
   });
@@ -187,107 +233,106 @@ describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, 
     database = await startTestDatabase();
   }, 120_000);
   afterAll(() => database?.close());
+  beforeEach(async () => {
+    await database.db.delete(foods).where(eq(foods.source, "cofid"));
+  });
 
-  const NOTES: Cell[][] = [["UK Composition of Foods Labelling dataset 2021, A Author; Test Institute"]];
-  async function run(args: string[], sheets: Record<string, Cell[][]> = {}) {
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/cofid/${name}`, import.meta.url));
+  const good = fixture("labelling.xlsx");
+  const swapped = fixture("labelling-swapped-units.xlsx");
+  const stored = () => database.db.select().from(foods).where(eq(foods.source, "cofid"));
+
+  async function run(
+    args: string[],
+    input: Buffer | Error,
+    editions?: Record<string, string>,
+    rows?: Cell[][],
+  ) {
     const out: string[] = [];
     const err: string[] = [];
+    let parsed = 0;
     const code = await importCommand(args, {
       db: database.db,
-      readSheet: async (_path, sheet) => {
-        const rows = sheets[sheet];
-        if (!rows) throw new Error(`Sheet "${sheet}" not found`);
-        return rows;
+      readInput: async () => {
+        if (input instanceof Error) throw input;
+        return input;
       },
+      parseSheet: async (bytes, sheet) => {
+        parsed += 1;
+        return rows ?? parseSheet(bytes, sheet);
+      },
+      editions,
       out: (line) => out.push(line),
       err: (line) => err.push(line),
     });
-    return { code, out, err };
+    return { code, out, err, parsed };
   }
 
-  it("imports the file and prints the counts", async () => {
-    const result = await run(["cofid", "/data/labelling.xlsx"], {
-      "Labelling dataset": [...HEADER, cheddar, impossible],
-      "Dataset notes": NOTES,
+  it("knows only the 2021 file, by its SHA-256", () => {
+    expect(COFID_EDITIONS).toEqual({
+      "26bdd207edf7325b805bde4535d4b0f68fd83f657b4ff3629a5cfa007f015ce1": "2021",
     });
-    expect(result).toEqual({
+  });
+
+  it("imports a known file through the real reader and prints the counts", async () => {
+    const result = await run(["cofid", "-"], good, { [sha256(good)]: "2021" });
+    expect(result).toMatchObject({
       code: 0,
-      out: [
-        "CoFID 2021: read 2, inserted 1, updated 0, unchanged 0, rejected 1",
-        "  rejected impossible_values: 1",
-      ],
+      out: ["CoFID 2021: read 3, inserted 3, updated 0, unchanged 0"],
       err: [],
     });
+    expect(await stored()).toHaveLength(3);
   });
 
-  it("imports the hand-written xlsx fixture through the real reader", async () => {
-    await database.db.delete(foods).where(eq(foods.source, "cofid"));
-    const out: string[] = [];
-    const code = await importCommand(
-      ["cofid", fileURLToPath(new URL("./fixtures/cofid/labelling.xlsx", import.meta.url))],
-      {
-        db: database.db,
-        readSheet: xlsxSheetReader(Readable.from([])),
-        out: (line) => out.push(line),
-        err: (line) => out.push(line),
-      },
-    );
-    expect({ code, out }).toEqual({
-      code: 0,
-      out: ["CoFID 2021: read 3, inserted 3, updated 0, unchanged 0, rejected 0"],
-    });
-  });
-
-  it("takes the edition from --edition when the notes have none", async () => {
-    const sheets = { "Labelling dataset": [...HEADER, oats], "Dataset notes": [["No citation"]] };
-    expect((await run(["cofid", "/data/x.xlsx"], sheets)).err).toEqual([
-      'No edition year in the "Dataset notes" sheet. Give it with --edition YYYY.',
-    ]);
-    expect((await run(["cofid", "/data/x.xlsx", "--edition", "2021"], sheets)).code).toBe(0);
-  });
-
-  it("refuses a sheet whose header check fails, and says nothing was imported", async () => {
-    const result = await run(["cofid", "/data/x.xlsx"], {
-      "Labelling dataset": [BASIS, [...NAMES, "Fat"], [...UNITS, "(g)"], cheddar],
-      "Dataset notes": NOTES,
-    });
+  it("refuses a file whose hash is not a known edition, before parsing it", async () => {
+    const result = await run(["cofid", "/data/other.xlsx"], good);
     expect(result.code).toBe(1);
-    expect(result.err[0]).toMatch(/^Refused, nothing imported: .*more than one column named Fat \(g\)/);
+    expect(result.parsed).toBe(0);
+    expect(result.err).toEqual([
+      `Refused, nothing imported: /data/other.xlsx (sha256 ${sha256(good)}) is not a known edition of the labelling dataset.`,
+    ]);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("refuses a known file whose kJ and kcal units are swapped, and writes nothing", async () => {
+    const result = await run(["cofid", "-"], swapped, { [sha256(swapped)]: "2021" });
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toMatch(/^Refused, nothing imported: Cell H3 is "\(kcal\)", expected "\(kJ\)"/);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("lists the refused rows", async () => {
+    const result = await run(["cofid", "-"], good, { [sha256(good)]: "2021" }, [
+      ...HEADER,
+      cheddar,
+      impossible,
+    ]);
+    expect(result).toMatchObject({
+      code: 1,
+      err: [
+        "Refused, nothing imported: 1 rows are not valid, so nothing was imported.",
+        "  row 5 11-904: impossible_values (sugars_above_carbohydrate)",
+      ],
+    });
+    expect(await stored()).toEqual([]);
   });
 
   it("reports a file it cannot read", async () => {
-    const result = await run(["cofid", "/data/x.xlsx"], {});
-    expect(result).toMatchObject({
-      code: 1,
-      err: ['Cannot read /data/x.xlsx: Sheet "Labelling dataset" not found'],
-    });
-  });
-
-  it.each([
-    [[]],
-    [["off", "/data/x.xlsx"]],
-    [["cofid"]],
-    [["cofid", "a", "b"]],
-    [["cofid", "a", "--unknown"]],
-  ])("answers 64 with the usage for %j", async (args) => {
-    expect(await run(args)).toMatchObject({
-      code: 64,
-      err: ["usage: macros import cofid <path-to-xlsx> [--edition YYYY]"],
-    });
-  });
-});
-
-describe("cofidEdition", () => {
-  it("reads the year from the citation in the dataset notes", () => {
     expect(
-      cofidEdition([
-        ["Notes"],
-        [
-          null,
-          "UK Composition of Foods Labelling dataset 2021, A Author, B Author; Test Institute, April 2021",
-        ],
-      ]),
-    ).toBe("2021");
-    expect(cofidEdition([["No citation here"]])).toBeUndefined();
+      await run(["cofid", "/data/x.xlsx"], new Error("the input is larger than 20971520 bytes")),
+    ).toMatchObject({
+      code: 1,
+      err: ["Cannot read /data/x.xlsx: the input is larger than 20971520 bytes"],
+    });
   });
+
+  it.each([[[]], [["off", "-"]], [["cofid"]], [["cofid", "a", "b"]], [["cofid", "a", "--edition", "2021"]]])(
+    "answers 64 with the usage for %j",
+    async (args) => {
+      expect(await run(args, good)).toMatchObject({
+        code: 64,
+        err: ["usage: macros import cofid <path-to-xlsx | ->"],
+      });
+    },
+  );
 });
