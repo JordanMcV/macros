@@ -10,8 +10,9 @@ case "$command" in
   recovery-link) exec node server/src/cli/recovery-link.ts "$@" ;;
   sync) exec node server/src/cli/sync.ts "$@" ;;
   reseed) exec node server/src/cli/reseed.ts "$@" ;;
+  import) exec node server/src/cli/import.ts "$@" ;;
   *)
-    echo "usage: macros server | worker | migrate | recovery-link <user> | sync <command> | reseed off" >&2
+    echo "usage: macros server | worker | migrate | recovery-link <user> | sync <command> | reseed off | import cofid <file or ->" >&2
     exit 64
     ;;
 esac
