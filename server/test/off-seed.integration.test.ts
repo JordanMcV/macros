@@ -193,6 +193,17 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
         },
       ]);
     }
+    if (url.includes(`/revision/${"c".repeat(40)}`)) {
+      return Response.json({ sha: "c".repeat(40) });
+    }
+    if (url.includes(`/tree/${"c".repeat(40)}`)) {
+      return Response.json([
+        {
+          path: "food.parquet",
+          lastCommit: { date: new Date(SNAPSHOT_AT.getTime() + 2 * 3_600_000).toISOString() },
+        },
+      ]);
+    }
     if (url.includes(`/revision/${"b".repeat(40)}`)) {
       return Response.json({ sha: "b".repeat(40) });
     }
@@ -222,7 +233,7 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
     ...advisoryLocks(database.db),
     destroy: async () => {},
   });
-  const now = new Date(SNAPSHOT_AT.getTime() + 2 * 3_600_000);
+  let now = new Date(SNAPSHOT_AT.getTime() + 2 * 3_600_000);
   const tick = async () => {
     const tempDir = join(dir, "sync");
     const adapter = offAdapter({
@@ -332,5 +343,28 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
     expect((await store.source("off"))?.cursor).toBe(String(snapshotSeconds + HOUR));
     expect(await reseed("off", "--revision", REVISION)).toBe(1);
     expect(lines.at(-1)).toBe(`off was already seeded from revision ${REVISION}.`);
+  });
+
+  it("keeps the coverage the deltas already established when a later reseed is older", async () => {
+    const store = syncStoreFor(database.db);
+    const established = String(snapshotSeconds + HOUR);
+    expect((await store.source("off"))?.cursor).toBe(established);
+    // A second snapshot two hours later: 48 hours before it is behind the deltas already applied.
+    lines.length = 0;
+    expect(await reseed("off", "--revision", "c".repeat(40))).toBe(0);
+    expect((await store.unit("off", `off-seed-${"c".repeat(40)}`))?.cursor).toBe(established);
+    now = new Date(now.getTime() + 2 * 3_600_000);
+    await tick();
+    expect(await store.unit("off", `off-seed-${"c".repeat(40)}`)).toMatchObject({ status: "applied" });
+
+    // The index has rotated: only the newest file is left. Nothing behind the cursor becomes a gap.
+    index = deltaFile(snapshotSeconds - 24 * HOUR, snapshotSeconds + HOUR);
+    now = new Date(now.getTime() + 2 * 3_600_000);
+    await tick();
+    const source = await store.source("off");
+    expect(source?.cursor).toBe(established);
+    expect(source?.openGaps.map((gap) => gap.from)).toEqual([
+      new Date((snapshotSeconds + 48 * HOUR) * 1000).toISOString(),
+    ]);
   });
 });

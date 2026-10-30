@@ -97,7 +97,7 @@ export async function reseedCommand(args: readonly string[], io: ReseedIo): Prom
   }
   // Deltas resume 48 hours before the snapshot, but never before the oldest delta: the snapshot covers
   // that time, so it is no gap.
-  const cursorAt = Math.floor(Math.max(start.value.getTime(), oldest?.getTime() ?? 0) / 1000);
+  const resumeAt = Math.floor(Math.max(start.value.getTime(), oldest?.getTime() ?? 0) / 1000);
 
   const unitId = seedUnitId(revision);
   return io.db.transaction(async (tx) => {
@@ -121,6 +121,10 @@ export async function reseedCommand(args: readonly string[], io: ReseedIo): Prom
       io.err(`off was already seeded from revision ${revision}.`);
       return 1;
     }
+    // Every unit already in the manifest runs before the seed, so the time they cover stays covered:
+    // the seed never sets the cursor back behind them. Deltas newer than the snapshot win the merge.
+    const established = Math.max(0, ...units.map((unit) => Number(unit.cursor)).filter(Number.isSafeInteger));
+    const cursorAt = Math.max(resumeAt, established);
     await store.plan("off", [
       {
         unit_id: unitId,
