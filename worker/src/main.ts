@@ -49,7 +49,7 @@ if (contact.data) {
       userAgent: userAgent(contact.data),
       tempDir,
       now: () => new Date(),
-      seed: duckdbSeedReader({ tempDir, extensionDirectory: process.env.DUCKDB_EXTENSION_DIRECTORY }),
+      seed: duckdbSeedReader({ tempDir, fetch: globalThis.fetch, userAgent: userAgent(contact.data) }),
     }) as SourceAdapter<unknown>,
   );
 } else {

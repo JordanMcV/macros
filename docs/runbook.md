@@ -209,10 +209,12 @@ one seed from the Hugging Face Parquet export and then applies the daily delta f
    The command pins the newest revision of the export. To pin a given revision, add
    `--revision <40-character commit id>`. The command refuses a snapshot that is older than the
    oldest delta file, because the time between could never be filled.
-3. Watch the seed with `docker exec macros-worker-1 macros sync status`. The worker reads the
-   export, filters it to the UK and Ireland, and checks it before the merge: the row count, the
-   energy coverage, duplicate codes, the newest edit against the snapshot time, and a sample of known
-   products. A failed check quarantines the seed unit and sends an alert.
+3. Watch the seed with `docker exec macros-worker-1 macros sync status`. The worker downloads the
+   export (8.0 GB in October 2026), filters it to the UK and Ireland, and checks it before the merge:
+   the row count, the energy coverage, duplicate codes, the newest edit against the snapshot time,
+   and a sample of known products. A failed check quarantines the seed unit and sends an alert. The
+   worker deletes the download when the seed ends. The seed refuses to start with less than 26 GiB
+   free in the worker's temp directory.
 
 ### Later
 

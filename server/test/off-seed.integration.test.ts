@@ -1,4 +1,4 @@
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -59,6 +59,17 @@ const filler = (count: number, countries: string[], prefix: string): SnapshotRow
   }));
 
 const checks: SeedChecks = { ...OFF_SEED_CHECKS, minRows: 20, maxRows: 100 };
+const userAgent = "macros/test (ops@example.test)";
+
+// Hugging Face answers with a redirect to its CDN, which serves the file.
+const serve = (path: string) =>
+  vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+    if (!String(input).startsWith("https://cdn.hf.co/")) {
+      return new Response(null, { status: 302, headers: { location: "https://cdn.hf.co/xet/food" } });
+    }
+    const body = await readFile(path).catch(() => null);
+    return body ? new Response(new Uint8Array(body)) : new Response("missing", { status: 404 });
+  });
 const unit = (url: string) =>
   ({
     id: "00000000-0000-0000-0000-000000000001",
@@ -90,7 +101,8 @@ describe("duckdbSeedReader", () => {
       checks,
       minFreeBytes: 0,
       storedCodes: async () => [],
-      location: () => snapshot,
+      fetch: serve(snapshot),
+      userAgent,
     }),
     signal?: AbortSignal,
   ) => {
@@ -134,7 +146,8 @@ describe("duckdbSeedReader", () => {
         minEnergyShare: 0.9,
         sample: [...checks.sample, { code: "1", name: "x", kcal: 1 }],
       },
-      location: () => snapshot,
+      fetch: serve(snapshot),
+      userAgent,
     });
     const error = await read(strict).catch((caught: unknown) => caught);
     expect(failureFromError(error)).toEqual({
@@ -166,7 +179,8 @@ describe("duckdbSeedReader", () => {
       checks,
       minFreeBytes: 0,
       storedCodes: async () => [],
-      location: () => moved,
+      fetch: serve(moved),
+      userAgent,
     });
     expect(failureFromError(await read(reader).catch((error: unknown) => error))).toEqual({
       kind: "parse_failure",
@@ -178,13 +192,14 @@ describe("duckdbSeedReader", () => {
     const short = duckdbSeedReader({
       tempDir,
       checks,
-      location: () => snapshot,
+      fetch: serve(snapshot),
+      userAgent,
       storedCodes: async () => [],
       freeBytes: async () => 2 * 1024 ** 3,
     });
     expect(failureFromError(await read(short).catch((error: unknown) => error))).toEqual({
       kind: "seed_check",
-      problems: [`2.0 GiB free in ${tempDir}, under the 10 GiB the seed needs`],
+      problems: [`2.0 GiB free in ${tempDir}, under the 26 GiB the seed needs`],
     });
 
     const info = vi.spyOn(log, "info");
@@ -193,7 +208,8 @@ describe("duckdbSeedReader", () => {
         duckdbSeedReader({
           tempDir,
           checks,
-          location: () => snapshot,
+          fetch: serve(snapshot),
+          userAgent,
           freeBytes: async () => 50 * 1024 ** 3,
           storedCodes: async () => [],
         }),
@@ -207,21 +223,20 @@ describe("duckdbSeedReader", () => {
     }
   });
 
-  it("treats a missing file as a failure of the unit", async () => {
+  it("fails for good when the pinned revision's file is missing", async () => {
     const missing = duckdbSeedReader({
       tempDir,
       checks,
       minFreeBytes: 0,
       storedCodes: async () => [],
-      location: () => join(dir, "missing.parquet"),
+      fetch: serve(join(dir, "missing.parquet")),
+      userAgent,
     });
-    const error = await read(missing).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toMatch(
-      /^IO Error: No files found that match the pattern ".*missing\.parquet"/,
-    );
-    // Retried with backoff: a file that is missing now may be there on the next attempt.
-    expect(failureFromError(error)).toEqual({ kind: "network" });
+    expect(failureFromError(await read(missing).catch((error: unknown) => error))).toEqual({
+      kind: "http",
+      status: 404,
+      retry_after: null,
+    });
     expect(await readdir(tempDir)).toEqual([]);
   });
 });
@@ -273,6 +288,12 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
     if (url.includes(`/tree/${"b".repeat(40)}`)) {
       return Response.json([{ path: "beauty.parquet", lastCommit: { date: SNAPSHOT_AT.toISOString() } }]);
     }
+    if (url.startsWith("https://huggingface.co/datasets/openfoodfacts/product-database/resolve/")) {
+      return new Response(null, { status: 302, headers: { location: "https://cdn.hf.co/xet/food" } });
+    }
+    if (url === "https://cdn.hf.co/xet/food") {
+      return new Response(new Uint8Array(await readFile(snapshot)));
+    }
     if (url === "https://static.example/delta/index.txt") {
       return new Response(index);
     }
@@ -304,7 +325,7 @@ describe.skipIf(!testDatabaseKind)(`OFF seed through the worker (${testDatabaseK
       userAgent: "macros/test (ops@example.test)",
       tempDir,
       now: () => now,
-      seed: duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, location: () => snapshot }),
+      seed: duckdbSeedReader({ tempDir, checks, minFreeBytes: 0, fetch, userAgent }),
       indexUrl: "https://static.example/delta/index.txt",
       baseUrl: "https://static.example/delta/",
     });

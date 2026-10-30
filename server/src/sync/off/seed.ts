@@ -7,8 +7,8 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { foods } from "../../db/schema.ts";
 import { describeError, log } from "../../log.ts";
 import type { Executor } from "../../repository/index.ts";
+import { type DownloadLimits, downloadToTemp } from "../download.ts";
 import { SyncFailure } from "../failures.ts";
-import type { SyncUnit } from "../store.ts";
 import type { SeedReader } from "./delta.ts";
 
 export const OFF_SEED_DATASET = "openfoodfacts/product-database";
@@ -117,14 +117,13 @@ export function seedProblems(
 
 export interface DuckSeedDeps {
   tempDir: string;
-  // Where httpfs was installed when the image was built. Nothing is installed at run time.
-  extensionDirectory?: string;
+  fetch: typeof fetch;
+  userAgent: string;
   memoryLimit?: string;
   threads?: number;
   totalMs?: number;
   checks?: SeedChecks;
-  // The Parquet file to read; the unit's URL unless a test gives a local file.
-  location?: (unit: SyncUnit) => string;
+  downloadLimits?: DownloadLimits;
   // Free bytes on the staging path; statfs unless a test says otherwise.
   freeBytes?: (path: string) => Promise<number>;
   // The OFF codes already stored; read from the run's connection unless a test says otherwise.
@@ -133,9 +132,18 @@ export interface DuckSeedDeps {
   maxSpill?: string;
 }
 
-// The local database holds the filtered rows (well under 1 GB for about 250,000 products), and DuckDB
-// may spill up to SEED_MAX_SPILL while sorting. The reserve keeps the rest of the host's disk usable.
-export const SEED_MIN_FREE_BYTES = 10 * 1024 ** 3;
+// food.parquet was 8.0 GB in October 2026. Hugging Face redirects the download to its CDN on hf.co.
+export const SEED_DOWNLOAD_LIMITS: DownloadLimits = {
+  connectMs: 30_000,
+  idleMs: 60_000,
+  totalMs: 2 * 60 * 60 * 1000,
+  maxBytes: 16 * 1024 ** 3,
+};
+const SEED_REDIRECT_HOSTS = ["huggingface.co", "hf.co"];
+
+// The largest download allowed, plus the local database (well under 1 GB for about 250,000 products)
+// and up to SEED_MAX_SPILL while DuckDB sorts. The rest of the reserve keeps the host's disk usable.
+export const SEED_MIN_FREE_BYTES = SEED_DOWNLOAD_LIMITS.maxBytes + 10 * 1024 ** 3;
 export const SEED_MAX_SPILL = "4GiB";
 
 async function storedOffCodes(db: Executor): Promise<string[]> {
@@ -156,9 +164,10 @@ export const SEED_TOTAL_MS = 4 * 60 * 60 * 1000;
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 const list = (items: readonly string[]) => `[${items.map(quote).join(", ")}]`;
 
-// Reads one pinned revision of the Hugging Face Parquet export with DuckDB (SDD 11.3). DuckDB reads
-// only the columns it needs, with range requests, filters to UK and Irish products into an
-// attempt-specific local database, runs the pre-merge checks there, and only then streams the rows.
+// Reads one pinned revision of the Hugging Face Parquet export (SDD 11.3). The whole file is downloaded
+// first: DuckDB reading it remotely made thousands of small range requests and ran at about 70 KB/s on
+// host, against 77 MB/s for one download. DuckDB then filters the local copy to UK and Irish products in
+// an attempt-specific local database, runs the pre-merge checks there, and only then streams the rows.
 // A retry starts again from the same revision, which the unit names.
 export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
   return {
@@ -166,7 +175,6 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
       if (!unit.url || !unit.rangeTo) {
         throw new SyncFailure({ kind: "parse_failure" });
       }
-      const location = deps.location?.(unit) ?? unit.url;
       const base = join(deps.tempDir, `${unit.unitId}.${randomUUID()}`);
       await mkdir(deps.tempDir, { recursive: true });
       const minFree = deps.minFreeBytes ?? SEED_MIN_FREE_BYTES;
@@ -182,20 +190,37 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
       const limit = AbortSignal.any([signal, AbortSignal.timeout(deps.totalMs ?? SEED_TOTAL_MS)]);
       let instance: DuckDBInstance | null = null;
       let connection: DuckDBConnection | null = null;
+      let snapshot: { path: string; remove(): Promise<void> } | null = null;
       const interrupt = () => connection?.interrupt();
       limit.addEventListener("abort", interrupt, { once: true });
       const logContext = { unit_id: unit.unitId };
       try {
+        const downloadStarted = Date.now();
+        const downloaded = await downloadToTemp(
+          { fetch: deps.fetch, tempDir: deps.tempDir, userAgent: deps.userAgent },
+          {
+            url: unit.url,
+            name: `${unit.unitId}.parquet`,
+            signal: limit,
+            limits: deps.downloadLimits ?? SEED_DOWNLOAD_LIMITS,
+            redirectHosts: SEED_REDIRECT_HOSTS,
+          },
+        );
+        snapshot = downloaded;
+        log.info("[Sync] Seed downloaded", {
+          ...logContext,
+          bytes: downloaded.bytes,
+          seconds: Math.round((Date.now() - downloadStarted) / 1000),
+        });
         instance = await DuckDBInstance.create(`${base}.duckdb.part`, {
           memory_limit: deps.memoryLimit ?? "256MB",
           threads: String(deps.threads ?? 1),
           temp_directory: `${base}.tmp.part`,
           preserve_insertion_order: "false",
+          // DuckDB reads only the local file, so it needs no extensions and never fetches one.
           autoinstall_known_extensions: "false",
-          // Only the httpfs the image installed loads, and only when this code asks for it.
           autoload_known_extensions: "false",
           max_temp_directory_size: deps.maxSpill ?? SEED_MAX_SPILL,
-          ...(deps.extensionDirectory ? { extension_directory: deps.extensionDirectory } : {}),
         });
         connection = await instance.connect();
         limit.throwIfAborted();
@@ -210,9 +235,6 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
           max_temp_directory_size: settings?.spill,
           autoload_known_extensions: settings?.autoload,
         });
-        if (/^https?:/.test(location)) {
-          await connection.run("LOAD httpfs");
-        }
         // Products already stored come along whatever their tags, so a product that left the UK and
         // Ireland since it was stored is updated out of scope. One missing from the snapshot (deleted
         // upstream) is left as it is: release 1 retires nothing.
@@ -251,7 +273,7 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
             nutrition_data_per,
             last_modified_t,
             rev
-          FROM read_parquet(${quote(location)})
+          FROM read_parquet(${quote(downloaded.path)})
           WHERE list_has_any(countries_tags, ${list(IN_SCOPE_COUNTRIES)})
             OR code IN (SELECT code FROM stored)
         `);
@@ -320,6 +342,11 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
         limit.removeEventListener("abort", interrupt);
         connection?.closeSync();
         instance?.closeSync();
+        await snapshot
+          ?.remove()
+          .catch((removeError: unknown) =>
+            log.warn("[Sync] Could not remove a seed file", { ...logContext, ...describeError(removeError) }),
+          );
         for (const path of [`${base}.duckdb.part`, `${base}.duckdb.part.wal`, `${base}.tmp.part`]) {
           await rm(path, { recursive: true, force: true }).catch((removeError: unknown) =>
             log.warn("[Sync] Could not remove a seed file", {
@@ -334,10 +361,9 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
   };
 }
 
-// httpfs reports an HTTP failure only in its message. A client error other than 429 will not change
-// on a retry (for example a revision Hugging Face no longer keeps), so it becomes a permanent failure.
-// So does a binder error: the export no longer has a column the query reads, for example if it moves
-// from `nutriments` to the `nutrition` sets the deltas use since schema 1004.
+// A binder error means the export no longer has a column the query reads, for example if it moves
+// from `nutriments` to the `nutrition` sets the deltas use since schema 1004. A retry will not change
+// that, so it becomes a permanent failure.
 function seedError(error: unknown): unknown {
   if (error instanceof SyncFailure || !(error instanceof Error)) {
     return error;
@@ -348,6 +374,5 @@ function seedError(error: unknown): unknown {
     });
     return new SyncFailure({ kind: "parse_failure" });
   }
-  const status = /HTTP Error[^\n]*?\b([45]\d\d)\b/.exec(error.message)?.[1];
-  return status ? new SyncFailure({ kind: "http", status: Number(status), retry_after: null }) : error;
+  return error;
 }

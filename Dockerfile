@@ -34,11 +34,6 @@ COPY server/drizzle server/drizzle
 COPY worker/src worker/src
 COPY --from=web /app/web/dist web/dist
 COPY bin/macros /usr/local/bin/macros
-# The OFF seed reads Parquet over HTTPS with DuckDB's httpfs extension, installed here for the image's
-# platform (linux_arm64_musl on host). The worker never downloads extensions at run time.
-ENV DUCKDB_EXTENSION_DIRECTORY=/app/duckdb-extensions
-COPY server/scripts/install-duckdb-extensions.ts server/scripts/
-RUN node server/scripts/install-duckdb-extensions.ts
 USER node
 EXPOSE 3000 3001
 ENTRYPOINT ["macros"]

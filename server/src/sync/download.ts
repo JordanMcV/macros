@@ -42,6 +42,9 @@ export interface DownloadRequest {
   gzip?: boolean;
   // Verification stops a file that decompresses past this, as a permanent parse failure.
   maxDecompressedBytes?: number;
+  // Redirects are followed only to https hosts that equal or end in one of these, for example
+  // "hf.co" for Hugging Face's CDN. Without the list, any redirect fails the download.
+  redirectHosts?: readonly string[];
 }
 
 export interface Downloaded {
@@ -51,6 +54,7 @@ export interface Downloaded {
 }
 
 const PARTIAL = ".part";
+const MAX_REDIRECTS = 3;
 
 // Downloads to an attempt-specific temp file, then verifies the size against Content-Length and the
 // expected size, and reads the whole gzip stream once, before anything reads the records (SDD 11.4).
@@ -71,11 +75,7 @@ export async function downloadToTemp(deps: DownloadDeps, request: DownloadReques
   let idle: NodeJS.Timeout | undefined;
   const connect = setTimeout(timeout("connect"), request.limits.connectMs);
   try {
-    const response = await deps.fetch(request.url, {
-      headers: { "User-Agent": deps.userAgent, "Accept-Encoding": "identity" },
-      redirect: "error",
-      signal: controller.signal,
-    });
+    const response = await fetchFollowing(deps.fetch, request, deps.userAgent, controller.signal);
     clearTimeout(connect);
     if (!response.ok || !response.body) {
       await response.body?.cancel();
@@ -123,6 +123,34 @@ export async function downloadToTemp(deps: DownloadDeps, request: DownloadReques
     clearTimeout(total);
     clearTimeout(idle);
     request.signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function fetchFollowing(
+  fetch: typeof globalThis.fetch,
+  request: DownloadRequest,
+  userAgent: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  let url = request.url;
+  for (let hops = 0; ; hops += 1) {
+    const response = await fetch(url, {
+      headers: { "User-Agent": userAgent, "Accept-Encoding": "identity" },
+      redirect: request.redirectHosts ? "manual" : "error",
+      signal,
+    });
+    const location = response.headers.get("location");
+    if (!request.redirectHosts || response.status < 300 || response.status > 399 || location === null) {
+      return response;
+    }
+    await response.body?.cancel();
+    const next = new URL(location, url);
+    const host = next.hostname.toLowerCase();
+    const allowed = request.redirectHosts.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+    if (next.protocol !== "https:" || !allowed || hops >= MAX_REDIRECTS) {
+      throw httpFailure(response);
+    }
+    url = next.href;
   }
 }
 

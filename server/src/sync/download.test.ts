@@ -125,6 +125,45 @@ describe("downloadToTemp", () => {
     });
   });
 
+  it("follows redirects only to the listed https hosts, and only a few", async () => {
+    const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
+    const chain = (...locations: string[]) => {
+      const responses = [...locations.map(redirect), new Response(new Uint8Array(payload))];
+      return vi.fn(
+        async (_url: string | URL | Request, _init?: RequestInit) => responses.shift() as Response,
+      );
+    };
+    const hf = { redirectHosts: ["huggingface.co", "hf.co"] };
+
+    const followed = chain("https://us.aws.cdn.hf.co/xet/1", "/xet/2");
+    const file = await run(followed, hf);
+    expect(readFileSync(file.path)).toEqual(payload);
+    expect(followed.mock.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
+      ["https://static.example/data/delta/a.json.gz", "manual"],
+      ["https://us.aws.cdn.hf.co/xet/1", "manual"],
+      ["https://us.aws.cdn.hf.co/xet/2", "manual"],
+    ]);
+    await file.remove();
+
+    for (const location of ["https://evilhf.co/x", "http://cdn.hf.co/x", "https://hf.co.evil.example/x"]) {
+      expect(await failure(run(chain(location), hf))).toEqual({
+        kind: "http",
+        status: 302,
+        retry_after: null,
+      });
+    }
+    expect(await failure(run(chain(...Array<string>(4).fill("https://cdn.hf.co/x")), hf))).toMatchObject({
+      kind: "http",
+      status: 302,
+    });
+    expect(await failure(run(chain("https://cdn.hf.co/x")))).toEqual({
+      kind: "http",
+      status: 302,
+      retry_after: null,
+    });
+    expect(await files()).toEqual([]);
+  });
+
   it("times out waiting for the response headers", async () => {
     const never = vi.fn(
       (_url: string | URL | Request, init?: RequestInit) =>
