@@ -29,10 +29,11 @@ export function readInput(path: string, stdin: AsyncIterable<Uint8Array>, maxByt
 
 export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-// Cells other than text and numbers, such as dates, become text, which the normaliser refuses.
-// Parse only bytes whose hash is known: the zip reader trusts the sizes the archive declares.
+// Cells other than text and numbers, such as dates, become text, which the normaliser refuses. Text is
+// read as stored (no trimming), so the normaliser sees a padded food code. Parse only bytes whose hash
+// is known: the zip reader trusts the sizes the archive declares.
 export async function parseSheet(bytes: Buffer, sheet: string): Promise<normalisers.CofidCell[][]> {
-  const rows = await readSheet(bytes, sheet);
+  const rows = await readSheet(bytes, sheet, { trim: false });
   return rows.map((cells) =>
     cells.map(
       (cell): normalisers.CofidCell =>

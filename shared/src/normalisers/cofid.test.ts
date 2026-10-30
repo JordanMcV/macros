@@ -185,9 +185,35 @@ describe("normaliseCofid", () => {
     ["both zero", { "Energy (kcal)": 0, "Energy (kJ)": 0 }],
     ["a ratio of exactly 4.0", { "Energy (kcal)": 0.5, "Energy (kJ)": 2 }],
     ["a ratio of 4.32", { "Energy (kcal)": 100, "Energy (kJ)": 432 }],
+    ["0 kcal and 1 kJ, as 0.2 kcal rounds", { "Energy (kcal)": 0, "Energy (kJ)": 1 }],
+    ["1 kcal and 5 kJ, as 1.2 kcal rounds", { "Energy (kcal)": 1, "Energy (kJ)": 5 }],
   ])("accepts plausible energy: %s", (_label, energy) => {
     expect(normalise({ ...cheddar, ...energy, "Fat (g)": 99.9, "Saturates (g)": 10 })).toMatchObject({
       kind: "food",
+    });
+  });
+
+  it("keeps refusing a pair that no rounding explains", () => {
+    for (const energy of [
+      { "Energy (kcal)": 0, "Energy (kJ)": 4 },
+      { "Energy (kcal)": 2, "Energy (kJ)": 20 },
+      { "Energy (kcal)": 100, "Energy (kJ)": 100 },
+    ]) {
+      expect(normalise({ ...cheddar, ...energy }), JSON.stringify(energy)).toMatchObject({
+        reason: "impossible_values",
+        detail: "energy_kj_kcal_ratio",
+      });
+    }
+  });
+
+  it("holds a derived energy unit to the same maxima", () => {
+    expect(normalise({ ...cheddar, "Energy (kcal)": 910, "Energy (kJ)": null })).toMatchObject({
+      reason: "impossible_values",
+      detail: "energy_kj_above_3800",
+    });
+    expect(normalise({ ...cheddar, "Energy (kcal)": null, "Energy (kJ)": 3800 })).toMatchObject({
+      kind: "food",
+      nutrients: { energy_kcal: 3800 / 4.184 },
     });
   });
 
@@ -266,6 +292,25 @@ describe("cofidHeader", () => {
     });
   });
 
+  it("refuses per 100g anywhere but H1", () => {
+    const movedToI1: Cell[] = [null, null, null, null, null, null, null, null, "per 100g"];
+    expect(cofidHeader([movedToI1, NAMES, UNITS])).toMatchObject({
+      ok: false,
+      error: {
+        code: "unexpected_layout",
+        message: expect.stringContaining('Cell H1 is "", expected "per 100g".'),
+      },
+    });
+    const alsoAtI1: Cell[] = [...BASIS, "per 100g"];
+    expect(cofidHeader([alsoAtI1, NAMES, UNITS])).toMatchObject({
+      ok: false,
+      error: {
+        code: "unexpected_layout",
+        message: expect.stringContaining('Cell I1 is "per 100g", expected "".'),
+      },
+    });
+  });
+
   it("gives the real layout a header the normaliser accepts", () => {
     const header = cofidHeader([BASIS, NAMES, UNITS]);
     expect(header.ok && createCofidNormaliser(header.value, "2021").ok).toBe(true);
@@ -282,7 +327,6 @@ describe("cofidHeader", () => {
   it.each([
     ["kJ and kcal units swapped", [BASIS, NAMES, swap(UNITS, 7, 8)], "H3"],
     ["Fat and Saturates names swapped", [BASIS, swap(NAMES, 9, 10), UNITS], "J2"],
-    ["per 100g in another column", [at(at(BASIS, 7, null), 8, "per 100g"), NAMES, UNITS], "H1"],
     ["per 100g spelled differently", [at(BASIS, 7, "per 100 g"), NAMES, UNITS], "H1"],
     ["no per 100g row", [NAMES, UNITS, []], "A1"],
     ["a unit in an identifier column", [BASIS, NAMES, at(UNITS, 0, "(g)")], "A3"],

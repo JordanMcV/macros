@@ -208,29 +208,43 @@ function normaliseRow(cellOf: (column: string) => CofidCell, revision: string): 
     }
   }
 
-  const energy = energyProblems(draft.declared.energy_kcal, draft.declared.energy_kj);
-  if (energy.length > 0) {
-    return reject("cofid", code, "impossible_values", energy.join(", "));
+  // Checked on the final values, so a derived energy unit is held to the same bounds.
+  const result = finishFood(draft);
+  if (result.kind === "food") {
+    const energy = energyProblems(result.nutrients.energy_kcal, result.nutrients.energy_kj);
+    if (energy.length > 0) {
+      return reject("cofid", code, "impossible_values", energy.join(", "));
+    }
   }
-  return finishFood(draft);
+  return result;
 }
 
 // Label energy: fat, the densest component, gives 900 kcal per 100 g, and the label factors put
-// kJ / kcal between about 4.0 and 4.3. The bounds leave a little room around both.
+// kJ / kcal between about 4.0 and 4.3. The bounds leave a little room around both. The ratio is
+// tested over the values the published figures could have been rounded from (each +/- 0.5, not
+// below 0), so small energies such as 0.2 kcal printed as 0 kcal and 1 kJ still pass.
 const MAX_KCAL = 910;
 const MAX_KJ = 3800;
 const KJ_PER_KCAL_RANGE = [3.9, 4.4] as const;
+const ROUNDING = 0.5;
 
-function energyProblems(kcal: number | null | undefined, kj: number | null | undefined): string[] {
+function energyProblems(kcal: number | null, kj: number | null): string[] {
   const problems: string[] = [];
-  if (kcal != null && kcal > MAX_KCAL) problems.push(`energy_kcal_above_${MAX_KCAL}`);
-  if (kj != null && kj > MAX_KJ) problems.push(`energy_kj_above_${MAX_KJ}`);
-  if (kcal != null && kj != null) {
-    const ratio = kj / kcal;
-    const [low, high] = KJ_PER_KCAL_RANGE;
-    if (kcal === 0 ? kj !== 0 : !(ratio >= low && ratio <= high)) problems.push("energy_kj_kcal_ratio");
-  }
+  if (kcal !== null && kcal > MAX_KCAL) problems.push(`energy_kcal_above_${MAX_KCAL}`);
+  if (kj !== null && kj > MAX_KJ) problems.push(`energy_kj_above_${MAX_KJ}`);
+  if (kcal !== null && kj !== null && !ratioPossible(kcal, kj)) problems.push("energy_kj_kcal_ratio");
   return problems;
+}
+
+function ratioPossible(kcal: number, kj: number): boolean {
+  const kcalLow = Math.max(0, kcal - ROUNDING);
+  const kjLow = Math.max(0, kj - ROUNDING);
+  // Both could be 0: a food with no energy.
+  if (kcalLow === 0 && kjLow === 0) return true;
+  const lowest = kjLow / (kcal + ROUNDING);
+  const highest = kcalLow === 0 ? Number.POSITIVE_INFINITY : (kj + ROUNDING) / kcalLow;
+  const [low, high] = KJ_PER_KCAL_RANGE;
+  return highest >= low && lowest <= high;
 }
 
 // "N" (not determined) and blanks are unknown. "Tr" (trace) is a measured zero. Any other text,

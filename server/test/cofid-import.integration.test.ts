@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { normalisers } from "@macros/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { foods } from "../src/db/schema.ts";
 import { COFID_EDITIONS, importCommand } from "../src/foods/cofid-command.ts";
@@ -189,16 +189,37 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
     expect(await stored()).toEqual([]);
   });
 
-  it("changes nothing on a rerun of the same edition", async () => {
+  it("writes and locks nothing on a rerun of the same edition", async () => {
     await imported([...HEADER, cheddar, oats]);
     const before = await stored();
-    expect(await imported([...HEADER, cheddar, oats])).toEqual({
-      read: 2,
-      inserted: 0,
-      updated: 0,
-      unchanged: 2,
-    });
+    // xmax changes when a row is updated or locked FOR UPDATE, as an ON CONFLICT DO UPDATE would.
+    const xmax = async () =>
+      (
+        (await database.db.execute(
+          sql`select source_id, xmax::text as xmax from foods where source = 'cofid' order by source_id`,
+        )) as unknown as { rows: { source_id: string; xmax: string }[] }
+      ).rows;
+    const xmaxBefore = await xmax();
+    let merges = 0;
+    const counting = async (
+      executor: Parameters<typeof mergeSyncedFood>[0],
+      food: normalisers.NormalisedFood,
+    ) => {
+      merges += 1;
+      return mergeSyncedFood(executor, food);
+    };
+    const result = await importCofid(database.db, [...HEADER, cheddar, oats], "2021", counting);
+    expect(result).toEqual({ ok: true, value: { read: 2, inserted: 0, updated: 0, unchanged: 2 } });
+    expect(merges).toBe(0);
+    expect(await xmax()).toEqual(xmaxBefore);
     expect(await stored()).toEqual(before);
+
+    // Only the new row goes to the merge.
+    expect(await importCofid(database.db, [...HEADER, cheddar, oats, apple], "2021", counting)).toEqual({
+      ok: true,
+      value: { read: 3, inserted: 1, updated: 0, unchanged: 2 },
+    });
+    expect(merges).toBe(1);
   });
 
   it("lets a newer edition replace an older one, and never the other way round", async () => {
@@ -240,6 +261,7 @@ describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, 
   const fixture = (name: string) => readFileSync(new URL(`./fixtures/cofid/${name}`, import.meta.url));
   const good = fixture("labelling.xlsx");
   const swapped = fixture("labelling-swapped-units.xlsx");
+  const padded = fixture("labelling-padded-code.xlsx");
   const stored = () => database.db.select().from(foods).where(eq(foods.source, "cofid"));
 
   async function run(
@@ -298,6 +320,20 @@ describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, 
     const result = await run(["cofid", "-"], swapped, { [sha256(swapped)]: "2021" });
     expect(result.code).toBe(1);
     expect(result.err[0]).toMatch(/^Refused, nothing imported: Cell H3 is "\(kcal\)", expected "\(kJ\)"/);
+    expect(await stored()).toEqual([]);
+  });
+
+  it("reads a padded food code as stored, and refuses it", async () => {
+    const rows = await parseSheet(padded, "Labelling dataset");
+    expect(rows[3]?.[0]).toBe(" 12-901 ");
+    const result = await run(["cofid", "-"], padded, { [sha256(padded)]: "2021" });
+    expect(result).toMatchObject({
+      code: 1,
+      err: [
+        "Refused, nothing imported: 1 rows are not valid, so nothing was imported.",
+        expect.stringMatching(/^ {2}row 4 \(no code\): invalid_source_id /),
+      ],
+    });
     expect(await stored()).toEqual([]);
   });
 

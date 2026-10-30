@@ -1,6 +1,7 @@
 # Writes labelling.xlsx, the 2021 labelling dataset layout with hand-written rows (not copied from
 # the dataset, whose licence does not allow redistribution here), and labelling-swapped-units.xlsx,
-# the same with the (kJ) and (kcal) unit cells swapped. Run: python3 make-labelling.py
+# the same with the (kJ) and (kcal) unit cells swapped, and labelling-padded-code.xlsx, with spaces
+# around one food code. Run: python3 make-labelling.py
 import zipfile
 from xml.sax.saxutils import escape
 
@@ -94,3 +95,6 @@ write("labelling.xlsx", SHEET)
 swapped_units = list(SHEET[2])
 swapped_units[7], swapped_units[8] = swapped_units[8], swapped_units[7]
 write("labelling-swapped-units.xlsx", [SHEET[0], SHEET[1], swapped_units, *SHEET[3:]])
+padded = list(SHEET[3])
+padded[0] = " 12-901 "
+write("labelling-padded-code.xlsx", [*SHEET[:3], padded, *SHEET[4:]])

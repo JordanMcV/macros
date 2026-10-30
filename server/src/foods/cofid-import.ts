@@ -1,4 +1,6 @@
 import { normalisers, type Result } from "@macros/shared";
+import { and, eq } from "drizzle-orm";
+import { foods } from "../db/schema.ts";
 import { log } from "../log.ts";
 import type { Executor } from "../repository/index.ts";
 import { type MergeOutcome, mergeSyncedFood } from "../repository/synced.ts";
@@ -45,7 +47,7 @@ export async function importCofid(
 
   const refused: RefusedRow[] = [];
   const seen = new Set<string>();
-  const foods: normalisers.NormalisedFood[] = [];
+  const valid: normalisers.NormalisedFood[] = [];
   for (const [index, cells] of rows.slice(HEADER_ROWS).entries()) {
     if (cells.every((cell) => cell === null || cell === undefined || String(cell).trim() === "")) continue;
     const row = index + HEADER_ROWS + 1;
@@ -63,7 +65,7 @@ export async function importCofid(
       });
     } else {
       seen.add(result.source_id);
-      foods.push(result);
+      valid.push(result);
     }
   }
   if (refused.length > 0) {
@@ -77,20 +79,51 @@ export async function importCofid(
       },
     };
   }
-  if (foods.length === 0) {
+  if (valid.length === 0) {
     return {
       ok: false,
       error: { code: "no_rows", message: "The sheet has no data rows, so nothing was imported." },
     };
   }
 
-  const counts: CofidImportCounts = { read: foods.length, inserted: 0, updated: 0, unchanged: 0 };
-  const outcomes = await db.transaction(async (tx) => {
-    const merged: MergeOutcome[] = [];
-    for (const food of foods) merged.push((await merge(tx, food)).outcome);
-    return merged;
+  // Only new or newer foods go to the merge. Its upsert locks every row it meets, even one it leaves
+  // alone, until the transaction ends, and diary writes lock foods FOR SHARE; so a rerun writes and
+  // locks nothing. The merge applies the same rule again, so a concurrent change stays safe.
+  const stored = new Map(
+    (
+      await db
+        .select({
+          sourceId: foods.sourceId,
+          revision: foods.sourceRevision,
+          version: foods.normaliserVersion,
+        })
+        .from(foods)
+        .where(and(eq(foods.source, "cofid"), eq(foods.kind, "synced")))
+    ).map((row) => [row.sourceId, row]),
+  );
+  const changed = valid.filter((food) => {
+    const current = stored.get(food.source_id);
+    return (
+      !current?.revision ||
+      current.revision < food.source_revision ||
+      (current.revision === food.source_revision && (current.version ?? 0) < food.normaliser_version)
+    );
   });
-  for (const outcome of outcomes) counts[outcome] += 1;
+
+  const counts: CofidImportCounts = {
+    read: valid.length,
+    inserted: 0,
+    updated: 0,
+    unchanged: valid.length - changed.length,
+  };
+  if (changed.length > 0) {
+    const outcomes = await db.transaction(async (tx) => {
+      const merged: MergeOutcome[] = [];
+      for (const food of changed) merged.push((await merge(tx, food)).outcome);
+      return merged;
+    });
+    for (const outcome of outcomes) counts[outcome] += 1;
+  }
   log.info("[Import] CoFID import finished", { edition, ...counts });
   return { ok: true, value: counts };
 }
