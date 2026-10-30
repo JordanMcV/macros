@@ -22,8 +22,19 @@ describe("config", () => {
     expect(result.success && result.data.CIMD_CLIENT_IDS).toHaveLength(3);
   });
 
-  it.each(Object.keys(validEnv))("refuses to start without %s", (key) => {
-    expect(parse({ [key]: undefined }).success).toBe(false);
+  it.each(Object.keys(validEnv).filter((key) => key !== "ALERT_WEBHOOK_URL"))(
+    "refuses to start without %s",
+    (key) => {
+      expect(parse({ [key]: undefined }).success).toBe(false);
+    },
+  );
+
+  it("starts without an alert webhook, and reads an empty one as unset", () => {
+    for (const value of [undefined, "", "   "]) {
+      const result = parse({ ALERT_WEBHOOK_URL: value });
+      expect(result.success, String(value)).toBe(true);
+      expect(result.success && result.data.ALERT_WEBHOOK_URL).toBeUndefined();
+    }
   });
 
   it("leaves the Open Food Facts lookup disabled unless a contact is set", () => {

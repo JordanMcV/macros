@@ -15,6 +15,15 @@ describe("webhookAlerter", () => {
     expect(alertText(alert)).toContain("delta-1");
   });
 
+  it("only logs the alert when no URL is set", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    await webhookAlerter({ url: undefined, fetch }).send(alert);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join("\n")).toContain("delta-1");
+    warn.mockRestore();
+  });
+
   it("never throws when the webhook fails or refuses", async () => {
     const failing = vi.fn(async () => {
       throw new TypeError("fetch failed");

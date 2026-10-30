@@ -13,8 +13,9 @@
 Persistent data lives under `/home/user/data/macros` (`postgres/`, `tailscale/`), outside the
 checkout. The Komodo stack Environment provides `POSTGRES_PASSWORD` (hex, from
 `openssl rand -hex 32`, because compose puts it into `DATABASE_URL` unencoded), `PUBLIC_ORIGIN`,
-`ADMIN_ORIGIN`, `RP_ID`, `BETTER_AUTH_SECRET`, `TS_AUTHKEY`, `ALERT_WEBHOOK_URL`, and `TZ`, and
-optionally `CIMD_CLIENT_IDS` and `MCP_LEGACY`.
+`ADMIN_ORIGIN`, `RP_ID`, `BETTER_AUTH_SECRET`, `TS_AUTHKEY`, and `TZ`, and optionally
+`ALERT_WEBHOOK_URL`, `CIMD_CLIENT_IDS` and `MCP_LEGACY`. Without `ALERT_WEBHOOK_URL`, the worker
+writes sync alerts to its log only.
 
 ## Exposure
 

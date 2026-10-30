@@ -36,14 +36,19 @@ export function alertText(alert: Alert): string {
   }
 }
 
-// Posts each alert to ALERT_WEBHOOK_URL as JSON ({ text, alert }). An alert that cannot be delivered is
-// logged and dropped: alerting never stops the sync. fetch is injected; nothing calls it in tests but a
-// stub.
-export function webhookAlerter(deps: { url: string; fetch: typeof fetch; deadlineMs?: number }): Alerter {
+// Logs each alert, then posts it to ALERT_WEBHOOK_URL as JSON ({ text, alert }) when one is set. An
+// alert that cannot be delivered is logged and dropped: alerting never stops the sync. fetch is
+// injected; nothing calls it in tests but a stub.
+export function webhookAlerter(deps: {
+  url: string | undefined;
+  fetch: typeof fetch;
+  deadlineMs?: number;
+}): Alerter {
   return {
     async send(alert) {
       const logContext = { alert_kind: alert.kind, source: alert.source };
       log.warn("[Sync] Alert", { ...logContext, text: alertText(alert) });
+      if (!deps.url) return;
       try {
         const response = await deps.fetch(deps.url, {
           method: "POST",

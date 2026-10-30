@@ -165,13 +165,14 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     depends_on?: Record<string, { condition?: string }>;
   };
 
-  function resolved(files: string[], exposure?: string) {
+  function resolved(files: string[], exposure?: string, without: string[] = []) {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
       ...STACK_ENV,
     };
     if (exposure !== undefined) env.MACROS_EXPOSURE = exposure;
+    for (const key of without) delete env[key];
     const result = spawnSync(
       "docker",
       [
@@ -211,6 +212,13 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
         "--check",
       ]);
       expect(services["exposure-check"]?.environment?.MACROS_EXPOSURE).toBe(exposure || "tailnet");
+    }
+  });
+
+  it("deploys without ALERT_WEBHOOK_URL, which the app then reads as unset", () => {
+    const { services } = resolved(["compose.yaml"], undefined, ["ALERT_WEBHOOK_URL"]);
+    for (const name of ["server", "worker", "migrate"]) {
+      expect(services[name]?.environment?.ALERT_WEBHOOK_URL, name).toBe("");
     }
   });
 });

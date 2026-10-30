@@ -18,7 +18,7 @@ x-app: &app
   environment: &app-env
     DATABASE_URL: postgres://macros:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/macros
     TZ: ${TZ:?set TZ}
-    ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:?set ALERT_WEBHOOK_URL}
+    ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
 
 services:
   postgres:

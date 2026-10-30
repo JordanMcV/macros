@@ -57,7 +57,12 @@ const ip = z.string().transform((value, ctx) => {
   return normalized ?? value;
 });
 
-export const alertWebhookUrl = z.url({ protocol: /^https$/ });
+// Unset or empty sends sync alerts to the log only. A set value must be an https URL.
+export const alertWebhookUrl = z
+  .string()
+  .optional()
+  .transform((value) => value?.trim() || undefined)
+  .pipe(z.url({ protocol: /^https$/ }).optional());
 
 const configSchema = z
   .object({

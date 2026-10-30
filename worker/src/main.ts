@@ -25,6 +25,7 @@ if (!alertUrl.success) {
   log.error("[Sync] Invalid ALERT_WEBHOOK_URL");
   process.exit(1);
 }
+if (!alertUrl.data) log.warn("[Sync] ALERT_WEBHOOK_URL is unset; alerts go to the log only");
 
 const alerter = webhookAlerter({ url: alertUrl.data, fetch: globalThis.fetch });
 const runners = adapters.map((adapter) =>
