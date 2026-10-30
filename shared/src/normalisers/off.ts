@@ -293,8 +293,9 @@ const MASS_SCALE: Record<string, number> = { g: 1, mg: 0.001, µg: 0.000_001, mc
 
 // The label values of `nutrition.aggregated_set`, or null when it has none (the caller then reads
 // `nutriments`), or INVALID when its basis or preparation is not one this normaliser knows. A value
-// counts only when its input set gave it (`value`, not just `value_computed`) and its source is not
-// OFF's estimate from ingredients; anything derived is derived again here, and marked so.
+// counts only when the input set it names gave it (`value`, not just `value_computed`), that set is
+// not OFF's estimate from ingredients, and it matches the entry's source and the aggregate's
+// preparation; anything derived is derived again here, and marked so.
 function aggregatedNutrition(
   nutrition: OffProduct["nutrition"],
   fields: readonly string[],
@@ -314,7 +315,18 @@ function aggregatedNutrition(
       return null;
     }
     const input = typeof entry.source_index === "number" ? inputs[entry.source_index] : null;
-    const given = input?.nutrients && Object.hasOwn(input.nutrients, field) ? input.nutrients[field] : null;
+    // The input set must be the one the entry claims, from the label or the manufacturer, and in the
+    // aggregate's preparation. Its basis may differ: OFF scales a per-serving set to the aggregate's.
+    if (
+      !input ||
+      typeof input !== "object" ||
+      input.source === "estimate" ||
+      input.source !== entry.source ||
+      input.preparation !== set?.preparation
+    ) {
+      return null;
+    }
+    const given = input.nutrients && Object.hasOwn(input.nutrients, field) ? input.nutrients[field] : null;
     return given && typeof given === "object" && given.value !== undefined && given.value !== null
       ? entry
       : null;

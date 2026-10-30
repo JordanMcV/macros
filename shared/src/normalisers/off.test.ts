@@ -197,6 +197,10 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
       prepared.nutrition.aggregated_set.preparation = "prepared";
       prepared.nutrition.aggregated_set.per = "100g";
     }
+    const input = prepared.nutrition?.input_sets?.[0];
+    if (input) {
+      input.preparation = "prepared";
+    }
     expect(food(normaliseOff(prepared))).toMatchObject({ basis: "mass", preparation: "prepared" });
   });
 
@@ -278,6 +282,28 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
       reason: "unparseable_value",
       detail: "The record has label nutrition this normaliser cannot read",
     });
+  });
+
+  it("counts a value only when the input set it names is the label's, in the set's preparation", () => {
+    const misattributed = structuredClone(deltaOatsSchema1004);
+    const sets = misattributed.nutrition?.input_sets ?? [];
+    const aggregated = misattributed.nutrition?.aggregated_set?.nutrients ?? {};
+    // Claims the label, but points at OFF's estimate.
+    const estimate = sets[1]?.nutrients ?? {};
+    estimate.fat = { value: 99 };
+    aggregated.fat = { unit: "g", value: 99, source: "packaging", source_index: 1 };
+    // Points at a prepared set while the aggregate is as sold.
+    sets.push({
+      source: "packaging",
+      preparation: "prepared",
+      per: "100g",
+      nutrients: { "saturated-fat": { value: 0.1 } },
+    });
+    aggregated["saturated-fat"] = { unit: "g", value: 0.1, source: "packaging", source_index: 2 };
+    const result = food(normaliseOff(misattributed));
+    expect(result.nutrients.fat_g).toBeNull();
+    expect(result.nutrients.saturates_g).toBeNull();
+    expect(result.nutrients.energy_kcal).toBe(374);
   });
 
   it("does not count a value OFF only computed", () => {
