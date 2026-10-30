@@ -63,7 +63,8 @@ export type RejectionReason =
   | "unknown_basis"
   | "unparseable_value"
   | "impossible_values"
-  | "control_characters";
+  | "control_characters"
+  | "unparseable_record";
 
 // Written to sync_rejects with the raw payload (SDD 11.5, "Bad record").
 export interface Rejection {
