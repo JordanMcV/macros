@@ -7,7 +7,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { foods } from "../../db/schema.ts";
 import { describeError, log } from "../../log.ts";
 import type { Executor } from "../../repository/index.ts";
-import { type DownloadLimits, downloadToTemp } from "../download.ts";
+import { type DownloadLimits, downloadToTemp, removePartials } from "../download.ts";
 import { SyncFailure } from "../failures.ts";
 import type { SeedReader } from "./delta.ts";
 
@@ -177,15 +177,12 @@ export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {
       }
       const base = join(deps.tempDir, `${unit.unitId}.${randomUUID()}`);
       await mkdir(deps.tempDir, { recursive: true });
+      // An earlier attempt whose files could not be removed would otherwise keep 8 GB each.
+      await removePartials(deps.tempDir);
       const minFree = deps.minFreeBytes ?? SEED_MIN_FREE_BYTES;
       const free = await (deps.freeBytes ?? statfsFree)(deps.tempDir);
       if (free < minFree) {
-        throw new SyncFailure({
-          kind: "seed_check",
-          problems: [
-            `${(free / 1024 ** 3).toFixed(1)} GiB free in ${deps.tempDir}, under the ${Math.round(minFree / 1024 ** 3)} GiB the seed needs`,
-          ],
-        });
+        throw new SyncFailure({ kind: "disk_space", free_bytes: free, needed_bytes: minFree });
       }
       const limit = AbortSignal.any([signal, AbortSignal.timeout(deps.totalMs ?? SEED_TOTAL_MS)]);
       let instance: DuckDBInstance | null = null;

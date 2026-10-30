@@ -81,6 +81,8 @@ function describe(failure: Failure): string {
       return "Timed out";
     case "size_mismatch":
       return "Downloaded size did not match";
+    case "disk_space":
+      return `${(failure.free_bytes / 1024 ** 3).toFixed(1)} GiB free disk, under the ${Math.round(failure.needed_bytes / 1024 ** 3)} GiB needed`;
     default:
       return failure.kind;
   }

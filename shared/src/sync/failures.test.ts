@@ -6,6 +6,7 @@ describe("classifyFailure", () => {
     { kind: "network" },
     { kind: "timeout" },
     { kind: "size_mismatch" },
+    { kind: "disk_space", free_bytes: 1, needed_bytes: 2 },
     { kind: "http", status: 429 },
     { kind: "http", status: 500 },
     { kind: "http", status: 503 },

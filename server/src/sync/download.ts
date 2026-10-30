@@ -55,6 +55,7 @@ export interface Downloaded {
 
 const PARTIAL = ".part";
 const MAX_REDIRECTS = 3;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 // Downloads to an attempt-specific temp file, then verifies the size against Content-Length and the
 // expected size, and reads the whole gzip stream once, before anything reads the records (SDD 11.4).
@@ -140,7 +141,7 @@ async function fetchFollowing(
       signal,
     });
     const location = response.headers.get("location");
-    if (!request.redirectHosts || response.status < 300 || response.status > 399 || location === null) {
+    if (!request.redirectHosts || !REDIRECTS.has(response.status) || location === null) {
       return response;
     }
     await response.body?.cancel();
@@ -176,8 +177,9 @@ async function verifyGzip(path: string, signal: AbortSignal, cap: number): Promi
   }
 }
 
-// Partial files left by a crash: downloads, and the seed's local database and spill directory. Only
-// this process writes the directory, so it runs at start-up.
+// Partial files left by a crash or a failed removal: downloads, and the seed's local database and spill
+// directory. Only this process writes the directory, and it runs one unit at a time, so this runs at
+// start-up and before each seed attempt.
 export async function removePartials(tempDir: string): Promise<number> {
   let names: string[];
   try {

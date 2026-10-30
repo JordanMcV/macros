@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -165,6 +165,42 @@ describe("duckdbSeedReader", () => {
     expect(await readdir(tempDir)).toEqual([]);
   });
 
+  it("stops a download in progress with the attempt's reason, and removes the partial file", async () => {
+    const attempt = new AbortController();
+    const stop = new Error("stopping");
+    // The first chunk arrives; asking for the next one aborts the attempt, and the body then stalls.
+    const fetch = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(4096));
+            },
+            pull() {
+              attempt.abort(stop);
+              return new Promise<void>(() => {});
+            },
+          }),
+        ),
+    );
+    const info = vi.spyOn(log, "info");
+    try {
+      const reader = duckdbSeedReader({
+        tempDir,
+        checks,
+        minFreeBytes: 0,
+        storedCodes: async () => [],
+        fetch,
+        userAgent,
+      });
+      await expect(read(reader, attempt.signal)).rejects.toBe(stop);
+      expect(info).not.toHaveBeenCalledWith("[Sync] Seed downloaded", expect.anything());
+    } finally {
+      info.mockRestore();
+    }
+    expect(await readdir(tempDir)).toEqual([]);
+  });
+
   it("fails for good when the export no longer has the columns it reads", async () => {
     const moved = join(dir, "moved.parquet");
     const instance = await DuckDBInstance.create(":memory:");
@@ -197,10 +233,15 @@ describe("duckdbSeedReader", () => {
       storedCodes: async () => [],
       freeBytes: async () => 2 * 1024 ** 3,
     });
+    // A file left by an attempt whose removal failed is removed before the free disk is measured.
+    await mkdir(tempDir, { recursive: true });
+    await writeFile(join(tempDir, "off-seed-old.parquet.1111.part"), "stale");
     expect(failureFromError(await read(short).catch((error: unknown) => error))).toEqual({
-      kind: "seed_check",
-      problems: [`2.0 GiB free in ${tempDir}, under the 26 GiB the seed needs`],
+      kind: "disk_space",
+      free_bytes: 2 * 1024 ** 3,
+      needed_bytes: 26 * 1024 ** 3,
     });
+    expect(await readdir(tempDir)).toEqual([]);
 
     const info = vi.spyOn(log, "info");
     try {

@@ -126,16 +126,22 @@ describe("downloadToTemp", () => {
   });
 
   it("follows redirects only to the listed https hosts, and only a few", async () => {
-    const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
-    const chain = (...locations: string[]) => {
-      const responses = [...locations.map(redirect), new Response(new Uint8Array(payload))];
-      return vi.fn(
-        async (_url: string | URL | Request, _init?: RequestInit) => responses.shift() as Response,
-      );
+    const redirect = (location: string, status = 302) =>
+      new Response(null, { status, headers: { location } });
+    // Like Node's fetch, `redirect: "error"` rejects a redirect instead of returning it.
+    const chain = (...redirects: Response[]) => {
+      const responses = [...redirects, new Response(new Uint8Array(payload))];
+      return vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        const response = responses.shift() as Response;
+        if (init?.redirect === "error" && response.headers.has("location")) {
+          throw new TypeError("fetch failed", { cause: new Error("unexpected redirect") });
+        }
+        return response;
+      });
     };
     const hf = { redirectHosts: ["huggingface.co", "hf.co"] };
 
-    const followed = chain("https://us.aws.cdn.hf.co/xet/1", "/xet/2");
+    const followed = chain(redirect("https://us.aws.cdn.hf.co/xet/1", 301), redirect("/xet/2", 307));
     const file = await run(followed, hf);
     expect(readFileSync(file.path)).toEqual(payload);
     expect(followed.mock.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
@@ -146,21 +152,24 @@ describe("downloadToTemp", () => {
     await file.remove();
 
     for (const location of ["https://evilhf.co/x", "http://cdn.hf.co/x", "https://hf.co.evil.example/x"]) {
-      expect(await failure(run(chain(location), hf))).toEqual({
+      expect(await failure(run(chain(redirect(location)), hf))).toEqual({
         kind: "http",
         status: 302,
         retry_after: null,
       });
     }
-    expect(await failure(run(chain(...Array<string>(4).fill("https://cdn.hf.co/x")), hf))).toMatchObject({
+    const tooMany = Array.from({ length: 4 }, () => redirect("https://cdn.hf.co/x"));
+    expect(await failure(run(chain(...tooMany), hf))).toMatchObject({ kind: "http", status: 302 });
+    // A 304 is not a redirect, whatever its headers say.
+    expect(await failure(run(chain(redirect("https://cdn.hf.co/x", 304)), hf))).toEqual({
       kind: "http",
-      status: 302,
-    });
-    expect(await failure(run(chain("https://cdn.hf.co/x")))).toEqual({
-      kind: "http",
-      status: 302,
+      status: 304,
       retry_after: null,
     });
+    // The delta files allow no redirect at all.
+    const delta = chain(redirect("https://cdn.hf.co/x"));
+    expect(await failure(run(delta))).toEqual({ kind: "network" });
+    expect(delta).toHaveBeenCalledTimes(1);
     expect(await files()).toEqual([]);
   });
 

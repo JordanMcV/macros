@@ -9,6 +9,8 @@ export type Failure =
   | { kind: "bad_gzip" }
   | { kind: "parse_failure" }
   | { kind: "reject_rate"; read: number; rejected: number }
+  // The host has too little free disk for the unit. Freeing space lets a later attempt run.
+  | { kind: "disk_space"; free_bytes: number; needed_bytes: number }
   // A snapshot failed its checks before the merge (SDD 11.5, "Seed produces suspicious data").
   | { kind: "seed_check"; problems: string[] };
 
@@ -23,6 +25,7 @@ export function classifyFailure(failure: Failure): FailureClass {
     case "network":
     case "timeout":
     case "size_mismatch":
+    case "disk_space":
       return { class: "transient", retry_after: null };
     case "http":
       if (failure.status === 429 || (failure.status >= 500 && failure.status <= 599)) {
