@@ -212,9 +212,17 @@ describe("duckdbSeedReader", () => {
       tempDir,
       checks,
       minFreeBytes: 0,
+      storedCodes: async () => [],
       location: () => join(dir, "missing.parquet"),
     });
-    await expect(read(missing)).rejects.toThrow();
+    const error = await read(missing).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(
+      /^IO Error: No files found that match the pattern ".*missing\.parquet"/,
+    );
+    // Retried with backoff: a file that is missing now may be there on the next attempt.
+    expect(failureFromError(error)).toEqual({ kind: "network" });
+    expect(await readdir(tempDir)).toEqual([]);
   });
 });
 
