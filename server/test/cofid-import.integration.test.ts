@@ -2,6 +2,7 @@ import type { normalisers } from "@macros/shared";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { foods } from "../src/db/schema.ts";
+import { importCommand } from "../src/foods/cofid-command.ts";
 import { cofidEdition, importCofid } from "../src/foods/cofid-import.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -174,6 +175,84 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
       error: { code: "invalid_edition" },
     });
     expect(await stored()).toEqual([]);
+  });
+});
+
+describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  beforeAll(async () => {
+    database = await startTestDatabase();
+  }, 120_000);
+  afterAll(() => database?.close());
+
+  const NOTES: Cell[][] = [["UK Composition of Foods Labelling dataset 2021, A Author; Test Institute"]];
+  async function run(args: string[], sheets: Record<string, Cell[][]> = {}) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await importCommand(args, {
+      db: database.db,
+      readSheet: async (_path, sheet) => {
+        const rows = sheets[sheet];
+        if (!rows) throw new Error(`Sheet "${sheet}" not found`);
+        return rows;
+      },
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    return { code, out, err };
+  }
+
+  it("imports the file and prints the counts", async () => {
+    const result = await run(["cofid", "/data/labelling.xlsx"], {
+      "Labelling dataset": [...HEADER, cheddar, impossible],
+      "Dataset notes": NOTES,
+    });
+    expect(result).toEqual({
+      code: 0,
+      out: [
+        "CoFID 2021: read 2, inserted 1, updated 0, unchanged 0, rejected 1",
+        "  rejected impossible_values: 1",
+      ],
+      err: [],
+    });
+  });
+
+  it("takes the edition from --edition when the notes have none", async () => {
+    const sheets = { "Labelling dataset": [...HEADER, oats], "Dataset notes": [["No citation"]] };
+    expect((await run(["cofid", "/data/x.xlsx"], sheets)).err).toEqual([
+      'No edition year in the "Dataset notes" sheet. Give it with --edition YYYY.',
+    ]);
+    expect((await run(["cofid", "/data/x.xlsx", "--edition", "2021"], sheets)).code).toBe(0);
+  });
+
+  it("refuses a sheet whose header check fails, and says nothing was imported", async () => {
+    const result = await run(["cofid", "/data/x.xlsx"], {
+      "Labelling dataset": [BASIS, [...NAMES, "Fat"], [...UNITS, "(g)"], cheddar],
+      "Dataset notes": NOTES,
+    });
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toMatch(/^Refused, nothing imported: .*more than one column named Fat \(g\)/);
+  });
+
+  it("reports a file it cannot read", async () => {
+    const result = await run(["cofid", "/data/x.xlsx"], {});
+    expect(result).toMatchObject({
+      code: 1,
+      err: ['Cannot read /data/x.xlsx: Sheet "Labelling dataset" not found'],
+    });
+  });
+
+  it.each([
+    [[]],
+    [["off", "/data/x.xlsx"]],
+    [["cofid"]],
+    [["cofid", "a", "b"]],
+    [["cofid", "a", "--unknown"]],
+  ])("answers 64 with the usage for %j", async (args) => {
+    expect(await run(args)).toMatchObject({
+      code: 64,
+      err: ["usage: macros import cofid <path-to-xlsx> [--edition YYYY]"],
+    });
   });
 });
 
