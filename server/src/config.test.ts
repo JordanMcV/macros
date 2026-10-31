@@ -62,6 +62,19 @@ describe("config", () => {
     },
   );
 
+  it("leaves the admin API off unless ADMIN_ENABLED is true", () => {
+    for (const value of [undefined, "", "false"]) {
+      const result = parse({ ADMIN_ENABLED: value });
+      expect(result.success && result.data.ADMIN_ENABLED, String(value)).toBe(false);
+    }
+    const on = parse({ ADMIN_ENABLED: "true" });
+    expect(on.success && on.data.ADMIN_ENABLED).toBe(true);
+  });
+
+  it.each(["TRUE", "1", "yes", "on", " true"])("refuses ADMIN_ENABLED=%j", (value) => {
+    expect(parse({ ADMIN_ENABLED: value }).success).toBe(false);
+  });
+
   it("canonicalizes origins", () => {
     const result = parse({ PUBLIC_ORIGIN: "HTTPS://Macros.Test:443/" });
     expect(result.success && result.data.PUBLIC_ORIGIN).toBe("https://macros.test");

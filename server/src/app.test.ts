@@ -58,6 +58,43 @@ describe("listeners", () => {
   });
 });
 
+describe("ADMIN_ENABLED", () => {
+  const offDeps = unitDeps({ ADMIN_ENABLED: "false" });
+  const off = { admin: createAdminApp(offDeps), public: createPublicApp(offDeps) };
+  const json = { ...sameOrigin, "content-type": "application/json" };
+  const adminCalls = [
+    ["GET", "/api/admin/users"],
+    ["GET", "/api/admin/invites"],
+    ["GET", "/api/admin/audit"],
+    ["POST", "/api/admin/invites"],
+    ["POST", "/api/admin/users/x/disable"],
+    ["POST", "/api/admin/users/x/enable"],
+    ["POST", "/api/admin/users/x/recovery-links"],
+  ] as const;
+  const call = (app: typeof adminApp, method: string, path: string) =>
+    app.request(path, { method, headers: json, body: method === "GET" ? undefined : "{}" });
+
+  it.each(adminCalls)("control: %s %s reaches the admin API when on", async (method, path) => {
+    expect((await call(adminApp, method, path)).status).toBe(401);
+  });
+
+  it.each(adminCalls)("%s %s answers 404 on both listeners when off", async (method, path) => {
+    expect((await call(off.admin, method, path)).status).toBe(404);
+    expect((await call(off.public, method, path)).status).toBe(404);
+  });
+
+  it("keeps the rest of the admin listener when off", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await off.admin.request("/healthz")).status).toBe(200);
+      expect((await off.admin.request("/readyz")).status).toBe(503);
+      expect((await off.admin.request("/admin")).headers.get("content-type")).toMatch(/^text\/html/);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
 describe("observability", () => {
   it("returns a request id and logs one access line with it and the client IP", async () => {
     const logs: string[] = [];

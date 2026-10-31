@@ -58,6 +58,8 @@ services:
       TRUSTED_PROXY_IP: 10.213.7.2
       CIMD_CLIENT_IDS: ${CIMD_CLIENT_IDS:-}
       MCP_LEGACY: ${MCP_LEGACY:-reject}
+      # Empty keeps the admin API off; the macros CLI in this container does the same actions.
+      ADMIN_ENABLED: ${ADMIN_ENABLED:-}
     networks:
       default: {}
       edge: {}

@@ -165,11 +165,12 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     depends_on?: Record<string, { condition?: string }>;
   };
 
-  function resolved(files: string[], exposure?: string, without: string[] = []) {
+  function resolved(files: string[], exposure?: string, without: string[] = [], extra = {}) {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
       ...STACK_ENV,
+      ...extra,
     };
     if (exposure !== undefined) env.MACROS_EXPOSURE = exposure;
     for (const key of without) delete env[key];
@@ -220,5 +221,13 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     for (const name of ["server", "worker", "migrate"]) {
       expect(services[name]?.environment?.ALERT_WEBHOOK_URL, name).toBe("");
     }
+  });
+
+  it("deploys without ADMIN_ENABLED, which the server then reads as off, and passes a set value through", () => {
+    for (const files of [["compose.yaml"], ["compose.yaml", "compose.option-b.yaml"]]) {
+      expect(resolved(files).services.server?.environment?.ADMIN_ENABLED, files.join()).toBe("");
+    }
+    const on = resolved(["compose.yaml"], undefined, [], { ADMIN_ENABLED: "true" });
+    expect(on.services.server?.environment?.ADMIN_ENABLED).toBe("true");
   });
 });

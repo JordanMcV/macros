@@ -102,4 +102,16 @@ describe("audit lines", () => {
     );
     expect(describeEvent(event("sync.failed"), names)).toBe("Jordan: sync.failed");
   });
+
+  it("names the host as the actor of a host command", () => {
+    const host = (kind: string) => describeEvent({ ...event(kind, { via: "host" }), actor_id: null }, names);
+    expect(host("account.disabled")).toBe("The host disabled Sam");
+    expect(host("account.recovery_issued")).toBe("The host created a recovery link for Sam");
+    expect(
+      describeEvent(
+        { ...event("account.invite_issued", { via: "host" }), actor_id: null, user_id: null },
+        names,
+      ),
+    ).toBe("The host created an invite");
+  });
 });

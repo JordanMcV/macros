@@ -11,6 +11,8 @@ export const testEnv = {
   TZ: "Europe/London",
   // The option A sidecar address: test clients connect from elsewhere, so forwarding headers are ignored.
   TRUSTED_PROXY_IP: "10.213.7.2",
+  // The admin API tests need it; app.test.ts covers the default, off.
+  ADMIN_ENABLED: "true",
   WEB_DIST_DIR: fileURLToPath(new URL("./fixtures/web-dist", import.meta.url)),
 };
 

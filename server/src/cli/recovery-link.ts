@@ -1,6 +1,6 @@
 // docker exec <server container> macros recovery-link <user id or display name>
 // Prints a single-use recovery link, valid for 10 minutes (SDD 9.1 host recovery).
-import { hostRecoveryLink } from "../accounts/host-recovery.ts";
+import { describeMatches, hostRecoveryLink } from "../accounts/host-recovery.ts";
 import { loadConfig } from "../config.ts";
 import { createDb } from "../db/client.ts";
 import { log } from "../log.ts";
@@ -20,12 +20,7 @@ try {
     console.log(`Recovery link for ${result.displayName}, valid until ${result.expiresAt.toISOString()}:`);
     console.log(result.url);
   } else {
-    console.error(
-      result.matches.length === 0
-        ? `No user matches "${query}".`
-        : `"${query}" matches several users; use the user id.`,
-    );
-    for (const match of result.matches) console.error(`  ${match.userId}  ${match.displayName}`);
+    for (const line of describeMatches(query, result.matches)) console.error(line);
     process.exitCode = 1;
   }
 } finally {

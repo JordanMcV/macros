@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.ts";
@@ -50,6 +50,112 @@ export async function lockAdminAndTarget(tx: Tx, actor: SessionUser, targetId?: 
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Profile = typeof userProfiles.$inferSelect;
+
+// The authority behind an admin action: a signed-in admin on the admin listener, or shell access on
+// the host (the macros CLI). A host action has no session to check. Like host recovery, its audit
+// event has no actor and records via "host" in its meta.
+export type AdminActor = SessionUser | "host";
+
+const actorIdOf = (actor: AdminActor) => (actor === "host" ? null : actor.id);
+const viaOf = (actor: AdminActor) => (actor === "host" ? { via: "host" } : {});
+
+export const inviteeName = z.string().trim().min(1).max(100);
+
+export async function createInvite(db: Db, config: Config, actor: AdminActor, name: string) {
+  return db.transaction(async (tx) => {
+    if (actor !== "host") await lockAdminAndTarget(tx, actor);
+    const issued = await issueLink(tx, config.PUBLIC_ORIGIN, {
+      kind: "invite",
+      issuedBy: actorIdOf(actor),
+      inviteeName: name,
+    });
+    await audit(tx, {
+      kind: "account.invite_issued",
+      actorId: actorIdOf(actor),
+      meta: { link_id: issued.id, ...viaOf(actor) },
+    });
+    return issued;
+  });
+}
+
+// The host has no locked admin row of its own. It locks every admin with the target, in user_id
+// order, so no other suspension can take the last active admin before this one commits.
+async function lockTargetAndAdmins(tx: Tx, targetId: string) {
+  const rows = await tx
+    .select()
+    .from(userProfiles)
+    .where(or(eq(userProfiles.userId, targetId), eq(userProfiles.role, "admin")))
+    .orderBy(userProfiles.userId)
+    .for("update");
+  return rows.find((row) => row.userId === targetId);
+}
+
+// Suspension: sessions end, grants are revoked, and the epoch moves, so nothing authenticated
+// before it (a sign-in or a code exchange in flight) survives. Re-enabling does not bring them
+// back; the user signs in and reconnects apps again.
+export async function disableUser(
+  db: Db,
+  actor: AdminActor,
+  targetId: string,
+): Promise<"disabled" | "not_found" | "already_disabled" | "last_admin"> {
+  return retryOnConflict(() =>
+    db.transaction(async (tx) => {
+      const profile =
+        actor === "host"
+          ? await lockTargetAndAdmins(tx, targetId)
+          : await lockAdminAndTarget(tx, actor, targetId);
+      if (!profile) return "not_found";
+      if (profile.disabledAt) return "already_disabled";
+      if (profile.role === "admin") {
+        const [other] = await tx
+          .select({ userId: userProfiles.userId })
+          .from(userProfiles)
+          .where(
+            and(
+              eq(userProfiles.role, "admin"),
+              isNull(userProfiles.disabledAt),
+              ne(userProfiles.userId, targetId),
+            ),
+          )
+          .limit(1);
+        if (!other) return "last_admin";
+      }
+      await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, targetId));
+      await bumpEpoch(tx, targetId);
+      await lockUserTokenRows(tx, targetId);
+      await tx.delete(session).where(eq(session.userId, targetId));
+      await revokeAllGrants(tx, targetId, "suspended", actorIdOf(actor));
+      await audit(tx, {
+        kind: "account.disabled",
+        userId: targetId,
+        actorId: actorIdOf(actor),
+        meta: viaOf(actor),
+      });
+      return "disabled";
+    }),
+  );
+}
+
+export async function enableUser(
+  db: Db,
+  actor: AdminActor,
+  targetId: string,
+): Promise<"enabled" | "not_found" | "already_enabled"> {
+  return db.transaction(async (tx) => {
+    const profile =
+      actor === "host" ? await lockProfile(tx, targetId) : await lockAdminAndTarget(tx, actor, targetId);
+    if (!profile) return "not_found";
+    if (!profile.disabledAt) return "already_enabled";
+    await tx.update(userProfiles).set({ disabledAt: null }).where(eq(userProfiles.userId, targetId));
+    await audit(tx, {
+      kind: "account.enabled",
+      userId: targetId,
+      actorId: actorIdOf(actor),
+      meta: viaOf(actor),
+    });
+    return "enabled";
+  });
+}
 
 const json = async (body: Promise<unknown>) => body.catch(() => null);
 
@@ -116,19 +222,9 @@ export function adminRoutes(deps: Deps) {
   });
 
   app.post("/api/admin/invites", requireJson, async (c) => {
-    const body = z.object({ name: z.string().trim().min(1).max(100) }).safeParse(await json(c.req.json()));
+    const body = z.object({ name: inviteeName }).safeParse(await json(c.req.json()));
     if (!body.success) return c.json({ error: "invalid_request" }, 400);
-    const actor = c.get("user").id;
-    const link = await db.transaction(async (tx) => {
-      await lockAdminAndTarget(tx, c.get("user"));
-      const issued = await issueLink(tx, config.PUBLIC_ORIGIN, {
-        kind: "invite",
-        issuedBy: actor,
-        inviteeName: body.data.name,
-      });
-      await audit(tx, { kind: "account.invite_issued", actorId: actor, meta: { link_id: issued.id } });
-      return issued;
-    });
+    const link = await createInvite(db, config, c.get("user"), body.data.name);
     log.info("[Accounts] Invite issued", { link_id: link.id });
     return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
   });
@@ -159,41 +255,18 @@ export function adminRoutes(deps: Deps) {
     return c.json({ url: link.url, expires_at: link.expiresAt }, 201);
   });
 
-  // Suspension: sessions end, grants are revoked, and the epoch moves, so nothing authenticated
-  // before it (a sign-in or a code exchange in flight) survives. Re-enabling does not bring them
-  // back; the user signs in and reconnects apps again.
   app.post("/api/admin/users/:id/disable", async (c) => {
     const target = c.req.param("id");
-    const actor = c.get("user").id;
-    if (target === actor) return c.json({ error: "cannot_disable_self" }, 409);
-    const done = await retryOnConflict(() =>
-      db.transaction(async (tx) => {
-        const profile = await lockAdminAndTarget(tx, c.get("user"), target);
-        if (!profile || profile.disabledAt) return false;
-        await tx.update(userProfiles).set({ disabledAt: new Date() }).where(eq(userProfiles.userId, target));
-        await bumpEpoch(tx, target);
-        await lockUserTokenRows(tx, target);
-        await tx.delete(session).where(eq(session.userId, target));
-        await revokeAllGrants(tx, target, "suspended", actor);
-        await audit(tx, { kind: "account.disabled", userId: target, actorId: actor });
-        return true;
-      }),
-    );
-    return done ? c.json({ disabled: true }) : c.json({ error: "not_found" }, 404);
+    if (target === c.get("user").id) return c.json({ error: "cannot_disable_self" }, 409);
+    const result = await disableUser(db, c.get("user"), target);
+    return result === "disabled" ? c.json({ disabled: true }) : c.json({ error: "not_found" }, 404);
   });
 
   app.post("/api/admin/users/:id/enable", async (c) => {
     const target = c.req.param("id");
-    const actor = c.get("user").id;
-    if (target === actor) return c.json({ error: "not_found" }, 404);
-    const done = await db.transaction(async (tx) => {
-      const profile = await lockAdminAndTarget(tx, c.get("user"), target);
-      if (!profile?.disabledAt) return false;
-      await tx.update(userProfiles).set({ disabledAt: null }).where(eq(userProfiles.userId, target));
-      await audit(tx, { kind: "account.enabled", userId: target, actorId: actor });
-      return true;
-    });
-    return done ? c.json({ enabled: true }) : c.json({ error: "not_found" }, 404);
+    if (target === c.get("user").id) return c.json({ error: "not_found" }, 404);
+    const result = await enableUser(db, c.get("user"), target);
+    return result === "enabled" ? c.json({ enabled: true }) : c.json({ error: "not_found" }, 404);
   });
 
   app.get("/api/admin/audit", async (c) => {

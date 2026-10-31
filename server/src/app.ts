@@ -151,7 +151,7 @@ export function createPublicApp(deps: AppDeps) {
 export function createAdminApp(deps: AppDeps) {
   const app = baseApp("admin", deps);
   app.get("/readyz", readyz(deps.db));
-  app.route("/", adminRoutes(deps));
+  if (deps.config.ADMIN_ENABLED) app.route("/", adminRoutes(deps));
   mountShared(app, deps, "admin");
   return app;
 }

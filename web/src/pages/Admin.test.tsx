@@ -201,13 +201,14 @@ describe("admin users page", () => {
     expect(await screen.findByRole("link", { name: "Open audit log" })).toHaveClass("link-target");
   });
 
-  it("explains that admin pages need the tailnet listener", async () => {
+  it("explains that admin is off, or needs the tailnet listener, when the admin API answers 404", async () => {
     adminRoutes({ "GET /api/admin/users": json({ error: "not_found" }, 404) });
     renderApp("/admin");
 
-    expect(
-      await screen.findByText("Admin pages work only on the tailnet address, port 8443."),
-    ).toBeInTheDocument();
+    const message = await screen.findByText(/^Admin is off on this server\./);
+    expect(message).toHaveTextContent("Use the macros command in the server container");
+    expect(message).toHaveTextContent("set ADMIN_ENABLED=true and redeploy");
+    expect(message).toHaveTextContent("Admin pages also work only on the tailnet address, port 8443.");
   });
 });
 

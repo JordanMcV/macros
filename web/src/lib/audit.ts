@@ -7,7 +7,9 @@ const text = (value: unknown) => (typeof value === "string" && value ? value : u
 // user ids only, so the caller passes the names it knows from the users list.
 export function describeEvent(event: AuditEvent, names: ReadonlyMap<string, string>) {
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? "A removed user") : undefined);
-  const actor = nameOf(event.actor_id) ?? nameOf(event.user_id) ?? "The host";
+  // Host commands (the macros CLI on the server) record via "host" and no actor.
+  const actor =
+    event.meta.via === "host" ? "The host" : (nameOf(event.actor_id) ?? nameOf(event.user_id) ?? "The host");
   const subject = nameOf(event.user_id) ?? "a user";
   const clientId = text(event.meta.client);
   const client = clientId ? clientLabel(clientId) : "an app";

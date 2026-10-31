@@ -105,6 +105,12 @@ const configSchema = z
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
     OFF_USER_AGENT_CONTACT: offUserAgentContact,
+    // The admin API on the admin listener. Off unless "true"; the macros CLI does the same actions
+    // from the host. Any value other than "true", "false", or empty stops the start.
+    ADMIN_ENABLED: z
+      .enum(["true", "false", ""])
+      .optional()
+      .transform((value) => value === "true"),
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()

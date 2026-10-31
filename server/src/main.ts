@@ -29,6 +29,10 @@ if (bootstrapLink) {
   });
 }
 
+log.info(config.ADMIN_ENABLED ? "[Admin] Admin routes are on" : "[Admin] Admin routes are off", {
+  admin_enabled: config.ADMIN_ENABLED,
+});
+
 if (!config.OFF_USER_AGENT_CONTACT) {
   log.info("[Foods] Open Food Facts barcode lookup is disabled: OFF_USER_AGENT_CONTACT is not set");
 }

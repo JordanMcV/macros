@@ -13,10 +13,13 @@ import { formatDate, formatShortDateTime } from "../lib/format.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 
-// The admin API exists only on the tailnet listener (SDD 8.3), and only for the admin role. On the
-// public listener every admin path answers 404, so a page that cannot load its list says why.
+// The admin API exists only on the tailnet listener (SDD 8.3), only for the admin role, and only when
+// the server sets ADMIN_ENABLED. Otherwise every admin path answers 404, so a page that cannot load
+// its list says why.
 function adminLoadError(error: unknown) {
-  if (isApiError(error, 404)) return "Admin pages work only on the tailnet address, port 8443.";
+  if (isApiError(error, 404)) {
+    return "Admin is off on this server. Use the macros command in the server container, or set ADMIN_ENABLED=true and redeploy. Admin pages also work only on the tailnet address, port 8443.";
+  }
   return adminActionError(error);
 }
 
