@@ -46,6 +46,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* No double-tap zoom on repeated taps (steppers, +250 ml). Pinch zoom still works. */
+  touch-action: manipulation;
 }
 
 body {
@@ -542,7 +544,8 @@ button:disabled {
   border-radius: var(--radius-sm);
   padding: 0 12px;
   font: inherit;
-  font-size: 15px;
+  /* iOS Safari zooms in on focus when the text of a field is under 16px. */
+  font-size: 16px;
   background: var(--color-surface);
   color: var(--color-text);
 }
@@ -1363,7 +1366,7 @@ button:disabled {
   border: none;
   outline: none;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--color-text);
   background: transparent;
 }
