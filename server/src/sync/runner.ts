@@ -381,9 +381,18 @@ async function runUnit<Raw>(
   }
   let cursor: string | null = null;
   const outcome = await settle({ kind: "applied" }, async (txStore) => {
-    cursor = (await txStore.finish(unit, "applied")).cursor;
+    const finished = await txStore.finish(unit, "applied");
+    cursor = finished.cursor;
     const snapshotAt = adapter.snapshotAt?.(unit);
     if (snapshotAt) {
+      // A snapshot is an upstream publication too. After a first seed it is the only stored time until
+      // the first freshness check, so staleness has a baseline.
+      if (!finished.newestUpstreamAt || snapshotAt > finished.newestUpstreamAt) {
+        await txStore.setFreshness(adapter.id, {
+          newestUpstreamAt: snapshotAt,
+          staleSince: finished.staleSince,
+        });
+      }
       const closed = await txStore.closeGaps(adapter.id, snapshotAt);
       if (closed.length > 0) {
         log.info("[Sync] A snapshot closed open gaps", {

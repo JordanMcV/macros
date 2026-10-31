@@ -44,6 +44,7 @@ function fakeAdapter(
     freshness?: () => Date | null;
     onPlan?: () => void;
     onRecord?: (unit: SyncUnit, index: number) => void | Promise<void>;
+    snapshotAt?: (unit: SyncUnit) => Date | null;
   } = {},
 ) {
   const reads: string[] = [];
@@ -66,6 +67,7 @@ function fakeAdapter(
     normalise: normalisers.normaliseOff,
     // Recent enough for every test's clock, unless a test reports its own time.
     upstreamFreshness: async () => (hooks.freshness ? hooks.freshness() : new Date("2026-10-29T12:00:00Z")),
+    ...(hooks.snapshotAt ? { snapshotAt: hooks.snapshotAt } : {}),
   };
   return { adapter, reads };
 }
@@ -454,6 +456,46 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     now = new Date(now.getTime() + 80 * hour);
     await tick(adapter);
     expect(alertsFor("freshness")).toHaveLength(2);
+  });
+
+  it("takes a seed's snapshot time as the first upstream time", async () => {
+    const hour = 60 * 60 * 1000;
+    // Like OFF: an unseeded source reports no time, because planning reads no index.
+    let reported: Date | null = null;
+    let planFails = false;
+    const snapshot = new Date(now.getTime() - 20 * hour);
+    const { adapter } = fakeAdapter("seeded", [{ spec: spec(1), records: [] }], {
+      freshness: () => reported,
+      snapshotAt: (unit) => (unit.unitId === "u1" ? snapshot : null),
+      onPlan: () => {
+        if (planFails) {
+          throw new SyncFailure({ kind: "http", status: 503, retry_after: null });
+        }
+      },
+    });
+    await tick(adapter);
+    expect(await source("seeded")).toMatchObject({
+      cursor: "c1",
+      newestUpstreamAt: snapshot,
+      staleSince: null,
+    });
+
+    // No false alert on the next tick, and an older report does not move the time back.
+    reported = new Date(snapshot.getTime() - hour);
+    await tick(adapter);
+    expect(await source("seeded")).toMatchObject({ newestUpstreamAt: snapshot, staleSince: null });
+    expect(alertsFor("seeded")).toEqual([]);
+
+    // If planning never works again, the source goes stale 72 hours after the snapshot.
+    planFails = true;
+    now = new Date(snapshot.getTime() + 73 * hour);
+    await tick(adapter);
+    expect(await source("seeded")).toMatchObject({ staleSince: now });
+    expect(alertsFor("seeded")).toContainEqual({
+      kind: "source_stale",
+      source: "seeded",
+      newest_upstream_at: snapshot.toISOString(),
+    });
   });
 
   it("goes stale from the stored time while planning fails and the breaker is open", async () => {
