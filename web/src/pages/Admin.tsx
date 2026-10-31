@@ -18,7 +18,7 @@ import { usePageTitle } from "../lib/title.ts";
 // its list says why.
 function adminLoadError(error: unknown) {
   if (isApiError(error, 404)) {
-    return "Admin is off on this server. Use the macros command in the server container, or set ADMIN_ENABLED=true and redeploy. Admin pages also work only on the tailnet address, port 8443.";
+    return "The admin API is not available at this address. It runs only on the tailnet admin address (port 8443), and only when ADMIN_ENABLED is true. Otherwise, use the macros command in the server container.";
   }
   return adminActionError(error);
 }
@@ -459,7 +459,8 @@ export function AdminUsersPage() {
 
       <div className="panels">
         {resetUser && <ResetAccess key={resetUser.user_id} user={resetUser} onClose={closeReset} />}
-        <RecentActivity />
+        {/* Without the admin API the users list already says why; the activity panel would repeat it. */}
+        {!isApiError(users.error, 404) && <RecentActivity />}
       </div>
     </AdminLayout>
   );

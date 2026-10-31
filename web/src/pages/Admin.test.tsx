@@ -201,14 +201,19 @@ describe("admin users page", () => {
     expect(await screen.findByRole("link", { name: "Open audit log" })).toHaveClass("link-target");
   });
 
-  it("explains that admin is off, or needs the tailnet listener, when the admin API answers 404", async () => {
-    adminRoutes({ "GET /api/admin/users": json({ error: "not_found" }, 404) });
+  it("explains once where the admin API runs when it answers 404", async () => {
+    adminRoutes({
+      "GET /api/admin/users": json({ error: "not_found" }, 404),
+      "GET /api/admin/audit": json({ error: "not_found" }, 404),
+    });
     renderApp("/admin");
 
-    const message = await screen.findByText(/^Admin is off on this server\./);
-    expect(message).toHaveTextContent("Use the macros command in the server container");
-    expect(message).toHaveTextContent("set ADMIN_ENABLED=true and redeploy");
-    expect(message).toHaveTextContent("Admin pages also work only on the tailnet address, port 8443.");
+    const message = await screen.findByText(/^The admin API is not available at this address\./);
+    expect(message).toHaveTextContent("only on the tailnet admin address (port 8443)");
+    expect(message).toHaveTextContent("only when ADMIN_ENABLED is true");
+    expect(message).toHaveTextContent("use the macros command in the server container");
+    expect(screen.getAllByText(/^The admin API is not available/)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Recent activity" })).not.toBeInTheDocument();
   });
 });
 
