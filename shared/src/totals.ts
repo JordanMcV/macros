@@ -49,6 +49,41 @@ export function summariseTotal(totals: Totals, key: NutrientKey): TotalSummary {
   return { kind: "at_least", value, unknown_entries: unknown };
 }
 
+// A saved meal preview (SDD 10.7). An item that cannot be logged is an unknown contribution to every
+// nutrient, counted apart from items that lack a nutrient, so a total with one is never complete.
+export type PreviewTotalSummary =
+  | { kind: "complete"; value: number }
+  | { kind: "at_least"; value: number; unknown_items: number; unavailable_items: number }
+  | { kind: "unknown"; unknown_items: number; unavailable_items: number };
+
+export interface PreviewTotals {
+  items: number;
+  unavailable_items: number;
+  nutrients: Record<NutrientKey, PreviewTotalSummary>;
+}
+
+// `items` holds each item's consumed amounts at full precision, or null when it cannot be logged.
+export function summarisePreview(items: readonly (Nutrients | null)[]): PreviewTotals {
+  const known = sumNutrients(items.filter((item): item is Nutrients => item !== null));
+  const unavailable = items.length - known.entries;
+  return {
+    items: items.length,
+    unavailable_items: unavailable,
+    nutrients: Object.fromEntries(
+      NUTRIENT_KEYS.map((key): [NutrientKey, PreviewTotalSummary] => {
+        const summary = summariseTotal(known, key);
+        if (unavailable === 0 && summary.kind === "complete") {
+          return [key, summary];
+        }
+        const counts = { unknown_items: known.nutrients[key].unknown, unavailable_items: unavailable };
+        return counts.unknown_items + unavailable === items.length
+          ? [key, { kind: "unknown", ...counts }]
+          : [key, { kind: "at_least", value: roundNutrient(key, known.nutrients[key].value), ...counts }];
+      }),
+    ) as Record<NutrientKey, PreviewTotalSummary>,
+  };
+}
+
 function perNutrient(build: (key: NutrientKey) => NutrientTotal): Record<NutrientKey, NutrientTotal> {
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, build(key)])) as Record<
     NutrientKey,

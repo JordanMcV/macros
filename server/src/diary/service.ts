@@ -3,8 +3,8 @@ import {
   deleteEntries as deleteEntriesTool,
   deriveNutrients,
   editConsumed,
-  logConsumed,
   logFoods as logFoodsTool,
+  logSavedMeal as logSavedMealTool,
   quickAdd as quickAddTool,
   type Result,
   resolveDate,
@@ -16,15 +16,16 @@ import { z } from "zod";
 import { type MutationContext, type OperationKind, runOperation } from "../ledger/run.ts";
 import type { DayPatch, Entry, EntryInput, EntryPatch } from "../repository/diary.ts";
 import type { DataAccess, Executor, UserScope } from "../repository/index.ts";
-import { foodFingerprint } from "./fingerprint.ts";
+import { savedItemQuantity } from "../saved-meals/present.ts";
 import {
-  nutrientColumns,
-  nutrientsOf,
-  presentEntry,
-  quantityColumns,
-  servingOf,
-  summariseDay,
-} from "./present.ts";
+  entryRow,
+  insertEntries,
+  loadLoggable,
+  type PreparedItem,
+  prepareItem,
+  quantityFromItem,
+} from "./items.ts";
+import { nutrientColumns, presentEntry, quantityColumns, servingOf, summariseDay } from "./present.ts";
 
 export interface DiaryServiceDeps {
   db: Executor;
@@ -39,9 +40,9 @@ export type DiaryError = { code: string; message: string } & Record<string, unkn
 type Output<T extends { outputSchema: z.ZodType }> = z.infer<T["outputSchema"]>;
 type Input<T extends { inputSchema: z.ZodType }> = z.input<T["inputSchema"]>;
 
-const FOOD_LABEL_MAX = 200;
 const UNDOABLE = new Set<OperationKind>([
   "log_foods",
+  "log_saved_meal",
   "quick_add",
   "update_entry",
   "delete_entries",
@@ -163,53 +164,28 @@ export function diaryService(deps: DiaryServiceDeps) {
         async (input, { data, operationId, resolved }) => {
           const date = resolved ?? required("resolved date");
           await data.days.lock([date.date]);
+          const target = { date: date.date, meal: input.meal, operationId, timeZone: date.time_zone };
+          const loggable = await loadLoggable(
+            data,
+            input.items.map((item) => item.food_id),
+          );
           const rows: EntryInput[] = [];
           const revisionChanged: boolean[] = [];
           for (const [index, item] of input.items.entries()) {
-            const food = await data.foods.find(item.food_id);
-            if (!food) {
-              return reject({
-                code: "food_not_found",
-                message: "No food with this id.",
-                item: index,
-                food_ids: [item.food_id],
-              });
-            }
-            // New logs use live servings only (servings() leaves out retired ones).
-            const servings = await data.foods.servings(food.id);
-            const quantity = quantityFromItem(item);
-            const consumed = logConsumed(
-              { basis: food.basis, per_100: nutrientsOf(food), servings: servings.map(servingOf) },
-              quantity,
+            const prepared = prepareItem(
+              loggable.get(item.food_id),
+              item.food_id,
+              quantityFromItem(item),
+              index,
             );
-            if (!consumed.ok) {
-              return reject({ ...consumed.error, item: index, food_id: food.id });
+            if (!prepared.ok) {
+              return reject(prepared.error);
             }
-            const serving = servings.find((candidate) => candidate.id === consumed.value.amount.serving_id);
-            rows.push({
-              localDate: date.date,
-              meal: input.meal,
-              foodId: food.id,
-              ...quantityColumns(quantity),
-              amount: consumed.value.amount.amount,
-              ...nutrientColumns(consumed.value.nutrients),
-              basisSnapshot: consumed.value.snapshot,
-              conversion: {
-                via: consumed.value.amount.via,
-                grams_per_ml: consumed.value.amount.grams_per_ml,
-              },
-              foodLabel: foodLabel(food.name, food.brand),
-              servingLabel: serving?.label ?? null,
-              sourceRevision: food.sourceRevision,
-              normaliserVersion: food.normaliserVersion,
-              operationId,
-              resolvedTimeZone: date.time_zone,
-            });
+            rows.push(entryRow(prepared.value, target));
             // food_revision is the fingerprint search_foods returned; it differs only when the
             // basis or per-100 nutrients changed since.
             revisionChanged.push(
-              item.food_revision !== undefined &&
-                item.food_revision !== foodFingerprint({ basis: food.basis, per_100: nutrientsOf(food) }),
+              item.food_revision !== undefined && item.food_revision !== prepared.value.fingerprint,
             );
           }
           const entries = await insertEntries(data, rows);
@@ -226,6 +202,86 @@ export function diaryService(deps: DiaryServiceDeps) {
                 revision_changed: revisionChanged[index] ?? false,
               })),
               days: [await summariseDay(data, date.date)],
+            },
+          };
+        },
+      ),
+
+    // Expands a saved meal into entries through the log_foods helpers, with current food data (SDD
+    // 10.7). The ledger claims the key before the saved meal is read, so a retry after an edit or a
+    // delete returns the stored result. The saved meal lock comes before the day lock.
+    logSavedMeal: (raw: Input<typeof logSavedMealTool>) =>
+      execute(
+        logSavedMealTool,
+        "log_saved_meal",
+        raw,
+        (input) => ({ input: input.date, timeZone: zoneOf(input) }),
+        async (input, { data, operationId, resolved }) => {
+          const date = resolved ?? required("resolved date");
+          const savedMeal = await data.savedMeals.lock(input.saved_meal_id);
+          const items = savedMeal ? await data.savedMeals.items([savedMeal.id]) : [];
+          if (!savedMeal || savedMeal.deletedAt) {
+            return reject({ code: "not_found", message: "No saved meal with this id." });
+          }
+          if (savedMeal.version !== input.version) {
+            return reject({
+              code: "version_conflict",
+              message: "The saved meal changed since you read it. Read it again and check it with the user.",
+              current_version: savedMeal.version,
+            });
+          }
+          await data.days.lock([date.date]);
+          const target = { date: date.date, meal: input.diary_meal, operationId, timeZone: date.time_zone };
+          const loggable = await loadLoggable(
+            data,
+            items.map((item) => item.foodId),
+          );
+          const prepared: PreparedItem[] = [];
+          for (const [index, item] of items.entries()) {
+            const result = prepareItem(
+              loggable.get(item.foodId),
+              item.foodId,
+              savedItemQuantity(item),
+              index,
+            );
+            if (!result.ok) {
+              return reject({
+                code: "saved_meal_item_unavailable",
+                message: `The saved meal item at position ${index} (id ${item.id}) cannot be logged, so nothing was logged. Replace the item in the saved meal.`,
+                item: index,
+                item_id: item.id,
+                food_id: item.foodId,
+                reason: result.error.code,
+              });
+            }
+            prepared.push(result.value);
+          }
+          const entries = await insertEntries(
+            data,
+            prepared.map((item) => entryRow(item, target)),
+          );
+          await markCompletedDaysEdited(data, [date.date]);
+          const changed = items.map((item, index) => item.foodRevision !== prepared[index]?.fingerprint);
+          return {
+            status: "applied",
+            affected: entries.map((entry) => entry.id),
+            result: {
+              operation_id: operationId,
+              date: date.date,
+              time_zone: date.time_zone,
+              items: entries.map((entry, index) => ({
+                ...presentEntry(entry),
+                revision_changed: changed[index] ?? false,
+                saved_meal_item_id: items[index]?.id ?? required("a saved meal item"),
+              })),
+              days: [await summariseDay(data, date.date)],
+              saved_meal_id: savedMeal.id,
+              saved_meal_version: savedMeal.version,
+              changed_items: items.flatMap((item, index) =>
+                changed[index]
+                  ? [{ position: item.position, saved_meal_item_id: item.id, food_id: item.foodId }]
+                  : [],
+              ),
             },
           };
         },
@@ -598,15 +654,6 @@ export function diaryService(deps: DiaryServiceDeps) {
 
 export type DiaryService = ReturnType<typeof diaryService>;
 
-async function insertEntries(data: DataAccess, rows: EntryInput[]): Promise<Entry[]> {
-  const inserted = await data.entries.insert(rows);
-  if (!inserted.ok) {
-    // Every food was found through the same scope in this transaction.
-    throw new Error(`Entry insert refused: ${inserted.error.code}`);
-  }
-  return inserted.value;
-}
-
 async function markCompletedDaysEdited(data: DataAccess, dates: readonly string[]): Promise<void> {
   for (const date of dates) {
     const record = await data.days.get(date);
@@ -622,25 +669,6 @@ async function summariseDays(data: DataAccess, dates: readonly string[]) {
     days.push(await summariseDay(data, date));
   }
   return days;
-}
-
-function quantityFromItem(item: {
-  grams?: number;
-  millilitres?: number;
-  serving_id?: string;
-  count?: number;
-}) {
-  if (item.grams !== undefined) {
-    return { grams: item.grams };
-  }
-  if (item.millilitres !== undefined) {
-    return { millilitres: item.millilitres };
-  }
-  return { serving_id: item.serving_id ?? "", count: item.count ?? 0 };
-}
-
-function foodLabel(name: string, brand: string | null): string {
-  return (brand ? `${name}, ${brand}` : name).slice(0, FOOD_LABEL_MAX);
 }
 
 function unique(dates: readonly string[]): string[] {

@@ -4,7 +4,7 @@ import { GOAL_KEYS, type RemainingValue } from "../goals.ts";
 import { NUTRIENT_KEYS, type Nutrients } from "../nutrients.ts";
 import { MAX_AMOUNT, MAX_SERVINGS, type Quantity, type ResolvedAmount } from "../quantity.ts";
 import type { PeriodStats } from "../stats.ts";
-import type { TotalSummary } from "../totals.ts";
+import type { PreviewTotals, TotalSummary } from "../totals.ts";
 
 // Food names, labels, and notes are untrusted text. Results carry them only as bounded data fields.
 export const FOOD_NAME_MAX = 200;
@@ -20,6 +20,11 @@ export const MAX_SUMMARY_DAYS = 366;
 export const MAX_ENERGY_KCAL = 10_000;
 export const MAX_NUTRIENT_G = 2000;
 export const MAX_WATER_ML = 20_000;
+
+export const SAVED_MEAL_NAME_MAX = 100;
+export const MAX_SAVED_MEAL_ITEMS = 20;
+export const MAX_SAVED_MEALS = 100;
+export const MAX_LIST_SAVED_MEALS = 20;
 
 export const MEALS = ["breakfast", "lunch", "dinner", "snacks"] as const;
 export const SCOPES = ["macros:read", "macros:write"] as const;
@@ -130,6 +135,63 @@ export const diaryWriteResult = z.object({
 });
 
 const count = z.number().int().nonnegative();
+
+// Saved meals (SDD 10.7). The name is trimmed and bounded data, like a food name.
+export const savedMealName = z.string().trim().min(1).max(SAVED_MEAL_NAME_MAX);
+
+const [byGrams, byMillilitres, byServing] = quantity.options;
+// A food and exactly one quantity, as in log_foods. The server takes the food_revision itself.
+export const savedMealItemInput = z.union([
+  byGrams.extend({ food_id: id }),
+  byMillilitres.extend({ food_id: id }),
+  byServing.extend({ food_id: id }),
+]);
+
+export const previewTotal = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("complete"), value: z.number() }),
+  z.object({
+    kind: z.literal("at_least"),
+    value: z.number(),
+    unknown_items: count,
+    unavailable_items: count,
+  }),
+  z.object({ kind: z.literal("unknown"), unknown_items: count, unavailable_items: count }),
+]);
+
+export const previewTotals = z.object({
+  items: count,
+  unavailable_items: count.describe("Items that cannot be logged. Their amounts are unknown."),
+  nutrients: z.record(z.enum(NUTRIENT_KEYS), previewTotal),
+});
+
+export const savedMealItem = z.object({
+  item_id: id,
+  position: count,
+  food_id: id,
+  food_label: boundedText(FOOD_NAME_MAX),
+  serving_label: boundedText(LABEL_MAX).nullable(),
+  quantity,
+  food_revision: z.string().max(64),
+  revision_changed: z
+    .boolean()
+    .describe("The food's nutrients changed since the item was saved. The log uses the current values."),
+  // Null when the item can be logged; otherwise the log_foods error code that refuses it.
+  unavailable: z.string().max(64).nullable(),
+  conversion: conversion.nullable(),
+  nutrients: nutrients.nullable(),
+});
+
+export const savedMeal = z.object({
+  saved_meal_id: id,
+  name: boundedText(SAVED_MEAL_NAME_MAX),
+  version: z.number().int().positive(),
+  items: z.array(savedMealItem).min(1).max(MAX_SAVED_MEAL_ITEMS),
+  totals: previewTotals,
+  loggable: z.boolean().describe("False when an item cannot be logged. The user must replace it first."),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
 const macroShare = z.object({ kcal: z.number(), percent: z.number() });
 
 export const periodStats = z.object({
@@ -161,6 +223,7 @@ type Assert<T extends true> = T;
 type _Checks = [
   Assert<Same<z.infer<typeof nutrients>, Nutrients>>,
   Assert<Same<z.infer<typeof totalSummary>, TotalSummary>>,
+  Assert<Same<z.infer<typeof previewTotals>, PreviewTotals>>,
   Assert<Same<z.infer<typeof remainingValue>, RemainingValue>>,
   Assert<Same<z.infer<typeof conversion>, ResolvedAmount>>,
   Assert<Same<z.infer<typeof periodStats>, PeriodStats>>,

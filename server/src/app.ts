@@ -9,6 +9,7 @@ import { diaryRoutes } from "./api/diary.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
 import { reportRoutes } from "./api/reports.ts";
+import { savedMealRoutes } from "./api/saved-meals.ts";
 import { settleExchange } from "./auth/grants.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
@@ -76,6 +77,8 @@ export const PUBLIC_ROUTES = [
   "/api/foods/recent",
   "/api/foods/frequent",
   "/api/foods/mine",
+  "/api/saved-meals",
+  "/api/saved-meals/",
   "/api/goals",
   "/api/goals/impact",
   "/api/reports",
@@ -128,6 +131,7 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", stepUpRoutes(deps));
   app.route("/", diaryRoutes(deps));
   app.route("/", foodRoutes(deps));
+  app.route("/", savedMealRoutes(deps));
   app.route("/", goalRoutes(deps));
   app.route("/", reportRoutes(deps));
   mountSpa(app, listener, deps.config.WEB_DIST_DIR);

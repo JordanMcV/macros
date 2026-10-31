@@ -58,6 +58,35 @@ const invalidInputs: Record<string, Array<Record<string, unknown>>> = {
   ],
   get_day: [{ date: "2026-10-26", time_zone: "europe dublin" }, { date: "26-10-2026" }],
   get_summary: [{ from: "tomorrow", to: "today" }],
+  list_saved_meals: [
+    { name: "x", saved_meal_ids: ["00000000-0000-4000-8000-0000000000b1"] },
+    { saved_meal_ids: [] },
+  ],
+  log_saved_meal: [
+    {
+      idempotency_key: key,
+      saved_meal_id: "00000000-0000-4000-8000-0000000000b1",
+      date: "today",
+      diary_meal: "lunch",
+    },
+  ],
+  create_saved_meal: [
+    { idempotency_key: key, name: "Lunch" },
+    { idempotency_key: key, name: "Lunch", from_date: "today" },
+    {
+      idempotency_key: key,
+      name: "Lunch",
+      from_date: "today",
+      diary_meal: "lunch",
+      items: [{ food_id: "00000000-0000-4000-8000-0000000000f1", grams: 50 }],
+    },
+    {
+      idempotency_key: key,
+      name: "Lunch",
+      time_zone: "UTC",
+      items: [{ food_id: "00000000-0000-4000-8000-0000000000f1", grams: 50 }],
+    },
+  ],
 };
 
 const validInputs: Record<string, Record<string, unknown>> = {
@@ -105,6 +134,21 @@ const validInputs: Record<string, Record<string, unknown>> = {
   undo: { idempotency_key: key, operation_id: "00000000-0000-4000-8000-0000000000a1" },
   get_day: { date: "today", time_zone: "UTC" },
   get_summary: { from: "2026-10-01", to: "2026-10-31", time_zone: "Etc/GMT+1" },
+  list_saved_meals: { saved_meal_ids: ["00000000-0000-4000-8000-0000000000b1"] },
+  log_saved_meal: {
+    idempotency_key: key,
+    saved_meal_id: "00000000-0000-4000-8000-0000000000b1",
+    version: 1,
+    date: "today",
+    time_zone: "Europe/Dublin",
+    diary_meal: "dinner",
+  },
+  create_saved_meal: {
+    idempotency_key: key,
+    name: "Usual dinner",
+    from_date: "2026-10-26",
+    diary_meal: "dinner",
+  },
 };
 
 describe("advertised JSON Schema", () => {

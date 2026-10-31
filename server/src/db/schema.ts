@@ -383,6 +383,8 @@ export const operations = pgTable(
         "set_day",
         "undo",
         "set_goal",
+        "log_saved_meal",
+        "create_saved_meal",
       ],
     }).notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -401,11 +403,77 @@ export const operations = pgTable(
     unique("operations_user_client_key_unique").on(table.userId, table.client, table.idempotencyKey),
     check(
       "operations_kind_check",
-      sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo', 'set_goal')`,
+      sql`${table.kind} in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo', 'set_goal', 'log_saved_meal', 'create_saved_meal')`,
     ),
     check("operations_status_check", sql`${table.status} in ('pending', 'applied', 'rejected')`),
     check("operations_idempotency_key_check", sql`length(${table.idempotencyKey}) between 8 and 128`),
     index("operations_user_id_created_at_idx").on(table.userId, table.createdAt),
+  ],
+);
+
+// A named group of foods with quantities, private to its owner (SDD 10.7). It stores no nutrients:
+// logging converts each item from the current food row. A delete only sets deleted_at.
+export const savedMeals = pgTable(
+  "saved_meals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    version: integer("version").notNull().default(1),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "saved_meals_name_check",
+      sql`length(${table.name}) between 1 and 100 and ${table.name} = btrim(${table.name})`,
+    ),
+    check("saved_meals_version_check", sql`${table.version} > 0`),
+    uniqueIndex("saved_meals_user_id_name_unique")
+      .on(table.userId, sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} is null`),
+  ],
+);
+
+// Items have no user_id: every query reaches them through an owned parent. Foods and servings are
+// never deleted while an item names them. Quantity bounds match diary_entries.
+export const savedMealItems = pgTable(
+  "saved_meal_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    savedMealId: uuid("saved_meal_id")
+      .notNull()
+      .references(() => savedMeals.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    foodId: uuid("food_id")
+      .notNull()
+      .references(() => foods.id),
+    servingId: uuid("serving_id"),
+    quantity: doublePrecision("quantity").notNull(),
+    quantityUnit: text("quantity_unit", { enum: ["g", "ml", "serving"] }).notNull(),
+    // The food fingerprint (diary/fingerprint.ts) when the item was saved.
+    foodRevision: text("food_revision").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "saved_meal_items_serving_food_fk",
+      columns: [table.servingId, table.foodId],
+      foreignColumns: [foodServings.id, foodServings.foodId],
+    }),
+    unique("saved_meal_items_saved_meal_id_position_unique").on(table.savedMealId, table.position),
+    check("saved_meal_items_position_check", sql`${table.position} >= 0 and ${table.position} < 20`),
+    check("saved_meal_items_quantity_unit_check", sql`${table.quantityUnit} in ('g', 'ml', 'serving')`),
+    check(
+      "saved_meal_items_serving_check",
+      sql`(${table.servingId} is not null) = (${table.quantityUnit} = 'serving')`,
+    ),
+    check(
+      "saved_meal_items_quantity_check",
+      sql`${table.quantity} > 0 and ${table.quantity} <= case when ${table.quantityUnit} = 'serving' then 50 else 5000 end`,
+    ),
+    check("saved_meal_items_food_revision_check", sql`length(${table.foodRevision}) between 1 and 64`),
   ],
 );
 

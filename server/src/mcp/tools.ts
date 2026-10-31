@@ -1,10 +1,13 @@
 import {
   copyMeal,
   createFood,
+  createSavedMeal,
   deleteEntries,
   getDay,
   getSummary,
+  listSavedMeals,
   logFoods,
+  logSavedMeal,
   quickAdd,
   type Result,
   searchFoods,
@@ -23,6 +26,7 @@ import { readDay } from "../http/diary-read.ts";
 import { describeError, log } from "../log.ts";
 import { type ReportService, reportService } from "../reports/service.ts";
 import type { UserScope } from "../repository/index.ts";
+import { type SavedMealService, savedMealService } from "../saved-meals/service.ts";
 import { isScopeSatisfied } from "./gate.ts";
 
 export interface McpCaller {
@@ -40,6 +44,7 @@ interface Services {
   diary: DiaryService;
   foods: FoodService;
   reports: ReportService;
+  savedMeals: SavedMealService;
   read: ReadDeps;
 }
 
@@ -53,7 +58,8 @@ interface DiaryTool<T extends ToolDefinition = ToolDefinition> {
 
 type ReadDeps = Parameters<typeof readDay>[0];
 
-const entries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const entries = (count: number) => plural(count, "entry", "entries");
 const where = (result: { date: string; time_zone: string }) => `${result.date} (${result.time_zone})`;
 
 const define = <T extends ToolDefinition>(tool: DiaryTool<T>) => tool as unknown as DiaryTool;
@@ -121,6 +127,24 @@ export const DIARY_TOOLS: DiaryTool[] = [
     run: ({ foods }, input) => foods.createFood(input),
     summary: (r) =>
       `Created a custom food, id ${r.food.food_id}, with ${r.warnings.length} ${r.warnings.length === 1 ? "warning" : "warnings"}. Operation ${r.operation_id}.`,
+  }),
+  define({
+    tool: listSavedMeals,
+    run: ({ savedMeals }, input) => savedMeals.list(input),
+    summary: (r) =>
+      `Found ${plural(r.saved_meals.length, "saved meal", "saved meals")} of ${r.total} that match. Names and items are in the data.`,
+  }),
+  define({
+    tool: logSavedMeal,
+    run: ({ diary }, input) => diary.logSavedMeal(input),
+    summary: (r) =>
+      `Logged ${entries(r.items.length)} from saved meal ${r.saved_meal_id} to ${r.items[0]?.meal ?? "the diary"} on ${where(r)}. ${plural(r.changed_items.length, "item has", "items have")} changed food data since saving. Operation ${r.operation_id}.`,
+  }),
+  define({
+    tool: createSavedMeal,
+    run: ({ savedMeals }, input) => savedMeals.create(input),
+    summary: (r) =>
+      `Created saved meal ${r.saved_meal.saved_meal_id} with ${plural(r.saved_meal.items.length, "item", "items")}, version ${r.saved_meal.version}. ${plural(r.quick_add_entry_ids.length, "quick add was", "quick adds were")} left out. Operation ${r.operation_id}.`,
   }),
   define({
     tool: getSummary,
@@ -243,6 +267,7 @@ export function registerDiaryTools(
             diary: diaryService(deps),
             foods: foodService({ ...deps, barcodeLookup: options.barcodeLookup }),
             reports: reportService(deps),
+            savedMeals: savedMealService(deps),
             read: deps,
           };
           result = await run(services, input as never);

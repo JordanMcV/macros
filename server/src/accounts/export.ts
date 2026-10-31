@@ -9,6 +9,8 @@ import {
   goals,
   oauthGrants,
   passkey,
+  savedMealItems,
+  savedMeals,
   userProfiles,
 } from "../db/schema.ts";
 
@@ -161,6 +163,36 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
       .innerJoin(foods, eq(foods.id, foodServings.foodId))
       .where(eq(foods.ownerUserId, userId))
       .orderBy(asc(foodServings.foodId), asc(foodServings.createdAt), asc(foodServings.id)),
+  // Deleted saved meals too, with deleted_at. Items have no user_id: they come through the owned parent.
+  saved_meals: (db, userId) =>
+    db
+      .select({
+        id: savedMeals.id,
+        name: savedMeals.name,
+        version: savedMeals.version,
+        deleted_at: savedMeals.deletedAt,
+        created_at: savedMeals.createdAt,
+        updated_at: savedMeals.updatedAt,
+      })
+      .from(savedMeals)
+      .where(eq(savedMeals.userId, userId))
+      .orderBy(asc(savedMeals.createdAt), asc(savedMeals.id)),
+  saved_meal_items: (db, userId) =>
+    db
+      .select({
+        id: savedMealItems.id,
+        saved_meal_id: savedMealItems.savedMealId,
+        position: savedMealItems.position,
+        food_id: savedMealItems.foodId,
+        serving_id: savedMealItems.servingId,
+        quantity: savedMealItems.quantity,
+        quantity_unit: savedMealItems.quantityUnit,
+        food_revision: savedMealItems.foodRevision,
+      })
+      .from(savedMealItems)
+      .innerJoin(savedMeals, eq(savedMeals.id, savedMealItems.savedMealId))
+      .where(eq(savedMeals.userId, userId))
+      .orderBy(asc(savedMealItems.savedMealId), asc(savedMealItems.position)),
   audit: (db, userId) =>
     db
       .select({

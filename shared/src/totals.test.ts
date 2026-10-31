@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Nutrients, unknownNutrients } from "./nutrients.ts";
-import { mergeTotals, summariseTotal, sumNutrients } from "./totals.ts";
+import { mergeTotals, summarisePreview, summariseTotal, sumNutrients } from "./totals.ts";
 
 function entry(values: Partial<Nutrients>): Nutrients {
   return { ...unknownNutrients(), ...values };
@@ -95,5 +95,41 @@ describe("summariseTotal", () => {
 
   it("reports a complete zero for an empty day", () => {
     expect(summariseTotal(sumNutrients([]), "protein_g")).toEqual({ kind: "complete", value: 0 });
+  });
+});
+
+describe("summarisePreview", () => {
+  it("is complete when every item can be logged and is known", () => {
+    const totals = summarisePreview([entry({ energy_kcal: 100 }), entry({ energy_kcal: 50.04 })]);
+    expect(totals.items).toBe(2);
+    expect(totals.unavailable_items).toBe(0);
+    expect(totals.nutrients.energy_kcal).toEqual({ kind: "complete", value: 150 });
+  });
+
+  it("counts an item that cannot be logged apart from a missing nutrient, and is never complete", () => {
+    const totals = summarisePreview([entry({ energy_kcal: 100 }), entry({ protein_g: 3 }), null]);
+    expect(totals.unavailable_items).toBe(1);
+    expect(totals.nutrients.energy_kcal).toEqual({
+      kind: "at_least",
+      value: 100,
+      unknown_items: 1,
+      unavailable_items: 1,
+    });
+    expect(totals.nutrients.fat_g).toEqual({ kind: "unknown", unknown_items: 2, unavailable_items: 1 });
+  });
+
+  it("is unknown when no item can be logged", () => {
+    expect(summarisePreview([null]).nutrients.energy_kcal).toEqual({
+      kind: "unknown",
+      unknown_items: 0,
+      unavailable_items: 1,
+    });
+  });
+
+  it("gives a missing nutrient a lower bound, as day totals do", () => {
+    expect(
+      summarisePreview([entry({ energy_kcal: 10, protein_g: 1 }), entry({ energy_kcal: 5 })]).nutrients
+        .protein_g,
+    ).toEqual({ kind: "at_least", value: 1, unknown_items: 1, unavailable_items: 0 });
   });
 });

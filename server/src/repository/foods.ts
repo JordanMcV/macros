@@ -138,6 +138,31 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .then((rows) => rows.map((row) => row.serving));
     },
 
+    // The foods among `ids` the user may reference, retired or not, with every serving, live or
+    // retired. A saved meal shows an item that can no longer be logged by the name it was saved with.
+    async referenced(ids: readonly string[]): Promise<{ foods: Food[]; servings: FoodServing[] }> {
+      if (ids.length === 0) {
+        return { foods: [], servings: [] };
+      }
+      const rows = await executor
+        .select()
+        .from(foods)
+        .where(and(inArray(foods.id, [...ids]), foodAccessible(scope)));
+      const servings =
+        rows.length === 0
+          ? []
+          : await executor
+              .select()
+              .from(foodServings)
+              .where(
+                inArray(
+                  foodServings.foodId,
+                  rows.map((row) => row.id),
+                ),
+              );
+      return { foods: rows, servings };
+    },
+
     // The ids among `ids` the user may reference, locked against change for the rest of the
     // transaction. Entry writes check this in the same transaction (SDD 10.1).
     async lockAccessible(ids: readonly string[]): Promise<Set<string>> {

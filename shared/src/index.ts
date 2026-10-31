@@ -10,6 +10,7 @@ export * from "./quantity.ts";
 export * from "./ranking.ts";
 export type * from "./result.ts";
 export * from "./rounding.ts";
+export * from "./saved-meals.ts";
 export * from "./scaling.ts";
 export * from "./search.ts";
 export * from "./stats.ts";

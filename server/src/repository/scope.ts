@@ -17,7 +17,7 @@ export interface UserScope {
 
 // A database or an open transaction. Methods that must be atomic open a transaction, which becomes a
 // savepoint when the executor is already one.
-export type Executor = Pick<Db, "select" | "insert" | "update" | "execute" | "transaction">;
+export type Executor = Pick<Db, "select" | "insert" | "update" | "delete" | "execute" | "transaction">;
 
 export const WEB_CLIENT = "web";
 

@@ -4,7 +4,7 @@ import type { SessionUser } from "../http/session.ts";
 import { webScope } from "../repository/index.ts";
 
 // Service errors to the HTTP statuses of web/src/api/diary-contract.ts, for every /api route of the
-// diary, foods, goals, and reports. Any code not listed (invalid_request, the date, zone, and
+// diary, foods, saved meals, goals, and reports. Any code not listed (invalid_request, the date, zone, and
 // quantity codes, not_rescalable) answers 400.
 const STATUS: Record<string, 404 | 409> = {
   not_found: 404,
@@ -15,6 +15,9 @@ const STATUS: Record<string, 404 | 409> = {
   not_undoable: 409,
   already_undone: 409,
   idempotency_conflict: 409,
+  name_taken: 409,
+  saved_meal_limit: 409,
+  saved_meal_item_unavailable: 409,
 };
 
 // The service's detail fields (current_version, food_ids, operation_id, ...) pass through.

@@ -1,6 +1,7 @@
 import { daysFor, entriesFor, goalsFor, historyFor } from "./diary.ts";
 import { foodsFor } from "./foods.ts";
 import { operationsFor } from "./operations.ts";
+import { savedMealsFor } from "./saved-meals.ts";
 import type { Executor, UserScope } from "./scope.ts";
 
 // Built once per request (or per transaction) from the request's user (SDD 10.6).
@@ -13,6 +14,7 @@ export function dataFor(executor: Executor, scope: UserScope) {
     goals: goalsFor(executor, scope),
     days: daysFor(executor, scope),
     operations: operationsFor(executor, scope),
+    savedMeals: savedMealsFor(executor, scope),
   };
 }
 

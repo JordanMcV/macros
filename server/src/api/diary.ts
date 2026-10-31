@@ -3,6 +3,7 @@ import {
   deleteEntries,
   getDay,
   logFoods,
+  logSavedMeal,
   quickAdd,
   type Result,
   setDay,
@@ -30,6 +31,7 @@ type Tool = { inputSchema: z.ZodType; outputSchema: z.ZodType };
 const WRITES: [string, Tool, (diary: DiaryService, input: never) => Promise<Result<unknown, DiaryError>>][] =
   [
     ["log-foods", logFoods, (diary, input) => diary.logFoods(input)],
+    ["log-saved-meal", logSavedMeal, (diary, input) => diary.logSavedMeal(input)],
     ["quick-add", quickAdd, (diary, input) => diary.quickAdd(input)],
     ["update-entry", updateEntry, (diary, input) => diary.updateEntry(input)],
     ["delete-entries", deleteEntries, (diary, input) => diary.deleteEntries(input)],
