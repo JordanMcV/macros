@@ -498,6 +498,24 @@ describe.skipIf(!testDatabaseKind)(`sync unit runner (${testDatabaseKind})`, () 
     });
   });
 
+  it("checks freshness before alerting from an old stored time", async () => {
+    const hour = 60 * 60 * 1000;
+    let reported: Date | null = null;
+    // A seed that waited in quarantine: its snapshot is past the 72-hour limit when it applies.
+    const snapshot = new Date(now.getTime() - 96 * hour);
+    const { adapter } = fakeAdapter("late-seed", [{ spec: spec(1), records: [] }], {
+      freshness: () => reported,
+      snapshotAt: (unit) => (unit.unitId === "u1" ? snapshot : null),
+    });
+    await tick(adapter);
+    expect(await source("late-seed")).toMatchObject({ newestUpstreamAt: snapshot, staleSince: null });
+
+    reported = new Date(now.getTime() - hour);
+    await tick(adapter);
+    expect(await source("late-seed")).toMatchObject({ newestUpstreamAt: reported, staleSince: null });
+    expect(alertsFor("late-seed")).toEqual([]);
+  });
+
   it("goes stale from the stored time while planning fails and the breaker is open", async () => {
     const hour = 60 * 60 * 1000;
     let planFails = false;

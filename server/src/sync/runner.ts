@@ -80,10 +80,11 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
       if (!source.enabled) {
         return;
       }
-      // Judged from the stored time on every tick, so a source goes stale even while planning fails
-      // or the breaker is open.
-      source = await settleStaleness(connection, deps, source);
+      // Staleness is judged on every tick: from the stored time while the breaker is open or planning
+      // fails, otherwise after the freshness check, so a stale stored time never alerts while the
+      // source reports a newer one.
       if (source.nextAllowedAt && source.nextAllowedAt > deps.now()) {
+        await settleStaleness(connection, deps, source);
         log.info("[Sync] Source breaker is open", {
           ...logContext,
           next_allowed_at: source.nextAllowedAt.toISOString(),
@@ -93,6 +94,7 @@ export function sourceRunner<Raw>(adapter: SourceAdapter<Raw>, deps: RunnerDeps)
 
       const planFailed = async (detail: string, error: unknown) => {
         log.warn("[Sync] Planning failed", { ...logContext, detail, ...describeError(error) });
+        await settleStaleness(connection, deps, source);
         const counted = await store.countAttempt(adapter.id, false, deps.now());
         await alertIfOpened(deps, counted, `Planning: ${detail}`);
       };
