@@ -63,22 +63,28 @@ export async function presentSavedMeals(
   );
 }
 
-// One saved meal for the editor: each item also lists the live servings of its food. A food that can
-// no longer be logged (retired, or not visible to the user) lists none.
+// One saved meal for the editor: each item also lists the live servings of its food, its basis, and
+// its unrounded nutrients per 100. A food that can no longer be logged (retired, or not visible to
+// the user) lists none of these.
 export async function presentSavedMealDetail(data: DataAccess, row: SavedMeal): Promise<SavedMealDetail> {
   const { items, lookups } = await load(data, [row]);
   const presented = presentSavedMeal(row, items, lookups);
   return {
     ...presented,
-    items: presented.items.map((item) => ({
-      ...item,
-      servings: (lookups.loggable.get(item.food_id)?.servings ?? []).map((serving) => ({
-        serving_id: serving.id,
-        label: serving.label,
-        grams: serving.grams,
-        ml: serving.ml,
-      })),
-    })),
+    items: presented.items.map((item) => {
+      const loggable = lookups.loggable.get(item.food_id);
+      return {
+        ...item,
+        servings: (loggable?.servings ?? []).map((serving) => ({
+          serving_id: serving.id,
+          label: serving.label,
+          grams: serving.grams,
+          ml: serving.ml,
+        })),
+        basis: loggable?.food.basis ?? null,
+        per_100: loggable ? nutrientsOf(loggable.food) : null,
+      };
+    }),
   };
 }
 

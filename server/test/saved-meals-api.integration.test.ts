@@ -106,6 +106,14 @@ describe.skipIf(!testDatabaseKind)(`saved meals HTTP API (${testDatabaseKind})`,
       [{ serving_id: food.slice, label: "1 slice (40 g)", grams: 40, ml: null }],
       [{ serving_id: food.cup, label: "1 cup", grams: 258, ml: 250 }],
     ]);
+    // The basis and the values per 100, so the editor previews a changed quantity at full precision as
+    // a log does: 2 slices of 40 g hold 9.12 g protein, which the item's own nutrients round to 9.1.
+    const detail = getSavedMeal.outputSchema.parse(got.body);
+    expect(detail.items.map((item) => [item.basis, item.per_100?.protein_g])).toEqual([
+      ["mass", 11.4],
+      ["volume", 3.4],
+    ]);
+    expect(detail.items[0]?.nutrients?.protein_g).toBe(9.1);
 
     const edited = await send(browser, "PATCH", `/api/saved-meals/${meal.saved_meal_id}`, {
       version: 1,

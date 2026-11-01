@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   id,
   MAX_SAVED_MEAL_ITEMS,
+  nutrients,
   savedMeal,
   savedMealItem,
   savedMealItemInput,
@@ -47,13 +48,20 @@ export const editSavedMeal = {
   outputSchema: savedMeal,
 };
 
-// GET /api/saved-meals/:id. Each item also lists its food's live servings, so the editor can offer
-// another serving; the list is empty when the food can no longer be logged. Lists and the MCP tool
-// leave the servings out, to stay bounded.
+// GET /api/saved-meals/:id. Each item also lists its food's live servings, basis, and unrounded
+// nutrients per 100, so the editor can offer another serving and preview any quantity at full
+// precision, as a log converts it. The servings are empty and the basis and per_100 null when the food
+// can no longer be logged. Lists and the MCP tool leave these fields out, to stay bounded.
 export const getSavedMeal = {
   outputSchema: savedMeal.extend({
     items: z
-      .array(savedMealItem.extend({ servings: z.array(servingResult) }))
+      .array(
+        savedMealItem.extend({
+          servings: z.array(servingResult),
+          basis: z.enum(["mass", "volume"]).nullable(),
+          per_100: nutrients.nullable(),
+        }),
+      )
       .min(1)
       .max(MAX_SAVED_MEAL_ITEMS),
   }),
