@@ -918,14 +918,14 @@ describe("the saved meal editor, against changes elsewhere", () => {
     await user.click(screen.getByRole("button", { name: "Replace item" }));
 
     const card = screen.getByRole("region", { name: "Selected food" });
-    expect(await within(card).findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Not saved. This saved meal changed in another tab.",
     );
     // The chosen food stays, and cannot go out again until the user reloads.
     expect(within(card).getByText("Pure Irish butter")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Replace item" })).toBeDisabled();
 
-    await user.click(within(card).getByRole("button", { name: "Reload" }));
+    await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(await screen.findByRole("heading", { name: "Replace Cooked chicken breast" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 
@@ -1023,7 +1023,7 @@ describe("the saved meal editor, after the second review", () => {
     version = 2;
     refocusWindow();
 
-    expect(await within(card).findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Not saved. This saved meal changed in another tab.",
     );
     expect(card).toBeInTheDocument();
@@ -1054,5 +1054,63 @@ describe("the saved meal editor, after the second review", () => {
     await user.selectOptions(serving, "Millilitres");
     await user.selectOptions(serving, "Grams");
     expect(serving).toHaveDisplayValue("Grams");
+  });
+});
+
+describe("the item picker, against a newer version", () => {
+  const detailPath = (meal: SavedMeal) => `/api/saved-meals/${meal.saved_meal_id}`;
+  const newer = (version: number) => ({ ...BREAKFAST, name: "Weekday breakfast v2", version });
+
+  it("takes a newer version while the picker is open with no food selected", async () => {
+    let version = 1;
+    const fetch = routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () => json(version === 1 ? BREAKFAST : newer(version)),
+      [`PATCH ${detailPath(BREAKFAST)}`]: json(newer(3)),
+      "GET /api/foods/search": json({ foods: [BUTTER] }),
+    });
+    const { user } = renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }));
+    await screen.findByRole("heading", { name: "Add item to Weekday breakfast" });
+    version = 2;
+    refocusWindow();
+
+    expect(
+      await screen.findByRole("heading", { name: "Add item to Weekday breakfast v2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search foods"), "butter");
+    await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
+    await user.click(screen.getByRole("button", { name: "Add to saved meal" }));
+    await screen.findByRole("group", { name: "Pure Irish butter" });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(fetch.find("PATCH", detailPath(BREAKFAST))).toHaveLength(1));
+    expect(fetch.find("PATCH", detailPath(BREAKFAST))[0]?.body).toMatchObject({ version: 2 });
+  });
+
+  it("offers Reload in the picker when a newer version meets a changed draft, with no food selected", async () => {
+    let version = 1;
+    routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () => json(version === 1 ? BREAKFAST : newer(version)),
+    });
+    const { user } = renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await user.type(await screen.findByLabelText("Name"), " plus");
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+    await screen.findByRole("heading", { name: "Add item to Weekday breakfast plus" });
+    version = 2;
+    refocusWindow();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved. This saved meal changed in another tab.",
+    );
+    expect(screen.queryByRole("region", { name: "Selected food" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    expect(
+      await screen.findByRole("heading", { name: "Add item to Weekday breakfast v2" }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 });

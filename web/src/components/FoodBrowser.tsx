@@ -428,6 +428,8 @@ export function FoodBrowser<T extends string = never>({
   panel,
   renderSelected,
   footer,
+  notice,
+  onSelect,
 }: {
   title: ReactNode;
   tabs: readonly { id: FoodTab | T; label: string }[];
@@ -436,6 +438,10 @@ export function FoodBrowser<T extends string = never>({
   panel?: (tab: T) => ReactNode;
   renderSelected: (listed: ListedFood) => ReactNode;
   footer?: ReactNode;
+  // Shown above the lists, whatever the tab.
+  notice?: ReactNode;
+  // Told the selected food's id when it changes, and on mount.
+  onSelect?: (id: string | undefined) => void;
 }) {
   const [tab, setTab] = useState<FoodTab | T>(initialTab);
   const [text, setText] = useState("");
@@ -443,6 +449,9 @@ export function FoodBrowser<T extends string = never>({
   const searchId = useId();
   const term = useDebounced(text.trim());
   const isFoodTab = FOOD_TABS.some((candidate) => candidate.id === tab);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  useEffect(() => onSelectRef.current?.(selectedId), [selectedId]);
 
   const search = useQuery({ ...queries.foodSearch(term), enabled: tab === "search" && term.length >= 2 });
   const recent = useQuery({ ...queries.recentFoods, enabled: tab === "recent" });
@@ -495,6 +504,7 @@ export function FoodBrowser<T extends string = never>({
       </header>
 
       <main id="food-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="add-food__main">
+        {notice}
         {isFoodTab ? (
           <>
             {active.fetchStatus === "fetching" && <Loading label="Searching" />}

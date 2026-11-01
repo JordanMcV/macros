@@ -557,18 +557,24 @@ function ItemPicker({
   actionLabel,
   pending,
   blocked,
-  notice,
+  conflict,
+  error,
   onBack,
   onPick,
+  onSelect,
 }: {
   title: string;
   subtitle: string;
   actionLabel: string;
   pending?: boolean;
   blocked?: boolean;
-  notice?: ReactNode;
+  // Above the lists, so Reload is in reach whether or not a food is selected.
+  conflict?: ReactNode;
+  // Below the action of the selected food.
+  error?: ReactNode;
   onBack: () => void;
   onPick: (food: Food, choice: NonNullable<Choice>) => void;
+  onSelect: (id: string | undefined) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => focusElement(heading.current), []);
@@ -591,6 +597,8 @@ function ItemPicker({
         </>
       }
       tabs={FOOD_TABS}
+      notice={conflict}
+      onSelect={onSelect}
       renderSelected={({ food, last }) => (
         <SelectedFood food={food} last={last}>
           {(choice) => (
@@ -604,7 +612,7 @@ function ItemPicker({
               >
                 {actionLabel}
               </button>
-              {notice}
+              {error}
             </>
           )}
         </SelectedFood>
@@ -710,6 +718,7 @@ function SavedMealEditor({
   const [name, setName] = useState(savedMeal?.name ?? "");
   const [items, setItems] = useState<DraftItem[]>(() => savedMeal?.items.map(savedDraft) ?? []);
   const [conflict, setConflict] = useState(false);
+  const [pickedFood, setPickedFood] = useState(false);
   const leaving = useRef(false);
   const returnFocus = useRef<"items" | "add" | null>(null);
   const nameId = useId();
@@ -730,11 +739,11 @@ function SavedMealEditor({
   const itemsChanged = !savedMeal || !keepsItems(items, savedMeal.items);
   const nameChanged = !savedMeal || trimmed !== savedMeal.name;
   const dirty = savedMeal ? nameChanged || itemsChanged : trimmed !== "" || items.length > 0;
-  // A newer version from a refetch replaces a clean draft. Under a dirty draft, or while the picker is
-  // open with what the user chose there, it is a conflict, and only Reload takes it, so the user does
-  // not lose work without a warning.
+  // A newer version from a refetch replaces a clean draft, also under an open picker with no food
+  // selected. Under a dirty draft, or a food selected in the picker (with its serving and count), it
+  // is a conflict, and only Reload takes it, so the user does not lose work without a warning.
   const moved = !!savedMeal && !!latest && latest.version !== savedMeal.version;
-  const holdsWork = dirty || picker !== null;
+  const holdsWork = dirty || (picker !== null && pickedFood);
   const showConflict = conflict || (moved && holdsWork);
 
   const blocker = useBlocker({
@@ -861,10 +870,8 @@ function SavedMealEditor({
 
   if (picker) {
     const saveAtOnce = picker.mode === "replace" && picker.saveAtOnce;
-    const notice = showConflict ? (
-      <ConflictNotice onReload={onReload} />
-    ) : (
-      saveAtOnce && <ErrorMessage>{edit.isError && savedMealError(edit.error)}</ErrorMessage>
+    const error = !showConflict && saveAtOnce && (
+      <ErrorMessage>{edit.isError && savedMealError(edit.error)}</ErrorMessage>
     );
     return (
       <>
@@ -877,7 +884,9 @@ function SavedMealEditor({
           actionLabel={target ? "Replace item" : "Add to saved meal"}
           pending={edit.isPending}
           blocked={saveAtOnce && showConflict}
-          notice={notice}
+          conflict={showConflict && <ConflictNotice onReload={onReload} />}
+          error={error}
+          onSelect={(id) => setPickedFood(id !== undefined)}
           onBack={() =>
             picker.mode === "replace" && picker.saveAtOnce
               ? void back()
