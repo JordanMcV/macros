@@ -6,6 +6,7 @@ import {
   deleteSavedMeal,
   editSavedMeal,
   getDay,
+  getSavedMeal,
   getSummary,
   listSavedMeals,
   logFoods,
@@ -126,7 +127,7 @@ export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/foods\/mine$/, response: mine },
   write("/api/foods", createFood),
   { method: "GET", path: /^\/api\/saved-meals$/, response: listSavedMeals.outputSchema },
-  { method: "GET", path: SAVED_MEAL, response: mcpSchemas.savedMeal },
+  { method: "GET", path: SAVED_MEAL, response: getSavedMeal.outputSchema },
   write("/api/saved-meals", createSavedMeal),
   { method: "PATCH", path: SAVED_MEAL, request: editSavedMeal.inputSchema, response: mcpSchemas.savedMeal },
   {

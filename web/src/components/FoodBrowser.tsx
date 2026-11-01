@@ -32,7 +32,10 @@ export const basisUnit = (basis: Food["basis"]): Unit =>
 
 export const UNIT_LABEL = { grams: "Grams", millilitres: "Millilitres" } as const;
 
-export function unitOptionsFor(food: Food): UnitOption[] {
+// What the picker and the preview need of a food: a search result, or a saved meal item's food.
+export type FoodUnits = Pick<Food, "basis" | "servings">;
+
+export function unitOptionsFor(food: FoodUnits): UnitOption[] {
   const servings = food.servings.map(
     (serving): UnitOption => ({
       unit: { kind: "serving", servingId: serving.serving_id },
@@ -74,7 +77,7 @@ function initialUnit(food: Food, last?: Quantity): { unit: Unit; amount: number 
 
 // The same conversion and scaling the server runs, rounded with the shared display rules, so the
 // preview matches the logged entry.
-export function preview(food: Food, quantity: Quantity) {
+export function preview(food: FoodUnits & Pick<Food, "per_100">, quantity: Quantity) {
   const units = {
     basis: food.basis,
     servings: food.servings.map((serving) => ({

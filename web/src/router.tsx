@@ -217,7 +217,8 @@ const foodsRoute = createRoute({
 });
 
 // The saved meal editor. With a date and a diary meal it came from Add food and returns there.
-// `replace` opens the item picker for that item and saves the replacement at once.
+// The editor reads its picker from the search: `pick` (add, or an item to replace) and `replace`
+// (from Add food, saved at once).
 function savedMealOrigin(search: Record<string, unknown>) {
   const date = searchValue(search, "date");
   const meal = searchValue(search, "meal");
@@ -232,9 +233,8 @@ const newSavedMealRoute = createRoute({
   path: "/foods/saved-meals/new",
   beforeLoad: signedInRoute,
   component: function NewSavedMealRoute() {
-    return (
-      <SavedMealEditorPage {...savedMealOrigin(newSavedMealRoute.useSearch() as Record<string, unknown>)} />
-    );
+    const search = newSavedMealRoute.useSearch() as Record<string, unknown>;
+    return <SavedMealEditorPage {...savedMealOrigin(search)} search={search} />;
   },
 });
 
@@ -245,14 +245,7 @@ const editSavedMealRoute = createRoute({
   component: function EditSavedMealRoute() {
     const { id } = editSavedMealRoute.useParams();
     const search = editSavedMealRoute.useSearch() as Record<string, unknown>;
-    return (
-      <SavedMealEditorPage
-        key={id}
-        id={id}
-        {...savedMealOrigin(search)}
-        replace={searchValue(search, "replace")}
-      />
-    );
+    return <SavedMealEditorPage key={id} id={id} {...savedMealOrigin(search)} search={search} />;
   },
 });
 

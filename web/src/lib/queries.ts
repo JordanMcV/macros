@@ -34,9 +34,18 @@ export const queries = {
   recentFoods: queryOptions({ queryKey: ["foods", "recent"], queryFn: diaryApi.recentFoods }),
   frequentFoods: queryOptions({ queryKey: ["foods", "frequent"], queryFn: diaryApi.frequentFoods }),
   myFoods: queryOptions({ queryKey: ["foods", "mine"], queryFn: diaryApi.myFoods }),
-  savedMeals: queryOptions({ queryKey: ["saved-meals", "list"], queryFn: allSavedMeals }),
+  // Another tab can change saved meals, so they refetch when the window gets focus again.
+  savedMeals: queryOptions({
+    queryKey: ["saved-meals", "list"],
+    queryFn: allSavedMeals,
+    refetchOnWindowFocus: true,
+  }),
   savedMeal: (id: string) =>
-    queryOptions({ queryKey: ["saved-meals", "one", id], queryFn: () => diaryApi.savedMeal(id) }),
+    queryOptions({
+      queryKey: ["saved-meals", "one", id],
+      queryFn: () => diaryApi.savedMeal(id),
+      refetchOnWindowFocus: true,
+    }),
   goals: queryOptions({ queryKey: ["goals"], queryFn: diaryApi.goals }),
   goalImpact: (effectiveFrom: string) =>
     queryOptions({

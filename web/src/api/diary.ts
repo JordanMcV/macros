@@ -26,6 +26,7 @@ import type {
   RecentFoods,
   Report,
   SavedMeal,
+  SavedMealDetail,
   SavedMealList,
   SetDayRequest,
   SetDayResult,
@@ -70,7 +71,7 @@ export const diaryApi = {
   createFood: (body: CreateFoodRequest) => request<CreateFoodResult>("POST", "/api/foods", body),
 
   savedMeals: (offset: number) => request<SavedMealList>("GET", `/api/saved-meals?${query({ offset })}`),
-  savedMeal: (id: string) => request<SavedMeal>("GET", `/api/saved-meals/${enc(id)}`),
+  savedMeal: (id: string) => request<SavedMealDetail>("GET", `/api/saved-meals/${enc(id)}`),
   createSavedMeal: (body: CreateSavedMealRequest) =>
     request<CreateSavedMealResult>("POST", "/api/saved-meals", body),
   editSavedMeal: (id: string, body: EditSavedMealRequest) =>

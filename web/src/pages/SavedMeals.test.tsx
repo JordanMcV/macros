@@ -1,7 +1,8 @@
 import { mcpSchemas } from "@macros/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedMeal } from "../api/diary-contract.ts";
+import type { Entry, Meal, SavedMealDetail as SavedMeal } from "../api/diary-contract.ts";
 import { SAVED_MEAL_ITEM_LIMIT, SAVED_MEAL_NAME_LIMIT } from "../lib/saved-meals.ts";
 import {
   ACCOUNT,
@@ -20,36 +21,51 @@ import {
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
 
+const SLICE = { serving_id: uid("s-slice"), label: "1 slice", grams: 40, ml: null };
+
 const OATS = savedMealItem({
   food_label: "Porridge oats",
   quantity: { grams: 50 },
-  conversion: { basis: "mass", amount: 50, via: "direct", serving_id: null, grams_per_ml: null },
-  nutrients: nutrients({ energy_kcal: 187, protein_g: 6.5, carbohydrate_g: 30, fat_g: 4 }),
+  per_100: nutrients({ energy_kcal: 374, protein_g: 13, carbohydrate_g: 60, fat_g: 8 }),
 });
 const BREAD = savedMealItem({
   food_label: "Wholemeal bread",
-  quantity: { serving_id: uid("s-slice"), count: 2 },
-  serving_label: "1 slice",
-  conversion: { basis: "mass", amount: 80, via: "serving", serving_id: uid("s-slice"), grams_per_ml: null },
-  nutrients: nutrients({ energy_kcal: 192, protein_g: 8.8, carbohydrate_g: 32, fat_g: 2.4 }),
+  quantity: { serving_id: SLICE.serving_id, count: 2 },
+  servings: [SLICE],
+  per_100: nutrients({ energy_kcal: 240, protein_g: 11, carbohydrate_g: 40, fat_g: 3 }),
 });
 const YOGURT = savedMealItem({
   food_label: "Greek style yogurt",
   quantity: { grams: 150 },
-  conversion: { basis: "mass", amount: 150, via: "direct", serving_id: null, grams_per_ml: null },
-  nutrients: nutrients({ energy_kcal: 134, protein_g: null, carbohydrate_g: 6, fat_g: 10 }),
+  per_100: nutrients({ energy_kcal: 89.4, protein_g: null, carbohydrate_g: 4, fat_g: 6.7 }),
 });
 const CHICKEN = savedMealItem({
   food_label: "Cooked chicken breast",
   quantity: { grams: 150 },
   unavailable: "food_not_found",
-  conversion: null,
-  nutrients: null,
+});
+const HAM = savedMealItem({
+  food_label: "Cooked ham",
+  quantity: { grams: 30 },
+  unavailable: "food_not_found",
+});
+// 1 g each of foods with 60 kcal per 100 g: 0.6 kcal each, which rounds to 1, but 1.2 kcal together.
+const LEMON = savedMealItem({
+  food_label: "Lemon juice",
+  quantity: { grams: 1 },
+  per_100: nutrients({ energy_kcal: 60, protein_g: 0.4, carbohydrate_g: 12, fat_g: 0.2 }),
+});
+const LIME = savedMealItem({
+  food_label: "Lime juice",
+  quantity: { grams: 1 },
+  per_100: nutrients({ energy_kcal: 60, protein_g: 0.4, carbohydrate_g: 12, fat_g: 0.2 }),
 });
 
 const BREAKFAST = savedMeal({ name: "Weekday breakfast", items: [OATS, BREAD] });
 const YOGURT_BOWL = savedMeal({ name: "Yogurt bowl", items: [OATS, YOGURT] });
 const WRAP = savedMeal({ name: "Chicken salad wrap", items: [BREAD, CHICKEN] });
+const PLATTER = savedMeal({ name: "Ham and chicken platter", items: [CHICKEN, BREAD, HAM] });
+const DRESSING = savedMeal({ name: "Citrus dressing", items: [LEMON, LIME] });
 
 const BUTTER = food({
   food_id: uid("food-butter"),
@@ -59,14 +75,30 @@ const BUTTER = food({
   servings: [{ serving_id: uid("s-portion"), label: "1 portion", grams: 10, ml: null }],
   food_revision: "fp-butter",
 });
+const BUTTER_ITEM = savedMealItem({
+  food_label: "Pure Irish butter",
+  food_id: BUTTER.food_id,
+  quantity: { serving_id: uid("s-portion"), count: 1 },
+  servings: BUTTER.servings,
+  per_100: BUTTER.per_100,
+});
 
 const DAY = makeDay(TODAY);
 const ADD_LUNCH = `/diary/${TODAY}/add?meal=lunch`;
 
-function logResult(meal: SavedMeal, diaryMeal = "lunch") {
-  const entries = meal.items.map((item) =>
-    entry({ food_label: item.food_label, meal: diaryMeal as "lunch", food_id: item.food_id }),
+// The entries a log of the saved meal makes, with the item's nutrients.
+const loggedEntries = (meal: SavedMeal, diaryMeal: Meal) =>
+  meal.items.map((item) =>
+    entry({
+      food_label: item.food_label,
+      meal: diaryMeal,
+      food_id: item.food_id,
+      quantity: item.quantity,
+      nutrients: item.nutrients ?? nutrients({}),
+    }),
   );
+
+function logResult(meal: SavedMeal, entries: Entry[]) {
   const day = makeDay(TODAY, { entries });
   return json({
     operation_id: uid("op-log-saved"),
@@ -83,6 +115,16 @@ function logResult(meal: SavedMeal, diaryMeal = "lunch") {
     changed_items: [],
   });
 }
+
+// The window loses and gets focus again, as when the user comes back from another tab.
+function refocusWindow() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+}
+
+afterEach(() => focusManager.setFocused(undefined));
 
 function routes(overrides = {}) {
   return mockFetch({
@@ -136,9 +178,19 @@ describe("saved meals in Add food", () => {
   });
 
   it("logs a saved meal to the diary meal the user chose, and undoes the whole log", async () => {
+    // The diary as the server holds it: the log adds the entries, the undo removes them.
+    const entries = loggedEntries(BREAKFAST, "dinner");
+    let day = DAY;
     const fetch = routes({
-      "POST /api/diary/log-saved-meal": logResult(BREAKFAST, "dinner"),
-      "POST /api/diary/undo": undoResult(DAY, uid("op-undo"), uid("op-log-saved")),
+      [`GET /api/diary/days/${TODAY}`]: () => json(day),
+      "POST /api/diary/log-saved-meal": () => {
+        day = makeDay(TODAY, { entries });
+        return logResult(BREAKFAST, entries);
+      },
+      "POST /api/diary/undo": () => {
+        day = DAY;
+        return undoResult(DAY, uid("op-undo"), uid("op-log-saved"));
+      },
     });
     const { user, router } = renderApp(`${ADD_LUNCH}&tab=saved`);
 
@@ -166,12 +218,24 @@ describe("saved meals in Add food", () => {
       date: TODAY,
       diary_meal: "dinner",
     });
+    const dinner = await screen.findByRole("region", { name: "Dinner" });
+    expect(await within(dinner).findByText("Porridge oats")).toBeInTheDocument();
+    expect(within(dinner).getByText("Wholemeal bread")).toBeInTheDocument();
+    expect(within(dinner).getByText("379 kcal")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Day summary" })).getByText("1,821"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Undone.")).toBeInTheDocument();
     expect(fetch.find("POST", "/api/diary/undo")[0]?.body).toMatchObject({
       operation_id: uid("op-log-saved"),
     });
+    await waitFor(() => expect(within(dinner).queryByText("Porridge oats")).not.toBeInTheDocument());
+    expect(within(dinner).getByText("0 kcal")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Day summary" })).queryByText("1,821"),
+    ).not.toBeInTheDocument();
   });
 
   it("names the items whose unknown nutrients make a total a minimum", async () => {
@@ -631,6 +695,51 @@ describe("Add to Saved meals from the diary", () => {
     expect(within(sheet).queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
+  it("labels the totals as diary values, and keeps focus in the sheet while the save runs", async () => {
+    let answer = (_: unknown) => {};
+    const created = savedMeal({ name: "Lunch, 26 Oct", items: [BREAD] });
+    const fetch = routes({
+      [`GET /api/diary/days/${TODAY}`]: json(makeDay(TODAY, { entries: [BREAD_ENTRY] })),
+      "POST /api/saved-meals": () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const { user, container } = renderApp(`/diary/${TODAY}`);
+
+    await user.click(await screen.findByRole("button", { name: "Lunch options" }));
+    await user.click(screen.getByRole("button", { name: "Add to Saved meals" }));
+    const sheet = screen.getByRole("dialog");
+    expect(sheet.querySelector("dl")).toHaveAttribute("aria-label", "Totals from your diary");
+    expect(
+      within(sheet).getByText(
+        "These totals are the values in your diary. When you log the saved meal later, it uses current food data, so the values can be different.",
+      ),
+    ).toBeInTheDocument();
+    expect(container).toHaveAttribute("inert");
+
+    const submit = within(sheet).getByRole("button", { name: "Add to Saved meals" });
+    await user.click(submit);
+    expect(submit).toHaveFocus();
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    await user.click(submit);
+    expect(fetch.find("POST", "/api/saved-meals")).toHaveLength(1);
+
+    act(() =>
+      answer(
+        json({
+          operation_id: uid("op-create"),
+          saved_meal: created,
+          from_diary: null,
+          quick_add_entry_ids: [],
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(container).not.toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "Lunch options" })).toHaveFocus();
+  });
+
   it("keeps focus inside the sheet", async () => {
     routes({ [`GET /api/diary/days/${TODAY}`]: json(makeDay(TODAY, { entries: [BREAD_ENTRY] })) });
     const { user } = renderApp(`/diary/${TODAY}`);
@@ -649,4 +758,225 @@ describe("Add to Saved meals from the diary", () => {
 it("keeps the saved meal limits in step with the shared schemas", () => {
   expect(SAVED_MEAL_ITEM_LIMIT).toBe(mcpSchemas.MAX_SAVED_MEAL_ITEMS);
   expect(SAVED_MEAL_NAME_LIMIT).toBe(mcpSchemas.SAVED_MEAL_NAME_MAX);
+});
+
+describe("the saved meal editor, against changes elsewhere", () => {
+  const detailPath = (meal: SavedMeal) => `/api/saved-meals/${meal.saved_meal_id}`;
+
+  it("previews quantities at full precision, not from the rounded item values", async () => {
+    routes({ [`GET ${detailPath(DRESSING)}`]: json(DRESSING) });
+    const { user } = renderApp(`/foods/saved-meals/${DRESSING.saved_meal_id}`);
+
+    const lemon = await screen.findByRole("group", { name: "Lemon juice" });
+    expect(within(lemon).getByText("1 kcal")).toBeInTheDocument();
+    // 0.6 + 0.6 kcal is 1.2 kcal, not the 2 kcal of the rounded rows.
+    const totals = screen.getByRole("region", { name: "Totals" });
+    expect(within(totals).getByText("1 kcal")).toBeInTheDocument();
+
+    await user.clear(within(lemon).getByLabelText("Grams"));
+    await user.type(within(lemon).getByLabelText("Grams"), "100");
+    expect(within(lemon).getByText("60 kcal")).toBeInTheDocument();
+    expect(within(totals).getByText("61 kcal")).toBeInTheDocument();
+  });
+
+  it("offers the other servings of a kept item's food", async () => {
+    const roll = { serving_id: uid("s-roll"), label: "1 roll", grams: 60, ml: null };
+    const meal = savedMeal({
+      name: "Rolls",
+      items: [{ ...BREAD, servings: [SLICE, roll] }],
+    });
+    const fetch = routes({
+      [`GET ${detailPath(meal)}`]: json(meal),
+      [`PATCH ${detailPath(meal)}`]: json({ ...meal, version: 2 }),
+    });
+    const { user } = renderApp(`/foods/saved-meals/${meal.saved_meal_id}`);
+
+    const bread = await screen.findByRole("group", { name: "Wholemeal bread" });
+    await user.selectOptions(within(bread).getByLabelText("Serving"), "1 roll (60 g)");
+    // 1 roll of 60 g at 240 kcal per 100 g.
+    expect(within(bread).getByText("144 kcal")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(fetch.find("PATCH", detailPath(meal))).toHaveLength(1));
+    expect(fetch.find("PATCH", detailPath(meal))[0]?.body).toEqual({
+      version: 1,
+      items: [{ item_id: BREAD.item_id, food_id: BREAD.food_id, serving_id: uid("s-roll"), count: 1 }],
+    });
+  });
+
+  it("keeps a changed draft when another tab saves a newer version, until the user reloads", async () => {
+    let version = 1;
+    routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () =>
+        json(version === 1 ? BREAKFAST : { ...BREAKFAST, name: "Weekday breakfast v2", version }),
+    });
+    const { user } = renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await user.type(await screen.findByLabelText("Name"), " plus");
+    version = 2;
+    refocusWindow();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not saved. This saved meal changed in another tab.",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("Weekday breakfast plus");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    expect(await screen.findByDisplayValue("Weekday breakfast v2")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("takes a newer version at once when the draft has no changes", async () => {
+    let version = 1;
+    routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () =>
+        json(version === 1 ? BREAKFAST : { ...BREAKFAST, name: "Weekday breakfast v2", version }),
+    });
+    renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await screen.findByDisplayValue("Weekday breakfast");
+    version = 2;
+    refocusWindow();
+
+    expect(await screen.findByDisplayValue("Weekday breakfast v2")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes the item picker with the browser's Back and keeps the draft, and asks before leaving", async () => {
+    routes({ [`GET ${detailPath(BREAKFAST)}`]: json(BREAKFAST) });
+    const { user, router } = renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await user.type(await screen.findByLabelText("Name"), " plus");
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+    expect(
+      await screen.findByRole("heading", { name: "Add item to Weekday breakfast plus" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ pick: "add" });
+
+    act(() => router.history.back());
+    expect(await screen.findByLabelText("Name")).toHaveValue("Weekday breakfast plus");
+    expect(router.state.location.search).not.toHaveProperty("pick");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add item" })).toHaveFocus());
+
+    await user.click(screen.getByRole("button", { name: "Back to saved meals" }));
+    const prompt = await screen.findByRole("alertdialog", {
+      name: "Leave without saving? Your changes to this saved meal are lost.",
+    });
+    await user.click(within(prompt).getByRole("button", { name: "Stay" }));
+    expect(router.state.location.pathname).toBe(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+    expect(screen.getByLabelText("Name")).toHaveValue("Weekday breakfast plus");
+
+    await user.click(screen.getByRole("button", { name: "Back to saved meals" }));
+    await user.click(await screen.findByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/foods"));
+  });
+
+  it("shows that the saved meal is gone when another tab deleted it, and reloads the list", async () => {
+    let deleted = false;
+    routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () => (deleted ? json({ error: "not_found" }, 404) : json(BREAKFAST)),
+    });
+    const { user, queryClient } = renderApp("/foods?tab=saved");
+
+    await user.click(await screen.findByRole("link", { name: "Edit Weekday breakfast" }));
+    await screen.findByDisplayValue("Weekday breakfast");
+    deleted = true;
+    refocusWindow();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This saved meal no longer exists.");
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(queryClient.getQueryState(["saved-meals", "list"])?.isInvalidated).toBe(true);
+  });
+
+  it("shows a version conflict in the item picker and blocks the replacement until the user reloads", async () => {
+    let version = 1;
+    let patches = 0;
+    const fixed = savedMeal({ name: WRAP.name, version: 3, items: [BREAD, BUTTER_ITEM] });
+    const fetch = routes({
+      "GET /api/saved-meals": savedMealList([WRAP]),
+      [`GET ${detailPath(WRAP)}`]: () => json({ ...WRAP, version }),
+      "GET /api/foods/search": json({ foods: [BUTTER] }),
+      [`PATCH ${detailPath(WRAP)}`]: () => {
+        patches++;
+        if (patches > 1) return json(fixed);
+        version = 2;
+        return json({ error: "version_conflict", current_version: 2 }, 409);
+      },
+    });
+    const { user, router } = renderApp(
+      `/foods/saved-meals/${WRAP.saved_meal_id}?date=${TODAY}&meal=lunch&replace=${CHICKEN.item_id}`,
+    );
+
+    await user.type(await screen.findByLabelText("Search foods"), "butter");
+    await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
+    await user.click(screen.getByRole("button", { name: "Replace item" }));
+
+    const card = screen.getByRole("region", { name: "Selected food" });
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Not saved. This saved meal changed in another tab.",
+    );
+    // The chosen food stays, and cannot go out again until the user reloads.
+    expect(within(card).getByText("Pure Irish butter")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Replace item" })).toBeDisabled();
+
+    await user.click(within(card).getByRole("button", { name: "Reload" }));
+    expect(await screen.findByRole("heading", { name: "Replace Cooked chicken breast" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+
+    await user.type(screen.getByLabelText("Search foods"), "butter");
+    await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
+    await user.click(screen.getByRole("button", { name: "Replace item" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}/add`));
+    expect(
+      fetch.find("PATCH", detailPath(WRAP)).map((call) => (call.body as { version: number }).version),
+    ).toEqual([1, 2]);
+  });
+
+  it("replaces the first of two unavailable items and keeps the second marked", async () => {
+    const fixed = savedMeal({ name: PLATTER.name, version: 2, items: [BUTTER_ITEM, BREAD, HAM] });
+    let lists = 0;
+    const fetch = routes({
+      "GET /api/saved-meals": () => {
+        lists++;
+        return savedMealList([lists === 1 ? PLATTER : fixed]);
+      },
+      [`GET ${detailPath(PLATTER)}`]: json(PLATTER),
+      "GET /api/foods/search": json({ foods: [BUTTER] }),
+      [`PATCH ${detailPath(PLATTER)}`]: json(fixed),
+    });
+    const { user, router } = renderApp(`${ADD_LUNCH}&tab=saved`);
+
+    await user.click(await screen.findByRole("button", { name: /Ham and chicken platter/ }));
+    await user.click(screen.getByRole("link", { name: "Replace Cooked chicken breast" }));
+    await user.type(await screen.findByLabelText("Search foods"), "butter");
+    await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
+    await user.click(screen.getByRole("button", { name: "Replace item" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}/add`));
+    expect(fetch.find("PATCH", detailPath(PLATTER))[0]?.body).toEqual({
+      version: 1,
+      items: [
+        { food_id: BUTTER.food_id, serving_id: uid("s-portion"), count: 1 },
+        { item_id: BREAD.item_id, food_id: BREAD.food_id, serving_id: SLICE.serving_id, count: 2 },
+        { item_id: HAM.item_id, food_id: HAM.food_id, grams: 30 },
+      ],
+    });
+    const card = await screen.findByRole("region", { name: "Selected saved meal" });
+    expect(await within(card).findByRole("link", { name: "Replace Cooked ham" })).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("link", { name: "Replace Cooked chicken breast" }),
+    ).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Log saved meal" })).toBeDisabled();
+  });
+
+  it("reads the saved meals again when the window gets focus", async () => {
+    const fetch = routes();
+    renderApp(`${ADD_LUNCH}&tab=saved`);
+
+    await screen.findByRole("button", { name: /Weekday breakfast/ });
+    expect(fetch.find("GET", "/api/saved-meals")).toHaveLength(1);
+    refocusWindow();
+    await waitFor(() => expect(fetch.find("GET", "/api/saved-meals")).toHaveLength(2));
+  });
 });

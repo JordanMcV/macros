@@ -1,8 +1,12 @@
 import {
   type Goal,
+  logConsumed,
   NUTRIENT_KEYS,
   type Nutrients,
+  type Quantity,
   remaining,
+  roundNutrients,
+  scaleNutrients,
   summarisePreview,
   summariseTotal,
   sumNutrients,
@@ -15,8 +19,8 @@ import type {
   GoalRow,
   Goals,
   Meal,
-  SavedMeal,
-  SavedMealItem,
+  SavedMealDetail,
+  SavedMealDetailItem,
 } from "../api/diary-contract.ts";
 import { json } from "./fetch.ts";
 
@@ -165,31 +169,83 @@ export function food(overrides: Partial<Food> & { name: string }): Food {
   };
 }
 
-export function savedMealItem(overrides: Partial<SavedMealItem> & { food_label: string }): SavedMealItem {
+interface ItemSpec {
+  food_label: string;
+  quantity?: Quantity;
+  // The food's values per 100 at full precision. The item's nutrients and the saved meal's totals
+  // come from them as the server derives them: totals unrounded, each item's nutrients rounded.
+  per_100?: Nutrients;
+  basis?: "mass" | "volume";
+  servings?: Food["servings"];
+  // A log_foods error code: the item cannot be logged.
+  unavailable?: string;
+  item_id?: string;
+  food_id?: string;
+}
+
+function consumedOf(spec: ItemSpec) {
+  if (spec.unavailable) return null;
+  const food = {
+    basis: spec.basis ?? "mass",
+    per_100: spec.per_100 ?? nutrients({ energy_kcal: 100, protein_g: 5, carbohydrate_g: 10, fat_g: 3 }),
+    servings: (spec.servings ?? []).map((serving) => ({
+      id: serving.serving_id,
+      grams: serving.grams,
+      ml: serving.ml,
+    })),
+  };
+  const consumed = logConsumed(food, spec.quantity ?? { grams: 100 });
+  if (!consumed.ok) throw new Error(`The fixture ${spec.food_label} does not convert`);
+  return { food, consumed: consumed.value };
+}
+
+// A saved meal item as GET /api/saved-meals/:id gives it, with its food's servings, basis, and values
+// per 100. An unavailable item has none of these.
+export function savedMealItem(spec: ItemSpec): SavedMealDetailItem {
+  const quantity = spec.quantity ?? { grams: 100 };
+  const derived = consumedOf(spec);
+  const servingId = "serving_id" in quantity ? quantity.serving_id : undefined;
   return {
-    item_id: uid(`item-${overrides.food_label}`),
+    item_id: spec.item_id ?? uid(`item-${spec.food_label}`),
     position: 0,
-    food_id: uid(`food-${overrides.food_label}`),
-    serving_label: null,
-    quantity: { grams: 100 },
+    food_id: spec.food_id ?? uid(`food-${spec.food_label}`),
+    food_label: spec.food_label,
+    serving_label: spec.servings?.find((serving) => serving.serving_id === servingId)?.label ?? null,
+    quantity,
     food_revision: "fp-1",
     revision_changed: false,
-    unavailable: null,
-    conversion: { basis: "mass", amount: 100, via: "direct", serving_id: null, grams_per_ml: null },
-    nutrients: nutrients({ energy_kcal: 100, protein_g: 5, carbohydrate_g: 10, fat_g: 3 }),
-    ...overrides,
+    unavailable: spec.unavailable ?? null,
+    conversion: derived
+      ? {
+          basis: derived.food.basis,
+          amount: derived.consumed.amount.amount,
+          via: derived.consumed.amount.via,
+          serving_id: derived.consumed.amount.serving_id,
+          grams_per_ml: derived.consumed.amount.grams_per_ml,
+        }
+      : null,
+    nutrients: derived ? roundNutrients(derived.consumed.nutrients) : null,
+    servings: derived ? (spec.servings ?? []) : [],
+    basis: derived ? derived.food.basis : null,
+    per_100: derived ? derived.food.per_100 : null,
   };
 }
 
-// A saved meal with the totals and the loggable flag that the server derives from its items.
+// A saved meal with the totals and the loggable flag that the server derives: the totals sum the
+// items at full precision, not their rounded nutrients.
 export function savedMeal(
-  overrides: Partial<SavedMeal> & { name: string; items: SavedMealItem[] },
-): SavedMeal {
+  overrides: Partial<SavedMealDetail> & { name: string; items: SavedMealDetailItem[] },
+): SavedMealDetail {
   const items = overrides.items.map((item, position) => ({ ...item, position }));
+  const full = items.map((item) =>
+    item.unavailable === null && item.per_100 && item.basis
+      ? scaleNutrients(item.per_100, (item.conversion as { amount: number }).amount)
+      : null,
+  );
   return {
     saved_meal_id: uid(`saved-${overrides.name}`),
     version: 1,
-    totals: summarisePreview(items.map((item) => (item.unavailable === null ? item.nutrients : null))),
+    totals: summarisePreview(full),
     loggable: items.every((item) => item.unavailable === null),
     created_at: NOW.toISOString(),
     updated_at: NOW.toISOString(),
@@ -198,5 +254,12 @@ export function savedMeal(
   };
 }
 
-export const savedMealList = (savedMeals: SavedMeal[]) =>
-  json({ saved_meals: savedMeals, total: savedMeals.length });
+// The list leaves out the fields that only the detail has.
+export const savedMealList = (savedMeals: SavedMealDetail[]) =>
+  json({
+    saved_meals: savedMeals.map(({ items, ...rest }) => ({
+      ...rest,
+      items: items.map(({ servings: _servings, basis: _basis, per_100: _per100, ...item }) => item),
+    })),
+    total: savedMeals.length,
+  });

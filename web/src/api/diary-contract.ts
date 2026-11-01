@@ -38,6 +38,7 @@ import type {
   editSavedMeal,
   GoalKey,
   getDay,
+  getSavedMeal,
   getSummary,
   listSavedMeals,
   logFoods,
@@ -125,8 +126,13 @@ export type PreviewTotals = z.infer<typeof mcpSchemas.previewTotals>;
 export type PreviewTotal = PreviewTotals["nutrients"][keyof PreviewTotals["nutrients"]];
 
 // GET /api/saved-meals?q=<part of the name>&offset=<n> -> 20 saved meals per page, by name, with
-// `total`, the number that match. GET /api/saved-meals/:id -> one SavedMeal, or 404 not_found.
+// `total`, the number that match.
 export type SavedMealList = Output<typeof listSavedMeals>;
+
+// GET /api/saved-meals/:id -> one saved meal, or 404 not_found. Each item also has its food's live
+// servings, basis, and unrounded values per 100, for the editor's serving picker and preview.
+export type SavedMealDetail = z.output<typeof getSavedMeal.outputSchema>;
+export type SavedMealDetailItem = SavedMealDetail["items"][number];
 
 // POST /api/saved-meals. Body = the create_saved_meal input: explicit items, or from_date with
 // diary_meal. 409 name_taken, 409 saved_meal_limit, 400 no_items or too_many_items (with

@@ -1,6 +1,6 @@
 import { summarisePreview } from "@macros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { diaryApi } from "../api/diary.ts";
@@ -14,6 +14,7 @@ import type {
   LogSavedMealResult,
   Meal,
   SavedMeal,
+  SavedMealDetail,
   SavedMealItem,
 } from "../api/diary-contract.ts";
 import { isApiError } from "../api/http.ts";
@@ -510,12 +511,53 @@ interface Origin {
 
 const fromAddFood = (origin: Origin): origin is Required<Origin> => !!origin.date && !!origin.meal;
 
+function ConflictNotice({ onReload }: { onReload: () => void }) {
+  return (
+    <div role="alert" className="conflict">
+      <p className="conflict__text">
+        <AlertIcon size={16} />
+        <span>
+          <strong>Not saved.</strong> This saved meal changed in another tab. Reload to see the latest
+          version, then make your change again.
+        </span>
+      </p>
+      <button type="button" className="btn btn--small" onClick={onReload}>
+        Reload
+      </button>
+    </div>
+  );
+}
+
+// Asks before the user leaves an editor with changes that are not saved.
+function LeavePrompt({ onLeave, onStay }: { onLeave: () => void; onStay: () => void }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  const textId = useId();
+  useEffect(() => focusElement(text.current), []);
+  return (
+    <div role="alertdialog" aria-labelledby={textId} className="conflict">
+      <p id={textId} ref={text} className="conflict__text">
+        <AlertIcon size={16} />
+        <span>Leave without saving? Your changes to this saved meal are lost.</span>
+      </p>
+      <div className="button-row">
+        <button type="button" className="btn btn--danger" onClick={onLeave}>
+          Leave
+        </button>
+        <button type="button" className="btn btn--small" onClick={onStay}>
+          Stay
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ItemPicker({
   title,
   subtitle,
   actionLabel,
   pending,
-  error,
+  blocked,
+  notice,
   onBack,
   onPick,
 }: {
@@ -523,7 +565,8 @@ function ItemPicker({
   subtitle: string;
   actionLabel: string;
   pending?: boolean;
-  error?: ReactNode;
+  blocked?: boolean;
+  notice?: ReactNode;
   onBack: () => void;
   onPick: (food: Food, choice: NonNullable<Choice>) => void;
 }) {
@@ -555,13 +598,13 @@ function ItemPicker({
               <button
                 type="button"
                 className="btn btn--primary btn--medium btn--block"
-                disabled={!choice || pending}
+                disabled={!choice || pending || blocked}
                 aria-busy={pending}
                 onClick={() => choice && onPick(food, choice)}
               >
                 {actionLabel}
               </button>
-              <ErrorMessage>{error}</ErrorMessage>
+              {notice}
             </>
           )}
         </SelectedFood>
@@ -636,88 +679,147 @@ function DraftRow({
   );
 }
 
-type Picker = { mode: "add" } | { mode: "replace"; key: string };
+// The picker the URL asks for. `pick` is "add", or the item to replace inside the editor. `replace`
+// comes from Add food: the editor saves that replacement at once and goes back.
+interface PickerSearch {
+  pick?: string;
+  replace?: string;
+}
+
+type Picker = { mode: "add" } | { mode: "replace"; key: string; saveAtOnce: boolean };
 
 function SavedMealEditor({
   savedMeal,
+  latest,
   origin,
-  replace,
+  search,
+  onSearch,
+  onReload,
+  onAdopt,
 }: {
-  savedMeal?: SavedMeal;
+  savedMeal?: SavedMealDetail;
+  latest?: SavedMealDetail;
   origin: Origin;
-  replace?: string;
+  search: PickerSearch;
+  onSearch: (pick: string | undefined) => void;
+  onReload: () => void;
+  onAdopt?: (latest: SavedMealDetail) => void;
 }) {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const invalidate = useInvalidateSavedMeals();
   const [name, setName] = useState(savedMeal?.name ?? "");
   const [items, setItems] = useState<DraftItem[]>(() => savedMeal?.items.map(savedDraft) ?? []);
-  const replacing = replace && items.some((draft) => draft.key === replace) ? replace : undefined;
-  const [picker, setPicker] = useState<Picker | null>(replacing ? { mode: "replace", key: replacing } : null);
   const [conflict, setConflict] = useState(false);
+  const leaving = useRef(false);
+  const returnFocus = useRef<"items" | "add" | null>(null);
   const nameId = useId();
   const itemsHeading = useRef<HTMLHeadingElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+
+  const has = (key: string | undefined) => !!key && items.some((draft) => draft.key === key);
+  const picker: Picker | null =
+    search.pick === "add"
+      ? { mode: "add" }
+      : has(search.pick)
+        ? { mode: "replace", key: search.pick as string, saveAtOnce: false }
+        : has(search.replace)
+          ? { mode: "replace", key: search.replace as string, saveAtOnce: fromAddFood(origin) }
+          : null;
+
+  const trimmed = name.trim();
+  const itemsChanged = !savedMeal || !keepsItems(items, savedMeal.items);
+  const nameChanged = !savedMeal || trimmed !== savedMeal.name;
+  const dirty = savedMeal ? nameChanged || itemsChanged : trimmed !== "" || items.length > 0;
+  // A newer version from a refetch replaces a clean draft. Under a dirty draft it is a conflict, and
+  // only Reload takes it, so the user does not lose changes without a warning.
+  const moved = !!savedMeal && !!latest && latest.version !== savedMeal.version;
+  const showConflict = conflict || (moved && dirty);
+
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => dirty && !leaving.current && current.pathname !== next.pathname,
+    enableBeforeUnload: () => dirty && !leaving.current,
+    withResolver: true,
+  });
+
   const title = savedMeal ? "Edit saved meal" : "New saved meal";
-  const label = name.trim() || "the saved meal";
+  const label = trimmed || "the saved meal";
   const target = picker?.mode === "replace" ? items.find((draft) => draft.key === picker.key) : undefined;
   const pickerTitle = target ? `Replace ${draftName(target)}` : `Add item to ${label}`;
   usePageTitle(picker ? pickerTitle : title);
 
-  const done = (saved: SavedMeal) => {
-    if (fromAddFood(origin)) {
-      void navigate({
-        to: "/diary/$date/add",
-        params: { date: origin.date },
-        search: { meal: origin.meal, tab: "saved", saved_meal: saved.saved_meal_id },
-      });
-    } else {
-      void navigate({ to: "/foods", search: { tab: "saved" } });
-    }
+  // After the picker closes, also by the browser's Back, focus goes back to the control that opened
+  // it, or to the items after a change. The frame lets the route's focus of the page heading run first.
+  const lastPicker = useRef<Picker["mode"] | null>(null);
+  useEffect(() => {
+    const closed = lastPicker.current;
+    lastPicker.current = picker?.mode ?? null;
+    if (picker || !closed) return;
+    const focus = returnFocus.current ?? (closed === "add" ? "add" : "items");
+    returnFocus.current = null;
+    requestAnimationFrame(() => focusElement(focus === "items" ? itemsHeading.current : addButton.current));
+  });
+
+  const leave = async (to: () => Promise<void>) => {
+    leaving.current = true;
+    await to();
   };
-  const back = () => {
-    if (fromAddFood(origin)) {
-      void navigate({
-        to: "/diary/$date/add",
-        params: { date: origin.date },
-        search: {
-          meal: origin.meal,
-          tab: "saved",
-          ...(savedMeal ? { saved_meal: savedMeal.saved_meal_id } : {}),
-        },
-      });
-    } else {
-      void navigate({ to: "/foods", search: { tab: "saved" } });
-    }
-  };
+  const toOrigin = (savedMealId?: string) =>
+    leave(() =>
+      fromAddFood(origin)
+        ? navigate({
+            to: "/diary/$date/add",
+            params: { date: origin.date },
+            search: {
+              meal: origin.meal,
+              tab: "saved",
+              ...(savedMealId ? { saved_meal: savedMealId } : {}),
+            },
+          })
+        : navigate({ to: "/foods", search: { tab: "saved" } }),
+    );
+  // Back asks first when the draft has changes: the blocker shows the prompt.
+  const back = () =>
+    fromAddFood(origin)
+      ? navigate({
+          to: "/diary/$date/add",
+          params: { date: origin.date },
+          search: {
+            meal: origin.meal,
+            tab: "saved",
+            ...(savedMeal ? { saved_meal: savedMeal.saved_meal_id } : {}),
+          },
+        })
+      : navigate({ to: "/foods", search: { tab: "saved" } });
 
   // One key per submit, kept for the automatic retry, so a lost response does not create two.
   const create = useMutation({
     retry: (failures, error) => failures < 1 && isApiError(error, 0),
     mutationFn: (body: CreateSavedMealRequest) => diaryApi.createSavedMeal(body),
     onSuccess: async (result: CreateSavedMealResult) => {
+      await toOrigin(result.saved_meal.saved_meal_id);
       await invalidate();
-      done(result.saved_meal);
     },
   });
   // The version guards an edit, so a repeat answers version_conflict instead of applying twice.
   const edit = useMutation({
     mutationFn: (body: EditSavedMealRequest) =>
-      diaryApi.editSavedMeal((savedMeal as SavedMeal).saved_meal_id, body),
+      diaryApi.editSavedMeal((savedMeal as SavedMealDetail).saved_meal_id, body),
     onSuccess: async (result) => {
-      queryClient.setQueryData(queries.savedMeal(result.saved_meal_id).queryKey, result);
+      await toOrigin(result.saved_meal_id);
       await invalidate();
-      done(result);
     },
-    onError: (error) => {
-      if (isApiError(error, 409) && error.code === "version_conflict") setConflict(true);
+    onError: async (error) => {
+      if (!isApiError(error)) return;
+      if (error.code === "version_conflict") setConflict(true);
+      if (STALE_SAVED_MEAL.has(error.code)) await invalidate();
     },
   });
   const save = savedMeal ? edit : create;
 
-  const trimmed = name.trim();
-  const itemsChanged = !savedMeal || !keepsItems(items, savedMeal.items);
-  const nameChanged = !savedMeal || trimmed !== savedMeal.name;
+  useEffect(() => {
+    if (moved && latest && !dirty && !conflict && !save.isPending && !leaving.current) onAdopt?.(latest);
+  });
+
   const hasUnavailable = items.some(draftUnavailable);
   const invalid = items.some((draft) => !draftUnavailable(draft) && !draftValid(draft));
   const canSave =
@@ -725,21 +827,18 @@ function SavedMealEditor({
     items.length > 0 &&
     !hasUnavailable &&
     !invalid &&
-    !conflict &&
+    !showConflict &&
     (nameChanged || itemsChanged) &&
     !save.isPending;
 
-  const submit = (drafts = items, options?: { onError: (error: unknown) => void }) => {
+  const submit = (drafts = items) => {
     const body = drafts.map(draftRequestItem);
     if (savedMeal) {
-      edit.mutate(
-        {
-          version: savedMeal.version,
-          ...(trimmed !== savedMeal.name ? { name: trimmed } : {}),
-          ...(drafts !== items || itemsChanged ? { items: body } : {}),
-        },
-        options,
-      );
+      edit.mutate({
+        version: savedMeal.version,
+        ...(trimmed !== savedMeal.name ? { name: trimmed } : {}),
+        ...(drafts !== items || itemsChanged ? { items: body } : {}),
+      });
     } else {
       create.mutate({
         idempotency_key: newIdempotencyKey(),
@@ -749,44 +848,57 @@ function SavedMealEditor({
     }
   };
 
-  // The editor renders again after the picker closes, so its elements exist only on the next frame.
   const closePicker = (focus: "items" | "add") => {
-    setPicker(null);
-    requestAnimationFrame(() => focusElement(focus === "items" ? itemsHeading.current : addButton.current));
+    returnFocus.current = focus;
+    onSearch(undefined);
   };
 
+  const prompt = blocker.status === "blocked" && (
+    <LeavePrompt onLeave={() => blocker.proceed()} onStay={() => blocker.reset()} />
+  );
+
   if (picker) {
-    // Replace item from Add food saves at once, then goes back with the saved meal selected.
-    const saveAtOnce = picker.mode === "replace" && picker.key === replacing && fromAddFood(origin);
+    const notice = picker.mode === "replace" && picker.saveAtOnce && (
+      <>
+        {showConflict && <ConflictNotice onReload={onReload} />}
+        {!showConflict && <ErrorMessage>{edit.isError && savedMealError(edit.error)}</ErrorMessage>}
+      </>
+    );
     return (
-      <ItemPicker
-        title={pickerTitle}
-        subtitle={
-          target ? `In ${label} · nothing goes in your diary` : "Saved meal · nothing goes in your diary"
-        }
-        actionLabel={target ? "Replace item" : "Add to saved meal"}
-        pending={edit.isPending}
-        error={saveAtOnce && edit.isError ? savedMealError(edit.error) : null}
-        onBack={() => (saveAtOnce ? back() : closePicker(target ? "items" : "add"))}
-        onPick={(food, choice) => {
-          const start = unitOf(choice.quantity);
-          const picked = foodDraft(food, start.unit, start.amount);
-          const next = target
-            ? items.map((draft) => (draft.key === target.key ? picked : draft))
-            : [...items, picked];
-          if (saveAtOnce) {
-            submit(next, {
-              // Here the user has no Reload: the page reads the saved meal again and reopens the picker.
-              onError: (error) => {
-                if (isApiError(error) && STALE_SAVED_MEAL.has(error.code)) void invalidate();
-              },
-            });
-            return;
+      <>
+        {prompt}
+        <ItemPicker
+          title={pickerTitle}
+          subtitle={
+            target ? `In ${label} · nothing goes in your diary` : "Saved meal · nothing goes in your diary"
           }
-          setItems(next);
-          closePicker("items");
-        }}
-      />
+          actionLabel={target ? "Replace item" : "Add to saved meal"}
+          pending={edit.isPending}
+          blocked={picker.mode === "replace" && picker.saveAtOnce && showConflict}
+          notice={notice}
+          onBack={() =>
+            picker.mode === "replace" && picker.saveAtOnce
+              ? void back()
+              : closePicker(picker.mode === "replace" ? "items" : "add")
+          }
+          onPick={(food, choice) => {
+            const start = unitOf(choice.quantity);
+            const picked = foodDraft(food, start.unit, start.amount);
+            if (picker.mode === "add") {
+              setItems([...items, picked]);
+              closePicker("items");
+              return;
+            }
+            const next = items.map((draft) => (draft.key === picker.key ? picked : draft));
+            if (picker.saveAtOnce) {
+              submit(next);
+              return;
+            }
+            setItems(next);
+            closePicker("items");
+          }}
+        />
+      </>
     );
   }
 
@@ -805,7 +917,7 @@ function SavedMealEditor({
             type="button"
             className="icon-link btn--transparent"
             aria-label={fromAddFood(origin) ? "Back to Add food" : "Back to saved meals"}
-            onClick={back}
+            onClick={() => void back()}
           >
             <ChevronLeftIcon />
           </button>
@@ -822,6 +934,7 @@ function SavedMealEditor({
         </div>
       </header>
       <main className="add-food__main">
+        {prompt}
         <form
           className="stack stack--12"
           aria-label={title}
@@ -866,7 +979,7 @@ function SavedMealEditor({
                     setItems((current) => current.filter((item) => item.key !== draft.key));
                     requestAnimationFrame(() => focusElement(itemsHeading.current));
                   }}
-                  onReplace={() => setPicker({ mode: "replace", key: draft.key })}
+                  onReplace={() => onSearch(draft.key)}
                 />
               ))}
             </ul>
@@ -875,7 +988,7 @@ function SavedMealEditor({
               ref={addButton}
               className="add-item"
               disabled={items.length >= SAVED_MEAL_ITEM_LIMIT}
-              onClick={() => setPicker({ mode: "add" })}
+              onClick={() => onSearch("add")}
             >
               <PlusIcon size={18} />
               Add item
@@ -885,28 +998,7 @@ function SavedMealEditor({
           <section aria-label="Totals" className="card card--padded">
             <NutrientGrid totals={totals} />
             <span className="small muted">Totals use current food data.{note ? ` ${note}` : ""}</span>
-            {conflict && (
-              <div role="alert" className="conflict">
-                <p className="conflict__text">
-                  <AlertIcon size={16} />
-                  <span>
-                    <strong>Not saved.</strong> This saved meal changed in another tab. Reload to see the
-                    latest version, then make your change again.
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  onClick={() =>
-                    queryClient.invalidateQueries({
-                      queryKey: queries.savedMeal((savedMeal as SavedMeal).saved_meal_id).queryKey,
-                    })
-                  }
-                >
-                  Reload
-                </button>
-              </div>
-            )}
+            {showConflict && <ConflictNotice onReload={onReload} />}
             <button
               type="submit"
               className="btn btn--primary btn--medium btn--block"
@@ -918,7 +1010,7 @@ function SavedMealEditor({
             {hasUnavailable && (
               <span className="small muted">Replace or remove the unavailable item first.</span>
             )}
-            {!conflict && <ErrorMessage>{save.isError && savedMealError(save.error)}</ErrorMessage>}
+            {!showConflict && <ErrorMessage>{save.isError && savedMealError(save.error)}</ErrorMessage>}
             {fromAddFood(origin) && trimmed && (
               <span className="small muted">
                 After you save, you go back to Add to {MEAL_LABEL[origin.meal].toLowerCase()} with {trimmed}{" "}
@@ -936,53 +1028,147 @@ export function SavedMealEditorPage({
   id,
   date,
   meal,
-  replace,
+  search,
 }: {
   id?: string;
   date?: string;
   meal?: Meal;
-  replace?: string;
+  search: Record<string, unknown>;
 }) {
-  const savedMeal = useQuery({ ...queries.savedMeal(id ?? ""), enabled: id !== undefined });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidateSavedMeals();
+  const detail = useQuery({ ...queries.savedMeal(id ?? ""), enabled: id !== undefined });
+  // The editor works on the version it started from. Query updates do not replace it; Reload does.
+  const [base, setBase] = useState<{ savedMeal: SavedMealDetail; generation: number } | null>(null);
+  if (!base && detail.data) setBase({ savedMeal: detail.data, generation: 0 });
+  const gone = isApiError(detail.error, 404);
   const origin = { date, meal };
-  if (id === undefined) return <SavedMealEditor origin={origin} />;
-  if (savedMeal.data) {
+  const pushed = useRef(false);
+  const pickerSearch = {
+    pick: typeof search.pick === "string" ? search.pick : undefined,
+    replace: typeof search.replace === "string" ? search.replace : undefined,
+  };
+
+  useEffect(() => {
+    if (gone) void invalidate();
+  }, [gone, invalidate]);
+
+  // The picker is a history entry, so the browser's Back closes it and keeps the draft.
+  const onSearch = (pick: string | undefined) => {
+    if (pick) {
+      pushed.current = true;
+      void navigate({ to: ".", search: { ...search, pick } });
+    } else if (pushed.current) {
+      pushed.current = false;
+      router.history.back();
+    } else {
+      const { pick: _, ...rest } = search;
+      void navigate({ to: ".", search: rest, replace: true });
+    }
+  };
+  const onReload = async () => {
+    try {
+      const fresh = await queryClient.fetchQuery({ ...queries.savedMeal(id ?? ""), staleTime: 0 });
+      setBase((current) => ({ savedMeal: fresh, generation: (current?.generation ?? 0) + 1 }));
+    } catch {
+      // The page shows the query's error, for example the saved meal is gone.
+    }
+  };
+
+  if (id === undefined) {
+    return <SavedMealEditor origin={origin} search={pickerSearch} onSearch={onSearch} onReload={onReload} />;
+  }
+  if (base && !gone) {
     return (
       <SavedMealEditor
-        key={savedMeal.data.version}
-        savedMeal={savedMeal.data}
+        key={base.generation}
+        savedMeal={base.savedMeal}
+        latest={detail.data}
         origin={origin}
-        replace={replace}
+        search={pickerSearch}
+        onSearch={onSearch}
+        onReload={onReload}
+        onAdopt={(latest) =>
+          setBase((current) => ({ savedMeal: latest, generation: (current?.generation ?? 0) + 1 }))
+        }
       />
     );
   }
   return (
     <main className="app-main">
       <h1>Edit saved meal</h1>
-      {savedMeal.isPending && <Loading />}
-      {savedMeal.isError && <ErrorMessage>{savedMealError(savedMeal.error)}</ErrorMessage>}
-      <Link to="/foods" search={{ tab: "saved" }}>
-        Back to saved meals
-      </Link>
+      {detail.isPending && <Loading />}
+      {detail.isError && <ErrorMessage>{savedMealError(detail.error)}</ErrorMessage>}
+      {fromAddFood(origin) ? (
+        <Link
+          to="/diary/$date/add"
+          params={{ date: origin.date }}
+          search={{ meal: origin.meal, tab: "saved" }}
+        >
+          Back to Add food
+        </Link>
+      ) : (
+        <Link to="/foods" search={{ tab: "saved" }}>
+          Back to saved meals
+        </Link>
+      )}
     </main>
   );
 }
 
 // --- Diary: Add <diary meal> to Saved meals ---
 
+const FOCUSABLE = "button:not(:disabled), input:not(:disabled), a[href], select:not(:disabled)";
+
+// Focus stays in the sheet while it is open: the page behind it is inert, Tab wraps at both ends, and
+// focus that falls out of the sheet (for example from a control that disappears) goes back into it.
+// close() releases the page first, so the caller can move focus back to it.
 function useSheetFocus(onClose: () => void) {
   const sheet = useRef<HTMLElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const release = useRef(() => {});
+
+  useEffect(() => {
+    const others = [...document.body.children].filter(
+      (element): element is HTMLElement => element instanceof HTMLElement && element !== layer.current,
+    );
+    const before = others.map((element) => element.hasAttribute("inert"));
+    for (const element of others) element.setAttribute("inert", "");
+    const keepFocus = () => {
+      if (sheet.current && !sheet.current.contains(document.activeElement)) {
+        sheet.current.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      }
+    };
+    const onFocusOut = () => requestAnimationFrame(keepFocus);
+    document.addEventListener("focusout", onFocusOut);
+    let released = false;
+    release.current = () => {
+      if (released) return;
+      released = true;
+      document.removeEventListener("focusout", onFocusOut);
+      others.forEach((element, index) => {
+        if (!before[index]) element.removeAttribute("inert");
+      });
+    };
+    return () => release.current();
+  }, []);
+
+  const close = () => {
+    release.current();
+    onClose();
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape") {
       event.stopPropagation();
-      onClose();
+      close();
       return;
     }
     if (event.key !== "Tab" || !sheet.current) return;
-    // Focus stays in the sheet while it is open.
-    const focusable = [
-      ...sheet.current.querySelectorAll<HTMLElement>("button:not(:disabled), input, a[href], select"),
-    ];
+    // The controls change while the sheet is open, so each key press reads them again.
+    const focusable = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) {
@@ -993,7 +1179,7 @@ function useSheetFocus(onClose: () => void) {
       first?.focus();
     }
   };
-  return { sheet, onKeyDown };
+  return { sheet, layer, close, onKeyDown };
 }
 
 export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: Meal; onClose: () => void }) {
@@ -1007,7 +1193,7 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
   const first = useRef<HTMLInputElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   const invalidate = useInvalidateSavedMeals();
-  const { sheet, onKeyDown } = useSheetFocus(onClose);
+  const { sheet, layer, close, onKeyDown } = useSheetFocus(onClose);
   const state = foods.length === 0 ? "no-foods" : foods.length > SAVED_MEAL_ITEM_LIMIT ? "too-many" : "ready";
 
   useEffect(() => {
@@ -1021,7 +1207,7 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
     undoable: false,
     onSuccess: () => {
       void invalidate();
-      onClose();
+      close();
     },
   });
 
@@ -1034,8 +1220,8 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
     .join("; ");
 
   return createPortal(
-    <div className="sheet-layer">
-      <div className="sheet-backdrop" aria-hidden="true" onClick={onClose} />
+    <div className="sheet-layer" ref={layer}>
+      <div className="sheet-backdrop" aria-hidden="true" onClick={close} />
       <section
         ref={sheet}
         role="dialog"
@@ -1052,7 +1238,7 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
               {state !== "no-foods" && ` · ${foods.length} ${foods.length === 1 ? "food" : "foods"}`}
             </span>
           </div>
-          <button type="button" className="btn btn--ghost btn--icon" aria-label="Close" onClick={onClose}>
+          <button type="button" className="btn btn--ghost btn--icon" aria-label="Close" onClick={close}>
             <CloseIcon />
           </button>
         </div>
@@ -1094,7 +1280,11 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
                 </li>
               ))}
             </ul>
-            <NutrientGrid totals={totals} label="Totals" />
+            <NutrientGrid totals={totals} label="Totals from your diary" />
+            <p className="small muted">
+              These totals are the values in your diary. When you log the saved meal later, it uses current
+              food data, so the values can be different.
+            </p>
             {quickAdds.length > 0 && (
               <p className="notice notice--warning notice--small">
                 <AlertIcon size={16} />
@@ -1106,13 +1296,15 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
               </p>
             )}
             <div className="button-pair button-pair--even">
-              <button type="button" className="btn btn--medium" onClick={onClose}>
+              <button type="button" className="btn btn--medium" onClick={close}>
                 Cancel
               </button>
               <button
                 type="submit"
                 className="btn btn--primary btn--medium"
-                disabled={!name.trim() || create.isPending}
+                // Not disabled while the request runs, so focus stays on the button; submit ignores it.
+                disabled={!name.trim()}
+                aria-disabled={create.isPending}
                 aria-busy={create.isPending}
               >
                 Add to Saved meals
@@ -1159,7 +1351,7 @@ export function AddToSavedMealsSheet({ day, meal, onClose }: { day: Day; meal: M
                 : `Create a saved meal and pick up to ${SAVED_MEAL_ITEM_LIMIT} foods, or split the ${mealName.toLowerCase()} over two saved meals.`}
             </p>
             <div className="button-pair button-pair--even">
-              <button type="button" className="btn btn--medium" onClick={onClose}>
+              <button type="button" className="btn btn--medium" onClick={close}>
                 Close
               </button>
               <Link

@@ -1,11 +1,9 @@
-import { type NutrientKey, type Nutrients, roundQuantity } from "@macros/shared";
-import type { Food, Meal, PreviewTotals, SavedMealItem } from "../api/diary-contract.ts";
+import type { Nutrients } from "@macros/shared";
+import type { Food, Meal, PreviewTotals, SavedMealDetailItem, SavedMealItem } from "../api/diary-contract.ts";
 import { isApiError } from "../api/http.ts";
 import {
-  basisUnit,
   preview,
   quantityFor,
-  UNIT_LABEL,
   type Unit,
   type UnitOption,
   unitKey,
@@ -106,9 +104,9 @@ export type DraftItem = {
   key: string;
   unit: Unit;
   amount: string;
-} & ({ kind: "saved"; item: SavedMealItem } | { kind: "food"; food: Food });
+} & ({ kind: "saved"; item: SavedMealDetailItem } | { kind: "food"; food: Food });
 
-export function savedDraft(item: SavedMealItem): DraftItem {
+export function savedDraft(item: SavedMealDetailItem): DraftItem {
   const start = unitOf(item.quantity);
   return { key: item.item_id, kind: "saved", item, unit: start.unit, amount: String(start.amount) };
 }
@@ -130,31 +128,17 @@ export const draftFoodId = (draft: DraftItem) =>
 export const draftUnavailable = (draft: DraftItem) =>
   draft.kind === "saved" && draft.item.unavailable !== null;
 
-// The units an item offers. A saved item carries no food servings, so it offers its own unit and
-// the food's basis unit.
-export function draftOptions(draft: DraftItem): UnitOption[] {
-  if (draft.kind === "food") return unitOptionsFor(draft.food);
-  const { item } = draft;
-  const own = unitOf(item.quantity).unit;
-  const options: UnitOption[] = [{ unit: own, label: unitLabel(item, own) }];
-  if (item.conversion) {
-    const basis = basisUnit(item.conversion.basis);
-    if (unitKey(basis) !== unitKey(own))
-      options.push({
-        unit: basis,
-        label: UNIT_LABEL[item.conversion.basis === "mass" ? "grams" : "millilitres"],
-      });
-  }
-  return options;
+// The food behind an item, as the picker and the preview need it. Null for a kept item whose food
+// can no longer be logged.
+function draftFood(draft: DraftItem) {
+  if (draft.kind === "food") return draft.food;
+  const { basis, per_100, servings } = draft.item;
+  return basis && per_100 ? { basis, per_100, servings } : null;
 }
 
-function unitLabel(item: SavedMealItem, unit: Unit) {
-  if (unit.kind !== "serving") return UNIT_LABEL[unit.kind];
-  const label = item.serving_label ?? "Serving";
-  const conversion = item.conversion;
-  const count = "count" in item.quantity ? item.quantity.count : 1;
-  if (!conversion || /\(.*\)/.test(label)) return label;
-  return `${label} (${roundQuantity(conversion.amount / count)} ${conversion.basis === "mass" ? "g" : "ml"})`;
+export function draftOptions(draft: DraftItem): UnitOption[] {
+  const food = draftFood(draft);
+  return food ? unitOptionsFor(food) : [];
 }
 
 const amountLimit = (unit: Unit) => (unit.kind === "serving" ? 50 : 5000);
@@ -166,27 +150,13 @@ export function draftValid(draft: DraftItem) {
 
 export const draftQuantity = (draft: DraftItem) => quantityFor(draft.unit, Number(draft.amount));
 
-// The item's nutrients at the amount the editor shows, or null when it cannot be logged. A saved
-// item scales its server preview by the amount in the food's basis unit.
+// The item's nutrients at the amount the editor shows, at full precision as a log converts them, or
+// null when the item cannot be logged. Only the display rounds them.
 export function draftNutrients(draft: DraftItem): Nutrients | null {
-  if (!draftValid(draft)) return null;
-  if (draft.kind === "food") {
-    const result = preview(draft.food, draftQuantity(draft));
-    return "nutrients" in result && result.nutrients ? result.nutrients : null;
-  }
-  const { item } = draft;
-  if (item.unavailable !== null || !item.conversion || !item.nutrients) return null;
-  const own = unitOf(item.quantity);
-  const value = Number(draft.amount);
-  const amount =
-    unitKey(draft.unit) === unitKey(own.unit) ? (item.conversion.amount / own.amount) * value : value;
-  const scale = amount / item.conversion.amount;
-  return Object.fromEntries(
-    Object.entries(item.nutrients).map(([key, nutrient]) => [
-      key,
-      nutrient === null ? null : nutrient * scale,
-    ]),
-  ) as Record<NutrientKey, number | null>;
+  const food = draftFood(draft);
+  if (!food || draftUnavailable(draft) || !draftValid(draft)) return null;
+  const result = preview(food, draftQuantity(draft));
+  return "nutrients" in result && result.nutrients ? result.nutrients : null;
 }
 
 // The edit request's item: a kept item names its item_id, so the server keeps its saved food
