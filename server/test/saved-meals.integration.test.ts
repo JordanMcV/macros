@@ -708,7 +708,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
         }),
       );
       const shape = (items: typeof direct.items) => items.map(({ entry_id: _id, ...rest }) => rest);
-      expect(shape(logged.items).map(({ saved_meal_item_id: _item, ...rest }) => rest)).toEqual(
+      expect(shape(logged.items.map(({ saved_meal_item_id: _item, ...rest }) => rest))).toEqual(
         shape(direct.items),
       );
       expect(logged).toMatchObject({
