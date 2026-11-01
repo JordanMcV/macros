@@ -132,6 +132,7 @@ describe.skipIf(testDatabaseKind !== "postgres")("saved meal locks under content
 
   it("an edit waits for a log that holds the saved meal, and the log keeps the items it read", async () => {
     const scope = await addUser();
+    const date = "2026-10-21";
     const created = await savedMealService(deps(scope)).create({
       idempotency_key: key(),
       name: "Dinner",
@@ -139,24 +140,45 @@ describe.skipIf(testDatabaseKind !== "postgres")("saved meal locks under content
     });
     if (!created.ok) throw new Error(created.error.message);
     const id = created.value.saved_meal.saved_meal_id;
-    // The first step of a log: the saved meal lock, before the day lock.
-    const log = holding(async (tx) => {
-      await dataFor(tx, scope).savedMeals.lock(id);
+    // Another write holds the day, so the log stops after it takes the saved meal lock.
+    const day = holding(async (tx) => {
+      await dataFor(tx, scope).days.lock([date]);
     });
-    await log.holdingLocks;
+    await day.holdingLocks;
+    const logging = diaryService(deps(scope)).logSavedMeal({
+      idempotency_key: key(),
+      saved_meal_id: id,
+      version: 1,
+      date,
+      diary_meal: "dinner",
+    });
+    await waiting(1);
     const editing = savedMealService(deps(scope)).edit(id, {
       version: 1,
       items: [{ food_id: foodId, grams: 5 }],
     });
-    await waiting();
+    // The edit waits on the saved meal lock that the blocked log holds.
+    await waiting(2);
     const [during] = await database.db
       .select()
       .from(savedMealItems)
       .where(eq(savedMealItems.savedMealId, id));
     expect(during?.quantity).toBe(100);
-    log.release();
-    await log.done;
-    expect(await editing).toMatchObject({ ok: true, value: { version: 2 } });
+    day.release();
+    await day.done;
+    const logged = await logging;
+    expect(logged).toMatchObject({ ok: true, value: { saved_meal_version: 1 } });
+    expect(await editing).toMatchObject({
+      ok: true,
+      value: { version: 2, items: [{ quantity: { grams: 5 } }] },
+    });
+    const entries = await database.db
+      .select()
+      .from(diaryEntries)
+      .where(eq(diaryEntries.userId, scope.userId));
+    expect(entries.map((entry) => [entry.localDate, entry.quantity, entry.energyKcal])).toEqual([
+      [date, 100, 100],
+    ]);
   });
 
   it("two creates at 99 saved meals: one takes the last place, the other is refused", async () => {
