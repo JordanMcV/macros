@@ -34,6 +34,7 @@ import {
   savedMeal,
   savedMealItemInput,
   savedMealName,
+  servingResult,
   timeZone,
   totals,
 } from "./common.ts";
@@ -95,14 +96,7 @@ const foodResult = z.object({
   barcode: z.string().max(24).nullable(),
   basis: z.enum(["mass", "volume"]),
   per_100: nutrients,
-  servings: z.array(
-    z.object({
-      serving_id: id,
-      label: boundedText(LABEL_MAX),
-      grams: z.number().positive().nullable(),
-      ml: z.number().positive().nullable(),
-    }),
-  ),
+  servings: z.array(servingResult),
   source: z.enum(["off", "cofid", "custom"]),
   source_revision: z.string().max(64).nullable(),
   food_revision: z

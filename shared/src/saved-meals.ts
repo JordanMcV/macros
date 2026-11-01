@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { id, MAX_SAVED_MEAL_ITEMS, savedMeal, savedMealItemInput, savedMealName } from "./mcp/common.ts";
+import {
+  id,
+  MAX_SAVED_MEAL_ITEMS,
+  savedMeal,
+  savedMealItem,
+  savedMealItemInput,
+  savedMealName,
+  servingResult,
+} from "./mcp/common.ts";
 
 // The web-only saved meal writes (SDD 10.7, 13.2: editing and deleting is in the web app only). The
 // saved meal id is in the path. Each sends the version the user saw.
@@ -37,6 +45,18 @@ export const editSavedMeal = {
       message: "Change at least one of name or items",
     }),
   outputSchema: savedMeal,
+};
+
+// GET /api/saved-meals/:id. Each item also lists its food's live servings, so the editor can offer
+// another serving; the list is empty when the food can no longer be logged. Lists and the MCP tool
+// leave the servings out, to stay bounded.
+export const getSavedMeal = {
+  outputSchema: savedMeal.extend({
+    items: z
+      .array(savedMealItem.extend({ servings: z.array(servingResult) }))
+      .min(1)
+      .max(MAX_SAVED_MEAL_ITEMS),
+  }),
 };
 
 export const deleteSavedMeal = {
