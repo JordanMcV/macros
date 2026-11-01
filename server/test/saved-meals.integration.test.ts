@@ -131,10 +131,13 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       diary_meal: "breakfast",
     });
 
-  // The detail without the servings that only the detail adds, to compare with list and edit results.
+  // The detail without the fields that only the detail adds, to compare with list and edit results.
   const detail = async (id: string) => {
     const { items, ...rest } = output(getSavedMeal, await meals().get(id));
-    return { ...rest, items: items.map(({ servings: _servings, ...item }) => item) };
+    return {
+      ...rest,
+      items: items.map(({ servings: _servings, basis: _basis, per_100: _per100, ...item }) => item),
+    };
   };
 
   const liveEntries = (date: string, who = alice) =>
@@ -607,10 +610,22 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
         [],
       ]);
       expect(got.items[1]).toMatchObject({ unavailable: "unknown_serving" });
+      // The basis and the values per 100 of each food that can be logged, null for the others.
+      expect(got.items.map((item) => [item.basis, item.per_100 === null])).toEqual([
+        ["mass", false],
+        ["mass", false],
+        [null, true],
+        [null, true],
+      ]);
+      expect(got.items[0]?.per_100?.energy_kcal).toBe(238);
       expect(JSON.stringify(got)).not.toContain("Bob's");
-      // Lists and the MCP tool stay bounded: no servings there.
+      // Lists and the MCP tool stay bounded: none of the detail fields there.
       const listed = output(listSavedMeals, await meals().list({ saved_meal_ids: [meal.saved_meal_id] }));
-      expect(listed.saved_meals[0]?.items.every((item) => !("servings" in item))).toBe(true);
+      expect(
+        listed.saved_meals[0]?.items.every(
+          (item) => !("servings" in item || "basis" in item || "per_100" in item),
+        ),
+      ).toBe(true);
       // The spouse cannot read the detail at all.
       expect(refusal(await meals(bob).get(meal.saved_meal_id))).toMatchObject({ code: "not_found" });
     });
