@@ -364,6 +364,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
           [ids.alicesFood, { grams: 25 }],
         ]);
         expect(result.quick_add_entry_ids).toEqual([quick.ok ? quick.value.items[0]?.entry_id : ""]);
+        expect(result.from_diary).toEqual({ date, time_zone: "Europe/Dublin", diary_meal: "lunch" });
       });
 
       it("refuses a diary meal with no food entries, and one with 21, without truncating", async () => {

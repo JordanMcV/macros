@@ -112,7 +112,7 @@ describe.skipIf(!testDatabaseKind)(`MCP saved meal tools (${testDatabaseKind})`,
     ]);
     const meal = createdValue.saved_meal;
     expect(textOf(created)).toBe(
-      `Created saved meal ${meal.saved_meal_id} with 2 items, version 1. 0 quick adds were left out. Operation ${createdValue.operation_id}.`,
+      `Created saved meal ${meal.saved_meal_id}, version 1, with 2 items. Operation ${createdValue.operation_id}.`,
     );
 
     const { result: listed, value: list } = await connection.call(listSavedMeals, {
@@ -168,7 +168,10 @@ describe.skipIf(!testDatabaseKind)(`MCP saved meal tools (${testDatabaseKind})`,
     });
     expect(value.saved_meal.items.map((item) => item.quantity)).toEqual([{ grams: 60 }]);
     expect(value.quick_add_entry_ids).toEqual([quick.items[0]?.entry_id]);
-    expect(textOf(result)).toContain("1 quick add was left out.");
+    expect(textOf(result)).toBe(
+      `Created saved meal ${value.saved_meal.saved_meal_id}, version 1, with 1 item from lunch on 2026-10-21 (Europe/London); 1 quick add left out. Operation ${value.operation_id}.`,
+    );
+    expect(value.from_diary).toEqual({ date: "2026-10-21", time_zone: "Europe/London", diary_meal: "lunch" });
   });
 
   it("refuses a stale version, and an unavailable item with a fixed message by position and id", async () => {

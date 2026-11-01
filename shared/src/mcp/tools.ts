@@ -470,6 +470,10 @@ export const createSavedMeal = {
   outputSchema: z.object({
     operation_id: id,
     saved_meal: savedMeal,
+    from_diary: z
+      .object({ date: isoDate, time_zone: z.string(), diary_meal: meal })
+      .nullable()
+      .describe("The diary meal the items came from, with the date and time zone used. Null for items."),
     quick_add_entry_ids: z
       .array(id)
       .describe("Quick adds in the diary meal that were left out, because they have no food."),

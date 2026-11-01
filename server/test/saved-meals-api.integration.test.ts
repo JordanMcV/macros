@@ -95,7 +95,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals HTTP API (${testDatabaseKind})`,
       listSavedMeals.outputSchema.parse((await browser.json("/api/saved-meals?q=lunch")).body).total,
     ).toBe(0);
     expect(
-      listSavedMeals.outputSchema.parse((await browser.json("/api/saved-meals?offset=0")).body).total,
+      listSavedMeals.outputSchema.parse((await browser.json("/api/saved-meals?q=%20&offset=0")).body).total,
     ).toBe(1);
     expect((await browser.json("/api/saved-meals?offset=x")).body.error).toBe("invalid_request");
 

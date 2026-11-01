@@ -180,6 +180,10 @@ export function savedMealService(deps: SavedMealServiceDeps) {
             result: {
               operation_id: operationId,
               saved_meal: await presentOne(data, created.savedMeal),
+              from_diary:
+                resolved && input.diary_meal
+                  ? { date: resolved.date, time_zone: resolved.time_zone, diary_meal: input.diary_meal }
+                  : null,
               quick_add_entry_ids: quickAdds,
             },
           };

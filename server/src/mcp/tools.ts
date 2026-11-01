@@ -143,8 +143,12 @@ export const DIARY_TOOLS: DiaryTool[] = [
   define({
     tool: createSavedMeal,
     run: ({ savedMeals }, input) => savedMeals.create(input),
-    summary: (r) =>
-      `Created saved meal ${r.saved_meal.saved_meal_id} with ${plural(r.saved_meal.items.length, "item", "items")}, version ${r.saved_meal.version}. ${plural(r.quick_add_entry_ids.length, "quick add was", "quick adds were")} left out. Operation ${r.operation_id}.`,
+    summary: (r) => {
+      const source = r.from_diary
+        ? ` from ${r.from_diary.diary_meal} on ${where(r.from_diary)}; ${plural(r.quick_add_entry_ids.length, "quick add", "quick adds")} left out`
+        : "";
+      return `Created saved meal ${r.saved_meal.saved_meal_id}, version ${r.saved_meal.version}, with ${plural(r.saved_meal.items.length, "item", "items")}${source}. Operation ${r.operation_id}.`;
+    },
   }),
   define({
     tool: getSummary,

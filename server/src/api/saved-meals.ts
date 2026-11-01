@@ -20,10 +20,11 @@ export function savedMealRoutes(deps: Deps) {
   const savedMeals = (user: Parameters<typeof webDeps>[1]) => savedMealService(webDeps(deps.db, user));
 
   // ?q=<part of the name>&offset=<n>: 20 saved meals per page, by name, and the number that match.
+  // An empty q lists them all.
   app.get("/api/saved-meals", async (c) => {
-    const query = c.req.query("q");
+    const query = c.req.query("q")?.trim();
     const offset = intQuery(c.req.query("offset"), 0) ?? 0;
-    const result = await savedMeals(c.get("user")).list(query !== undefined ? { name: query } : {}, offset);
+    const result = await savedMeals(c.get("user")).list(query ? { name: query } : {}, offset);
     return result.ok ? c.json(result.value) : serviceError(c, result.error);
   });
 
