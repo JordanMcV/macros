@@ -5,56 +5,86 @@ import { diaryApi } from "../api/diary.ts";
 import type { CreateFoodRequest, CreateFoodResult, Meal } from "../api/diary-contract.ts";
 import { isApiError } from "../api/http.ts";
 import { AppShell } from "../components/AppShell.tsx";
+import { Tabs } from "../components/FoodBrowser.tsx";
 import { PlusIcon } from "../components/icons.tsx";
+import { UndoToast } from "../components/UndoToast.tsx";
 import { ErrorMessage, Loading, WarningNotice } from "../components/ui.tsx";
 import { foodMeta, formatKcal, MEAL_LABEL, NUTRIENT_LABEL, newIdempotencyKey } from "../lib/diary.ts";
 import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { writeError } from "../lib/writes.tsx";
+import { SavedMealsManager } from "./SavedMeals.tsx";
 
-export function FoodsPage() {
-  usePageTitle("My foods");
+type FoodsTab = "foods" | "saved";
+
+const FOODS_TABS: { id: FoodsTab; label: string }[] = [
+  { id: "foods", label: "Foods" },
+  { id: "saved", label: "Saved meals" },
+];
+
+function MyFoodsList() {
   const foods = useQuery(queries.myFoods);
   const list = foods.data?.foods ?? [];
+  return (
+    <>
+      <p className="text-14 muted">Foods you created. Only you can see them. Search finds them too.</p>
+      {foods.isPending && <Loading />}
+      {foods.isError && <ErrorMessage>{describeError(foods.error)}</ErrorMessage>}
+      {foods.isSuccess && list.length === 0 && <p className="muted">You have no foods of your own yet.</p>}
+      {list.length > 0 && (
+        <ul className="card list">
+          {list.map((food) => (
+            <li key={food.food_id} className="food-item">
+              <span className="food-row__text">
+                <span className="food-row__name">{food.name}</span>
+                <span className="small muted">{foodMeta(food)}</span>
+              </span>
+              {food.per_100.energy_kcal !== null && (
+                <span className="food-row__kcal">
+                  {formatKcal(food.per_100.energy_kcal)}
+                  <span className="small muted">
+                    <span className="visually-hidden"> kcal</span> per 100{" "}
+                    {food.basis === "mass" ? "g" : "ml"}
+                  </span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export function FoodsPage({ tab: initialTab = "foods" }: { tab?: FoodsTab }) {
+  usePageTitle("My foods");
+  const [tab, setTab] = useState<FoodsTab>(initialTab);
   return (
     <AppShell>
       <header className="app-header">
         <div className="app-header__inner app-header__inner--row">
           <h1>My foods</h1>
-          <Link to="/foods/new" className="btn btn--primary btn--small">
-            <PlusIcon size={18} />
-            Create a food
-          </Link>
+          {tab === "foods" ? (
+            <Link to="/foods/new" className="btn btn--primary btn--small">
+              <PlusIcon size={18} />
+              Create a food
+            </Link>
+          ) : (
+            <Link to="/foods/saved-meals/new" className="btn btn--primary btn--small">
+              <PlusIcon size={18} />
+              Create saved meal
+            </Link>
+          )}
+        </div>
+        <div className="app-header__tabs">
+          <Tabs label="My foods" tabs={FOODS_TABS} selected={tab} panelId="foods-panel" onSelect={setTab} />
         </div>
       </header>
-      <main className="app-main">
-        <p className="text-14 muted">Foods you created. Only you can see them. Search finds them too.</p>
-        {foods.isPending && <Loading />}
-        {foods.isError && <ErrorMessage>{describeError(foods.error)}</ErrorMessage>}
-        {foods.isSuccess && list.length === 0 && <p className="muted">You have no foods of your own yet.</p>}
-        {list.length > 0 && (
-          <ul className="card list">
-            {list.map((food) => (
-              <li key={food.food_id} className="food-item">
-                <span className="food-row__text">
-                  <span className="food-row__name">{food.name}</span>
-                  <span className="small muted">{foodMeta(food)}</span>
-                </span>
-                {food.per_100.energy_kcal !== null && (
-                  <span className="food-row__kcal">
-                    {formatKcal(food.per_100.energy_kcal)}
-                    <span className="small muted">
-                      <span className="visually-hidden"> kcal</span> per 100{" "}
-                      {food.basis === "mass" ? "g" : "ml"}
-                    </span>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+      <main id="foods-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="app-main">
+        {tab === "foods" ? <MyFoodsList /> : <SavedMealsManager />}
       </main>
+      <UndoToast />
     </AppShell>
   );
 }

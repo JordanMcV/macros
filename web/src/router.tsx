@@ -29,6 +29,7 @@ import { CreateFoodPage, FoodsPage } from "./pages/Foods.tsx";
 import { GoalsPage } from "./pages/Goals.tsx";
 import { RedeemPage } from "./pages/Redeem.tsx";
 import { PERIODS, type Period, ReportsPage } from "./pages/Reports.tsx";
+import { SavedMealEditorPage } from "./pages/SavedMeals.tsx";
 import { SignInPage } from "./pages/SignIn.tsx";
 
 interface RouterContext {
@@ -197,8 +198,9 @@ const addFoodRoute = createRoute({
         key={`${date}-${meal}`}
         date={date}
         meal={isMeal(meal) ? meal : "breakfast"}
-        tab={tab === "recent" || tab === "frequent" || tab === "mine" ? tab : "search"}
+        tab={tab === "recent" || tab === "frequent" || tab === "mine" || tab === "saved" ? tab : "search"}
         foodId={searchValue(search, "food")}
+        savedMealId={searchValue(search, "saved_meal")}
       />
     );
   },
@@ -208,7 +210,50 @@ const foodsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/foods",
   beforeLoad: signedInRoute,
-  component: FoodsPage,
+  component: function FoodsRoute() {
+    const tab = searchValue(foodsRoute.useSearch() as Record<string, unknown>, "tab");
+    return <FoodsPage tab={tab === "saved" ? "saved" : "foods"} />;
+  },
+});
+
+// The saved meal editor. With a date and a diary meal it came from Add food and returns there.
+// `replace` opens the item picker for that item and saves the replacement at once.
+function savedMealOrigin(search: Record<string, unknown>) {
+  const date = searchValue(search, "date");
+  const meal = searchValue(search, "meal");
+  return {
+    date: date && isDiaryDate(date) ? date : undefined,
+    meal: isMeal(meal) ? meal : undefined,
+  };
+}
+
+const newSavedMealRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/foods/saved-meals/new",
+  beforeLoad: signedInRoute,
+  component: function NewSavedMealRoute() {
+    return (
+      <SavedMealEditorPage {...savedMealOrigin(newSavedMealRoute.useSearch() as Record<string, unknown>)} />
+    );
+  },
+});
+
+const editSavedMealRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/foods/saved-meals/$id",
+  beforeLoad: signedInRoute,
+  component: function EditSavedMealRoute() {
+    const { id } = editSavedMealRoute.useParams();
+    const search = editSavedMealRoute.useSearch() as Record<string, unknown>;
+    return (
+      <SavedMealEditorPage
+        key={id}
+        id={id}
+        {...savedMealOrigin(search)}
+        replace={searchValue(search, "replace")}
+      />
+    );
+  },
 });
 
 const createFoodRoute = createRoute({
@@ -279,6 +324,8 @@ const routeTree = rootRoute.addChildren([
   addFoodRoute,
   foodsRoute,
   createFoodRoute,
+  newSavedMealRoute,
+  editSavedMealRoute,
   goalsRoute,
   reportsRoute,
   adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),

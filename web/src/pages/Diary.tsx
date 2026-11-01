@@ -54,6 +54,7 @@ import { focusElement } from "../lib/focus.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { ambiguousFailure, useDiaryWrite, writeError } from "../lib/writes.tsx";
+import { AddToSavedMealsSheet } from "./SavedMeals.tsx";
 
 const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
 
@@ -472,7 +473,7 @@ function EntryRow({ entry }: { entry: Entry }) {
 // MAX_DELETE_ENTRIES in shared/src/mcp/common.ts. Importing it would bundle zod; a test checks it.
 export const DELETE_LIMIT = 50;
 
-type MealAction = "quick-add" | "copy-from" | "copy-to" | "remove-all";
+type MealAction = "quick-add" | "copy-from" | "copy-to" | "add-to-saved" | "remove-all";
 
 function QuickAddForm({ date, meal, onDone }: { date: string; meal: Meal; onDone: () => void }) {
   const [values, setValues] = useState({ label: "", energy: "", protein: "", carbs: "", fat: "" });
@@ -699,6 +700,9 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
             <button type="button" onClick={() => choose("copy-to")} disabled={empty}>
               Copy to a date
             </button>
+            <button type="button" onClick={() => choose("add-to-saved")} disabled={empty}>
+              Add to Saved meals
+            </button>
             <button type="button" onClick={() => choose("remove-all")} disabled={empty || tooMany}>
               Remove all
             </button>
@@ -713,6 +717,7 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
       {action === "quick-add" && <QuickAddForm date={day.date} meal={meal} onDone={done} />}
       {action === "copy-from" && <CopyForm date={day.date} meal={meal} direction="from" onDone={done} />}
       {action === "copy-to" && <CopyForm date={day.date} meal={meal} direction="to" onDone={done} />}
+      {action === "add-to-saved" && <AddToSavedMealsSheet day={day} meal={meal} onClose={done} />}
       {action === "remove-all" && <RemoveAll meal={meal} entries={section.entries} onDone={done} />}
       {!empty && (
         <ul className="list entries">

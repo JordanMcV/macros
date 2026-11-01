@@ -3,11 +3,21 @@ import {
   NUTRIENT_KEYS,
   type Nutrients,
   remaining,
+  summarisePreview,
   summariseTotal,
   sumNutrients,
   unknownNutrients,
 } from "@macros/shared";
-import type { Day, Entry, Food, GoalRow, Goals, Meal } from "../api/diary-contract.ts";
+import type {
+  Day,
+  Entry,
+  Food,
+  GoalRow,
+  Goals,
+  Meal,
+  SavedMeal,
+  SavedMealItem,
+} from "../api/diary-contract.ts";
 import { json } from "./fetch.ts";
 
 // Fixtures built with the shared domain functions, so totals and remaining values have the shape
@@ -154,3 +164,39 @@ export function food(overrides: Partial<Food> & { name: string }): Food {
     ...overrides,
   };
 }
+
+export function savedMealItem(overrides: Partial<SavedMealItem> & { food_label: string }): SavedMealItem {
+  return {
+    item_id: uid(`item-${overrides.food_label}`),
+    position: 0,
+    food_id: uid(`food-${overrides.food_label}`),
+    serving_label: null,
+    quantity: { grams: 100 },
+    food_revision: "fp-1",
+    revision_changed: false,
+    unavailable: null,
+    conversion: { basis: "mass", amount: 100, via: "direct", serving_id: null, grams_per_ml: null },
+    nutrients: nutrients({ energy_kcal: 100, protein_g: 5, carbohydrate_g: 10, fat_g: 3 }),
+    ...overrides,
+  };
+}
+
+// A saved meal with the totals and the loggable flag that the server derives from its items.
+export function savedMeal(
+  overrides: Partial<SavedMeal> & { name: string; items: SavedMealItem[] },
+): SavedMeal {
+  const items = overrides.items.map((item, position) => ({ ...item, position }));
+  return {
+    saved_meal_id: uid(`saved-${overrides.name}`),
+    version: 1,
+    totals: summarisePreview(items.map((item) => (item.unavailable === null ? item.nutrients : null))),
+    loggable: items.every((item) => item.unavailable === null),
+    created_at: NOW.toISOString(),
+    updated_at: NOW.toISOString(),
+    ...overrides,
+    items,
+  };
+}
+
+export const savedMealList = (savedMeals: SavedMeal[]) =>
+  json({ saved_meals: savedMeals, total: savedMeals.length });

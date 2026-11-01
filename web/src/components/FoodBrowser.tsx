@@ -1,0 +1,525 @@
+import { type Nutrients, type Quantity, resolveAmount, roundNutrient, scaleNutrients } from "@macros/shared";
+import { useQuery } from "@tanstack/react-query";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { Food, PreviewTotals } from "../api/diary-contract.ts";
+import { foodMeta, formatKcal, formatNutrient, servingText } from "../lib/diary.ts";
+import { describeError } from "../lib/errors.ts";
+import { queries } from "../lib/queries.ts";
+import { AlertIcon, SearchIcon } from "./icons.tsx";
+import { ErrorMessage, Loading } from "./ui.tsx";
+
+export type FoodTab = "search" | "recent" | "frequent" | "mine";
+
+export const FOOD_TABS: { id: FoodTab; label: string }[] = [
+  { id: "search", label: "Search" },
+  { id: "recent", label: "Recent" },
+  { id: "frequent", label: "Frequent" },
+  { id: "mine", label: "My foods" },
+];
+
+// A unit the picker offers: one of the food's servings, or its own basis unit.
+export type Unit = { kind: "serving"; servingId: string } | { kind: "grams" } | { kind: "millilitres" };
+
+export interface UnitOption {
+  unit: Unit;
+  label: string;
+}
+
+export const unitKey = (unit: Unit) => (unit.kind === "serving" ? `serving:${unit.servingId}` : unit.kind);
+
+export const basisUnit = (basis: Food["basis"]): Unit =>
+  basis === "mass" ? { kind: "grams" } : { kind: "millilitres" };
+
+export const UNIT_LABEL = { grams: "Grams", millilitres: "Millilitres" } as const;
+
+export function unitOptionsFor(food: Food): UnitOption[] {
+  const servings = food.servings.map(
+    (serving): UnitOption => ({
+      unit: { kind: "serving", servingId: serving.serving_id },
+      label: servingText(serving),
+    }),
+  );
+  return [
+    ...servings,
+    { unit: basisUnit(food.basis), label: UNIT_LABEL[food.basis === "mass" ? "grams" : "millilitres"] },
+  ];
+}
+
+export function quantityFor(unit: Unit, amount: number): Quantity {
+  if (unit.kind === "serving") return { serving_id: unit.servingId, count: amount };
+  return unit.kind === "grams" ? { grams: amount } : { millilitres: amount };
+}
+
+// The unit and amount of a quantity, as the picker holds them.
+export function unitOf(quantity: Quantity): { unit: Unit; amount: number } {
+  if ("serving_id" in quantity && quantity.serving_id !== undefined) {
+    return { unit: { kind: "serving", servingId: quantity.serving_id }, amount: quantity.count };
+  }
+  if ("grams" in quantity && quantity.grams !== undefined)
+    return { unit: { kind: "grams" }, amount: quantity.grams };
+  return { unit: { kind: "millilitres" }, amount: (quantity as { millilitres: number }).millilitres };
+}
+
+function initialUnit(food: Food, last?: Quantity): { unit: Unit; amount: number } {
+  if (last) {
+    const start = unitOf(last);
+    const offered = unitOptionsFor(food).some((option) => unitKey(option.unit) === unitKey(start.unit));
+    if (offered) return start;
+  }
+  const first = food.servings[0];
+  return first
+    ? { unit: { kind: "serving", servingId: first.serving_id }, amount: 1 }
+    : { unit: basisUnit(food.basis), amount: 100 };
+}
+
+// The same conversion and scaling the server runs, rounded with the shared display rules, so the
+// preview matches the logged entry.
+export function preview(food: Food, quantity: Quantity) {
+  const units = {
+    basis: food.basis,
+    servings: food.servings.map((serving) => ({
+      id: serving.serving_id,
+      grams: serving.grams,
+      ml: serving.ml,
+    })),
+  };
+  const resolved = resolveAmount(units, quantity);
+  if (!resolved.ok) return { error: resolved.error.message };
+  return { nutrients: scaleNutrients(food.per_100, resolved.value.amount) };
+}
+
+// "120 per slice" or "245 per 100 g", for a result row.
+function rowEnergy(food: Food) {
+  const serving = food.servings[0];
+  const per = serving ? preview(food, { serving_id: serving.serving_id, count: 1 }) : null;
+  const energy = per && "nutrients" in per && per.nutrients ? per.nutrients.energy_kcal : null;
+  if (serving && energy !== null && energy !== undefined) {
+    return {
+      value: formatKcal(roundNutrient("energy_kcal", energy)),
+      per: `per ${serving.label.replace(/^1 /, "")}`,
+    };
+  }
+  const per100 = food.per_100.energy_kcal;
+  return per100 === null
+    ? null
+    : { value: formatKcal(per100), per: food.basis === "mass" ? "per 100 g" : "per 100 ml" };
+}
+
+const amountValid = (amount: string) => amount.trim() !== "" && Number(amount) > 0;
+
+// The serving select, with the count stepper for a serving or the amount field for grams and
+// millilitres. A new unit starts at 1 serving or 100 g or ml.
+export function ServingFields({
+  options,
+  unit,
+  amount,
+  onChange,
+}: {
+  options: UnitOption[];
+  unit: Unit;
+  amount: string;
+  onChange: (unit: Unit, amount: string) => void;
+}) {
+  const servingId = useId();
+  const amountId = useId();
+  const countLabelId = useId();
+  const value = Number(amount);
+
+  const step = (delta: number) => {
+    const next = Math.max(0.5, Math.round(((Number(amount) || 0) + delta) * 2) / 2);
+    onChange(unit, String(next));
+  };
+
+  return (
+    <div className="selected-food__picker">
+      <div className="field">
+        <label htmlFor={servingId}>Serving</label>
+        <select
+          id={servingId}
+          className="input"
+          value={unitKey(unit)}
+          onChange={(event) => {
+            const next = options.find((option) => unitKey(option.unit) === event.target.value);
+            if (next) onChange(next.unit, next.unit.kind === "serving" ? "1" : "100");
+          }}
+        >
+          {options.map((option) => (
+            <option key={unitKey(option.unit)} value={unitKey(option.unit)}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {unit.kind === "serving" ? (
+        <div className="field">
+          <span id={countLabelId} className="field__label">
+            Count
+          </span>
+          <div className="stepper">
+            <button
+              type="button"
+              aria-label="Fewer servings"
+              onClick={() => step(-0.5)}
+              disabled={value <= 0.5}
+            >
+              −
+            </button>
+            <input
+              aria-labelledby={countLabelId}
+              className="stepper__value"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={50}
+              step="any"
+              value={amount}
+              onChange={(event) => onChange(unit, event.target.value)}
+            />
+            <button type="button" aria-label="More servings" onClick={() => step(0.5)} disabled={value >= 50}>
+              +
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="field">
+          <label htmlFor={amountId}>{UNIT_LABEL[unit.kind]}</label>
+          <input
+            id={amountId}
+            className="input input--amount"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={5000}
+            step="any"
+            value={amount}
+            onChange={(event) => onChange(unit, event.target.value)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const GRID_KEYS = ["energy_kcal", "protein_g", "carbohydrate_g", "fat_g"] as const;
+const GRID_LABEL = { energy_kcal: "Energy", protein_g: "Protein", carbohydrate_g: "Carbs", fat_g: "Fat" };
+const unitText = (key: (typeof GRID_KEYS)[number]) => (key === "energy_kcal" ? "kcal" : "g");
+
+// Energy and macros of one food, or the totals of a saved meal: "≥ 14.0 g" is a minimum.
+export function NutrientGrid({
+  nutrients,
+  totals,
+  label,
+}: {
+  nutrients?: Nutrients;
+  totals?: PreviewTotals;
+  label?: string;
+}) {
+  const text = (key: (typeof GRID_KEYS)[number]) => {
+    if (nutrients) {
+      const value = nutrients[key];
+      return value === null ? "unknown" : `${formatNutrient(key, value, { fixed: true })} ${unitText(key)}`;
+    }
+    const total = totals?.nutrients[key];
+    if (!total || total.kind === "unknown") return "unknown";
+    const value = `${formatNutrient(key, total.value, { fixed: true })} ${unitText(key)}`;
+    return total.kind === "at_least" ? `≥ ${value}` : value;
+  };
+  return (
+    <dl className="nutrient-preview" aria-label={label}>
+      {GRID_KEYS.map((key) => (
+        <div key={key}>
+          <dt>{GRID_LABEL[key]}</dt>
+          <dd>{text(key)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// The quantity the user chose, or null while it is not valid or cannot be converted.
+export type Choice = { quantity: Quantity; nutrients: Nutrients } | null;
+
+export function SelectedFood({
+  food,
+  last,
+  children,
+}: {
+  food: Food;
+  last?: Quantity;
+  children: (choice: Choice) => ReactNode;
+}) {
+  const start = initialUnit(food, last);
+  const [unit, setUnit] = useState<Unit>(start.unit);
+  const [amount, setAmount] = useState(String(start.amount));
+  const heading = useRef<HTMLSpanElement>(null);
+  const valid = amountValid(amount);
+  const quantity = quantityFor(unit, Number(amount));
+  const result = valid ? preview(food, quantity) : null;
+  const choice: Choice =
+    result && "nutrients" in result && result.nutrients ? { quantity, nutrients: result.nutrients } : null;
+
+  useEffect(() => heading.current?.focus(), []);
+
+  return (
+    <section aria-label="Selected food" className="selected-food">
+      <div className="selected-food__head">
+        <div className="selected-food__title">
+          <span className="selected-food__name" ref={heading} tabIndex={-1}>
+            {food.name}
+          </span>
+          <span className="small muted">{foodMeta(food)}</span>
+        </div>
+        {food.logged_before && <span className="pill pill--primary">Logged before</span>}
+      </div>
+      {food.quality_notes.length > 0 && (
+        <p className="quality-note">
+          <AlertIcon size={14} />
+          {food.quality_notes.join(" · ")}
+        </p>
+      )}
+      <ServingFields
+        options={unitOptionsFor(food)}
+        unit={unit}
+        amount={amount}
+        onChange={(nextUnit, nextAmount) => {
+          setUnit(nextUnit);
+          setAmount(nextAmount);
+        }}
+      />
+      {choice ? (
+        <NutrientGrid nutrients={choice.nutrients} />
+      ) : (
+        <ErrorMessage>
+          {result && "error" in result ? result.error : valid ? null : "Enter an amount above 0."}
+        </ErrorMessage>
+      )}
+      {children(choice)}
+    </section>
+  );
+}
+
+export interface ListedFood {
+  food: Food;
+  last?: Quantity;
+}
+
+function FoodList({
+  items,
+  selectedId,
+  onSelect,
+  renderSelected,
+}: {
+  items: ListedFood[];
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
+  renderSelected: (listed: ListedFood) => ReactNode;
+}) {
+  return (
+    <ul className="food-list">
+      {items.map((listed) => {
+        const { food } = listed;
+        if (food.food_id === selectedId) return <li key={food.food_id}>{renderSelected(listed)}</li>;
+        const energy = rowEnergy(food);
+        const firstServing = food.servings[0];
+        return (
+          <li key={food.food_id}>
+            <button type="button" className="food-row" onClick={() => onSelect(food.food_id)}>
+              <span className="food-row__text">
+                <span className="food-row__name">{food.name}</span>
+                <span className="small muted">
+                  {[foodMeta(food), firstServing ? servingText(firstServing) : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                {food.quality_notes.length > 0 && (
+                  <span className="quality-note">
+                    <AlertIcon size={14} />
+                    {food.quality_notes.join(" · ")}
+                  </span>
+                )}
+              </span>
+              {energy && (
+                <span className="food-row__kcal">
+                  {energy.value}
+                  <span className="small muted">
+                    <span className="visually-hidden"> kcal</span> {energy.per}
+                  </span>
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function useDebounced(value: string, delay = 300) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+// A tab row that sizes to its labels and scrolls sideways on a narrow screen. The arrow keys move
+// between tabs.
+export function Tabs<T extends string>({
+  label,
+  tabs,
+  selected,
+  panelId,
+  onSelect,
+}: {
+  label: string;
+  tabs: readonly { id: T; label: string }[];
+  selected: T;
+  panelId: string;
+  onSelect: (id: T) => void;
+}) {
+  const refs = useRef(new Map<T, HTMLButtonElement>());
+  useEffect(() => {
+    refs.current.get(selected)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selected]);
+  const onKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = tabs.findIndex((candidate) => candidate.id === selected);
+    const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!offset) return;
+    event.preventDefault();
+    const next = tabs[(index + offset + tabs.length) % tabs.length] as (typeof tabs)[number];
+    onSelect(next.id);
+    refs.current.get(next.id)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={label} className="tabs">
+      {tabs.map(({ id, label: text }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`tab-${id}`}
+          aria-selected={selected === id}
+          aria-controls={panelId}
+          tabIndex={selected === id ? 0 : -1}
+          ref={(element) => {
+            if (element) refs.current.set(id, element);
+          }}
+          onClick={() => onSelect(id)}
+          onKeyDown={onKey}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The search field and the food lists of Add food. A page adds its own title, the action of the
+// selected food, and other tabs (`panel`, for a tab that is not a food list).
+export function FoodBrowser<T extends string = never>({
+  title,
+  tabs,
+  initialTab = "search",
+  foodId,
+  panel,
+  renderSelected,
+  footer,
+}: {
+  title: ReactNode;
+  tabs: readonly { id: FoodTab | T; label: string }[];
+  initialTab?: FoodTab | T;
+  foodId?: string;
+  panel?: (tab: T) => ReactNode;
+  renderSelected: (listed: ListedFood) => ReactNode;
+  footer?: ReactNode;
+}) {
+  const [tab, setTab] = useState<FoodTab | T>(initialTab);
+  const [text, setText] = useState("");
+  const [selectedId, setSelectedId] = useState(foodId);
+  const searchId = useId();
+  const term = useDebounced(text.trim());
+  const isFoodTab = FOOD_TABS.some((candidate) => candidate.id === tab);
+
+  const search = useQuery({ ...queries.foodSearch(term), enabled: tab === "search" && term.length >= 2 });
+  const recent = useQuery({ ...queries.recentFoods, enabled: tab === "recent" });
+  const frequent = useQuery({ ...queries.frequentFoods, enabled: tab === "frequent" });
+  const mine = useQuery({ ...queries.myFoods, enabled: tab === "mine" });
+
+  const active = tab === "search" ? search : tab === "recent" ? recent : tab === "frequent" ? frequent : mine;
+  const items: ListedFood[] =
+    tab === "search"
+      ? (search.data?.foods ?? []).map((food) => ({ food }))
+      : tab === "recent"
+        ? (recent.data?.foods ?? []).map((row) => ({ food: row.food, last: row.last_quantity }))
+        : tab === "frequent"
+          ? (frequent.data?.foods ?? []).map((row) => ({ food: row.food, last: row.last_quantity }))
+          : tab === "mine"
+            ? (mine.data?.foods ?? []).map((food) => ({ food }))
+            : [];
+
+  const emptyText =
+    tab === "search"
+      ? term.length < 2
+        ? "Type at least 2 letters, or a barcode."
+        : "No foods match. Try fewer words, or create the food."
+      : tab === "mine"
+        ? "You have no foods of your own yet."
+        : "Nothing logged yet.";
+
+  return (
+    <div className="add-food">
+      <header className="add-food__header">
+        <div className="add-food__title">{title}</div>
+        <div className="add-food__search field">
+          <label htmlFor={searchId}>Search foods</label>
+          <div className="search-input">
+            <SearchIcon size={18} />
+            <input
+              id={searchId}
+              type="search"
+              value={text}
+              placeholder="Name, brand or barcode"
+              autoComplete="off"
+              onChange={(event) => {
+                setText(event.target.value);
+                setTab("search");
+              }}
+            />
+          </div>
+        </div>
+        <Tabs label="Food lists" tabs={tabs} selected={tab} panelId="food-panel" onSelect={setTab} />
+      </header>
+
+      <main id="food-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="add-food__main">
+        {isFoodTab ? (
+          <>
+            {active.fetchStatus === "fetching" && <Loading label="Searching" />}
+            {active.isError && <ErrorMessage>{describeError(active.error)}</ErrorMessage>}
+            {active.isSuccess && (
+              <p className="small muted" role="status">
+                {items.length === 0
+                  ? emptyText
+                  : tab === "search"
+                    ? `${items.length} ${items.length === 1 ? "result" : "results"}. Pick the one that matches your label.`
+                    : `${items.length} ${items.length === 1 ? "food" : "foods"}.`}
+              </p>
+            )}
+            {!active.isSuccess && tab === "search" && term.length < 2 && (
+              <p className="small muted">{emptyText}</p>
+            )}
+            <FoodList
+              items={items}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              renderSelected={renderSelected}
+            />
+            {footer}
+          </>
+        ) : (
+          panel?.(tab as T)
+        )}
+      </main>
+    </div>
+  );
+}

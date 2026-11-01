@@ -164,3 +164,9 @@ export const PersonIcon = (props: IconProps) => (
     <path d="M4 21a8 8 0 0116 0" />
   </Stroke>
 );
+
+export const CloseIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Stroke>
+);

@@ -4,20 +4,29 @@ import type {
   CopyMealResult,
   CreateFoodRequest,
   CreateFoodResult,
+  CreateSavedMealRequest,
+  CreateSavedMealResult,
   Day,
   DeleteEntriesRequest,
   DeleteEntriesResult,
+  DeleteSavedMealRequest,
+  DeleteSavedMealResult,
+  EditSavedMealRequest,
   FoodSearchResult,
   FrequentFoods,
   GoalImpact,
   Goals,
   LogFoodsRequest,
   LogFoodsResult,
+  LogSavedMealRequest,
+  LogSavedMealResult,
   MyFoods,
   QuickAddRequest,
   QuickAddResult,
   RecentFoods,
   Report,
+  SavedMeal,
+  SavedMealList,
   SetDayRequest,
   SetDayResult,
   SetGoalRequest,
@@ -38,6 +47,8 @@ export const diaryApi = {
   calendar: (month: string) => request<CalendarMonth>("GET", `/api/diary/calendar?${query({ month })}`),
 
   logFoods: (body: LogFoodsRequest) => request<LogFoodsResult>("POST", "/api/diary/log-foods", body),
+  logSavedMeal: (body: LogSavedMealRequest) =>
+    request<LogSavedMealResult>("POST", "/api/diary/log-saved-meal", body),
   quickAdd: (body: QuickAddRequest) => request<QuickAddResult>("POST", "/api/diary/quick-add", body),
   updateEntry: (body: UpdateEntryRequest) =>
     request<UpdateEntryResult>("POST", "/api/diary/update-entry", body),
@@ -57,6 +68,15 @@ export const diaryApi = {
   frequentFoods: () => request<FrequentFoods>("GET", `/api/foods/frequent?${query({ limit: 30 })}`),
   myFoods: () => request<MyFoods>("GET", "/api/foods/mine"),
   createFood: (body: CreateFoodRequest) => request<CreateFoodResult>("POST", "/api/foods", body),
+
+  savedMeals: (offset: number) => request<SavedMealList>("GET", `/api/saved-meals?${query({ offset })}`),
+  savedMeal: (id: string) => request<SavedMeal>("GET", `/api/saved-meals/${enc(id)}`),
+  createSavedMeal: (body: CreateSavedMealRequest) =>
+    request<CreateSavedMealResult>("POST", "/api/saved-meals", body),
+  editSavedMeal: (id: string, body: EditSavedMealRequest) =>
+    request<SavedMeal>("PATCH", `/api/saved-meals/${enc(id)}`, body),
+  deleteSavedMeal: (id: string, body: DeleteSavedMealRequest) =>
+    request<DeleteSavedMealResult>("DELETE", `/api/saved-meals/${enc(id)}`, body),
 
   goals: () => request<Goals>("GET", "/api/goals"),
   goalImpact: (effectiveFrom: string) =>

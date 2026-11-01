@@ -1,6 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../api/client.ts";
 import { diaryApi } from "../api/diary.ts";
+import type { SavedMeal } from "../api/diary-contract.ts";
+
+// The server pages saved meals by 20, and a user has at most 100, so the lists read every page.
+async function allSavedMeals() {
+  const savedMeals: SavedMeal[] = [];
+  for (;;) {
+    const page = await diaryApi.savedMeals(savedMeals.length);
+    savedMeals.push(...page.saved_meals);
+    if (page.saved_meals.length === 0 || savedMeals.length >= page.total) return savedMeals;
+  }
+}
 
 export const queries = {
   account: queryOptions({ queryKey: ["account", "me"], queryFn: api.account }),
@@ -23,6 +34,9 @@ export const queries = {
   recentFoods: queryOptions({ queryKey: ["foods", "recent"], queryFn: diaryApi.recentFoods }),
   frequentFoods: queryOptions({ queryKey: ["foods", "frequent"], queryFn: diaryApi.frequentFoods }),
   myFoods: queryOptions({ queryKey: ["foods", "mine"], queryFn: diaryApi.myFoods }),
+  savedMeals: queryOptions({ queryKey: ["saved-meals", "list"], queryFn: allSavedMeals }),
+  savedMeal: (id: string) =>
+    queryOptions({ queryKey: ["saved-meals", "one", id], queryFn: () => diaryApi.savedMeal(id) }),
   goals: queryOptions({ queryKey: ["goals"], queryFn: diaryApi.goals }),
   goalImpact: (effectiveFrom: string) =>
     queryOptions({

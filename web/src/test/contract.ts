@@ -1,10 +1,15 @@
 import {
   copyMeal,
   createFood,
+  createSavedMeal,
   deleteEntries,
+  deleteSavedMeal,
+  editSavedMeal,
   getDay,
   getSummary,
+  listSavedMeals,
   logFoods,
+  logSavedMeal,
   mcpSchemas,
   quickAdd,
   searchFoods,
@@ -89,7 +94,7 @@ export function matches<S extends z.ZodType>(schema: S, response: { status: numb
 }
 
 interface Route {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   path: RegExp;
   request?: z.ZodType;
   response: z.ZodType;
@@ -102,10 +107,13 @@ const write = (path: string, tool: { inputSchema: z.ZodType; outputSchema: z.Zod
   response: tool.outputSchema,
 });
 
+const SAVED_MEAL = /^\/api\/saved-meals\/[^/]+$/;
+
 export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/diary\/days\/[^/]+$/, response: getDay.outputSchema },
   { method: "GET", path: /^\/api\/diary\/calendar$/, response: calendar },
   write("/api/diary/log-foods", logFoods),
+  write("/api/diary/log-saved-meal", logSavedMeal),
   write("/api/diary/quick-add", quickAdd),
   write("/api/diary/update-entry", updateEntry),
   write("/api/diary/delete-entries", deleteEntries),
@@ -117,6 +125,16 @@ export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/foods\/frequent$/, response: frequent },
   { method: "GET", path: /^\/api\/foods\/mine$/, response: mine },
   write("/api/foods", createFood),
+  { method: "GET", path: /^\/api\/saved-meals$/, response: listSavedMeals.outputSchema },
+  { method: "GET", path: SAVED_MEAL, response: mcpSchemas.savedMeal },
+  write("/api/saved-meals", createSavedMeal),
+  { method: "PATCH", path: SAVED_MEAL, request: editSavedMeal.inputSchema, response: mcpSchemas.savedMeal },
+  {
+    method: "DELETE",
+    path: SAVED_MEAL,
+    request: deleteSavedMeal.inputSchema,
+    response: deleteSavedMeal.outputSchema,
+  },
   { method: "GET", path: /^\/api\/goals$/, response: goals },
   { method: "GET", path: /^\/api\/goals\/impact$/, response: impact },
   { method: "POST", path: /^\/api\/goals$/, request: setGoal, response: goals },

@@ -13,7 +13,7 @@ export class ApiError extends Error {
 export const isApiError = (error: unknown, status?: number): error is ApiError =>
   error instanceof ApiError && (status === undefined || error.status === status);
 
-type Method = "GET" | "POST";
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 // Both error shapes reach the SPA: the app's own routes send { error }, Better Auth sends
 // { code, message }, and its OAuth endpoints send { error, error_description }.

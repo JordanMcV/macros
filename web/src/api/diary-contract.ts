@@ -1,5 +1,5 @@
 // The JSON API for the web diary (plan M4), as the server implements it in server/src/api (diary,
-// foods, goals, reports). JSON fields are snake_case. Errors use { error: "<code>", message?, issues? }.
+// foods, saved meals, goals, reports). JSON fields are snake_case. Errors use { error: "<code>", message?, issues? }.
 //
 // The writes reuse the MCP tools in shared/src/mcp/tools.ts. Each write endpoint takes exactly the
 // tool's input schema as its body and answers with exactly the tool's output schema, so the server
@@ -32,11 +32,16 @@
 import type {
   copyMeal,
   createFood,
+  createSavedMeal,
   deleteEntries,
+  deleteSavedMeal,
+  editSavedMeal,
   GoalKey,
   getDay,
   getSummary,
+  listSavedMeals,
   logFoods,
+  logSavedMeal,
   mcpSchemas,
   Quantity,
   quickAdd,
@@ -104,6 +109,38 @@ export type SetDayResult = Output<typeof setDay>;
 // POST /api/diary/undo
 export type UndoRequest = Input<typeof undo>;
 export type UndoResult = Output<typeof undo>;
+
+// POST /api/diary/log-saved-meal. Logs every item of a saved meal with current food data, as one
+// operation that one undo reverses. 409 version_conflict when the saved meal changed, 409
+// saved_meal_item_unavailable (with item, item_id, food_id, reason) when an item cannot be logged,
+// 404 not_found when the saved meal is gone.
+export type LogSavedMealRequest = Input<typeof logSavedMeal>;
+export type LogSavedMealResult = Output<typeof logSavedMeal>;
+
+// --- Saved meals (SDD 10.7; server/src/api/saved-meals.ts) ---
+
+export type SavedMeal = z.infer<typeof mcpSchemas.savedMeal>;
+export type SavedMealItem = SavedMeal["items"][number];
+export type PreviewTotals = z.infer<typeof mcpSchemas.previewTotals>;
+export type PreviewTotal = PreviewTotals["nutrients"][keyof PreviewTotals["nutrients"]];
+
+// GET /api/saved-meals?q=<part of the name>&offset=<n> -> 20 saved meals per page, by name, with
+// `total`, the number that match. GET /api/saved-meals/:id -> one SavedMeal, or 404 not_found.
+export type SavedMealList = Output<typeof listSavedMeals>;
+
+// POST /api/saved-meals. Body = the create_saved_meal input: explicit items, or from_date with
+// diary_meal. 409 name_taken, 409 saved_meal_limit, 400 no_items or too_many_items (with
+// food_entries and quick_add_entry_ids), and the log_foods item codes. Not undoable.
+export type CreateSavedMealRequest = Input<typeof createSavedMeal>;
+export type CreateSavedMealResult = Output<typeof createSavedMeal>;
+
+// PATCH /api/saved-meals/:id { version, name?, items? }. Answers the SavedMeal. No idempotency key:
+// the version guards a repeat. 409 version_conflict (with current_version), 409 name_taken.
+export type EditSavedMealRequest = z.input<typeof editSavedMeal.inputSchema>;
+
+// DELETE /api/saved-meals/:id { version }. 409 version_conflict. Logged entries stay.
+export type DeleteSavedMealRequest = z.input<typeof deleteSavedMeal.inputSchema>;
+export type DeleteSavedMealResult = z.output<typeof deleteSavedMeal.outputSchema>;
 
 // --- Foods ---
 

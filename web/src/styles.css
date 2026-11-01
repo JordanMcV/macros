@@ -1372,14 +1372,25 @@ button:disabled {
   background: transparent;
 }
 
+/* The tabs size to their labels. On a narrow screen the row scrolls sideways, and part of the next
+   tab stays in view, so the user can see that more tabs follow. */
 .tabs {
   padding: 0 8px;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-padding-inline: 8px;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tabs [role="tab"] {
+  flex: 1 0 auto;
+  padding: 0 12px;
+  white-space: nowrap;
   min-height: var(--target-min);
   border: none;
   border-bottom: 2px solid transparent;
@@ -1923,4 +1934,242 @@ button:disabled {
     padding-left: 16px;
     padding-right: 16px;
   }
+}
+
+/* Saved meals */
+
+.pill--danger {
+  color: var(--color-danger);
+  background: var(--color-surface);
+  border: 1px solid var(--color-danger-border);
+}
+
+.notice--danger {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.quality-note--danger {
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+.danger-text {
+  color: var(--color-danger);
+}
+
+.warning-text {
+  color: var(--color-warning);
+}
+
+.strong {
+  font-weight: 500;
+}
+
+.center {
+  text-align: center;
+}
+
+.text-link {
+  flex-shrink: 0;
+  min-height: var(--target-min);
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.button-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.button-pair--even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.saved-items {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.saved-item {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-item--unavailable {
+  margin: 6px -8px;
+  padding: 10px 8px;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+}
+
+.saved-item__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.saved-item__text {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saved-item__problem {
+  color: var(--color-danger);
+}
+
+.saved-item__action {
+  align-self: flex-start;
+  background: var(--color-surface);
+}
+
+.saved-meal-item {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-meal-item__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card__title--row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.card__title--row h2 {
+  flex-grow: 1;
+}
+
+.draft-item {
+  padding: 12px 8px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.draft-item--unavailable {
+  background: var(--color-danger-soft);
+}
+
+.draft-item__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft-item .selected-food__picker {
+  padding-right: 8px;
+}
+
+.add-item {
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 16px;
+  border: none;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-primary);
+}
+
+.add-food__header--plain {
+  padding-bottom: 12px;
+}
+
+.app-header__tabs {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.conflict__text {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 14px;
+  color: var(--color-danger);
+}
+
+.conflict .btn {
+  align-self: flex-start;
+}
+
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 23, 28, 0.45);
+}
+
+.sheet {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90dvh;
+  margin: 0 auto;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-radius: 16px 16px 0 0;
+  padding: 8px 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet__title {
+  flex-grow: 1;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.sheet__title h2 {
+  font-size: 18px;
 }
