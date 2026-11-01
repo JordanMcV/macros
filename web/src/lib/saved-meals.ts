@@ -4,6 +4,7 @@ import { isApiError } from "../api/http.ts";
 import {
   preview,
   quantityFor,
+  UNIT_LABEL,
   type Unit,
   type UnitOption,
   unitKey,
@@ -136,9 +137,16 @@ function draftFood(draft: DraftItem) {
   return basis && per_100 ? { basis, per_100, servings } : null;
 }
 
+// The food's servings and basis unit, and always the unit the item was saved in: grams of a food
+// with a volume basis, for example, is not among the others.
 export function draftOptions(draft: DraftItem): UnitOption[] {
   const food = draftFood(draft);
-  return food ? unitOptionsFor(food) : [];
+  const options = food ? unitOptionsFor(food) : [];
+  if (draft.kind === "food") return options;
+  const own = unitOf(draft.item.quantity).unit;
+  if (options.some((option) => unitKey(option.unit) === unitKey(own))) return options;
+  const label = own.kind === "serving" ? (draft.item.serving_label ?? "Serving") : UNIT_LABEL[own.kind];
+  return [...options, { unit: own, label }];
 }
 
 const amountLimit = (unit: Unit) => (unit.kind === "serving" ? 50 : 5000);

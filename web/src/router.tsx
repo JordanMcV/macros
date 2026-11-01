@@ -334,8 +334,9 @@ function signOutOnUnauthenticated(queryClient: QueryClient, router: ReturnType<t
     const { pathname, href } = router.state.location;
     if (!isApiError(error, 401) || error.code !== "unauthenticated" || SIGNED_OUT_ELSEWHERE.has(pathname))
       return;
+    // The session is gone, so a page's guard against leaving unsaved changes cannot hold the user.
     void router
-      .navigate({ to: "/sign-in", search: { next: href }, replace: true })
+      .navigate({ to: "/sign-in", search: { next: href }, replace: true, ignoreBlocker: true })
       .then(() => queryClient.removeQueries());
   };
   queryClient.getQueryCache().subscribe((event) => {

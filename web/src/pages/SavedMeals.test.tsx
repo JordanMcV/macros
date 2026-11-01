@@ -876,7 +876,7 @@ describe("the saved meal editor, against changes elsewhere", () => {
 
   it("shows that the saved meal is gone when another tab deleted it, and reloads the list", async () => {
     let deleted = false;
-    routes({
+    const fetch = routes({
       [`GET ${detailPath(BREAKFAST)}`]: () => (deleted ? json({ error: "not_found" }, 404) : json(BREAKFAST)),
     });
     const { user, queryClient } = renderApp("/foods?tab=saved");
@@ -889,6 +889,9 @@ describe("the saved meal editor, against changes elsewhere", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This saved meal no longer exists.");
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     expect(queryClient.getQueryState(["saved-meals", "list"])?.isInvalidated).toBe(true);
+    // The first read and the one refetch, and no more: the gone saved meal is not read again.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(fetch.find("GET", detailPath(BREAKFAST))).toHaveLength(2);
   });
 
   it("shows a version conflict in the item picker and blocks the replacement until the user reloads", async () => {
@@ -980,5 +983,76 @@ describe("the saved meal editor, against changes elsewhere", () => {
     expect(fetch.find("GET", "/api/saved-meals")).toHaveLength(1);
     refocusWindow();
     await waitFor(() => expect(fetch.find("GET", "/api/saved-meals")).toHaveLength(2));
+  });
+});
+
+describe("the saved meal editor, after the second review", () => {
+  const detailPath = (meal: SavedMeal) => `/api/saved-meals/${meal.saved_meal_id}`;
+
+  it("goes to sign-in when the session ends, even with unsaved changes", async () => {
+    let signedOut = false;
+    routes({
+      [`GET ${detailPath(BREAKFAST)}`]: () =>
+        signedOut ? json({ error: "unauthenticated" }, 401) : json(BREAKFAST),
+    });
+    const { user, router } = renderApp(`/foods/saved-meals/${BREAKFAST.saved_meal_id}`);
+
+    await user.type(await screen.findByLabelText("Name"), " plus");
+    signedOut = true;
+    refocusWindow();
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the food chosen in the picker when another tab saves a newer version", async () => {
+    let version = 1;
+    routes({
+      "GET /api/saved-meals": savedMealList([WRAP]),
+      [`GET ${detailPath(WRAP)}`]: () => json({ ...WRAP, version }),
+      "GET /api/foods/search": json({ foods: [BUTTER] }),
+    });
+    const { user } = renderApp(
+      `/foods/saved-meals/${WRAP.saved_meal_id}?date=${TODAY}&meal=lunch&replace=${CHICKEN.item_id}`,
+    );
+
+    await user.type(await screen.findByLabelText("Search foods"), "butter");
+    await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
+    const card = screen.getByRole("region", { name: "Selected food" });
+    await user.click(within(card).getByRole("button", { name: "More servings" }));
+    version = 2;
+    refocusWindow();
+
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Not saved. This saved meal changed in another tab.",
+    );
+    expect(card).toBeInTheDocument();
+    expect(within(card).getByRole("spinbutton", { name: "Count" })).toHaveValue(1.5);
+    expect(within(card).getByRole("button", { name: "Replace item" })).toBeDisabled();
+  });
+
+  it("keeps the unit an item was saved in among the options", async () => {
+    const can = { serving_id: uid("s-can"), label: "1 can", grams: 206, ml: 200 };
+    const soup = savedMealItem({
+      food_label: "Tomato soup",
+      basis: "volume",
+      quantity: { grams: 206 },
+      servings: [can],
+      per_100: nutrients({ energy_kcal: 40, protein_g: 1, carbohydrate_g: 7, fat_g: 1 }),
+    });
+    const meal = savedMeal({ name: "Soup", items: [soup] });
+    routes({ [`GET ${detailPath(meal)}`]: json(meal) });
+    const { user } = renderApp(`/foods/saved-meals/${meal.saved_meal_id}`);
+
+    const item = await screen.findByRole("group", { name: "Tomato soup" });
+    const serving = within(item).getByLabelText("Serving");
+    expect(serving).toHaveDisplayValue("Grams");
+    expect(within(item).getByLabelText("Grams")).toHaveValue(206);
+    // 206 g at 1.03 g per ml is 200 ml, at 40 kcal per 100 ml.
+    expect(within(item).getByText("80 kcal")).toBeInTheDocument();
+
+    await user.selectOptions(serving, "Millilitres");
+    await user.selectOptions(serving, "Grams");
+    expect(serving).toHaveDisplayValue("Grams");
   });
 });

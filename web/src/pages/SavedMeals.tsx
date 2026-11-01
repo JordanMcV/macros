@@ -1,7 +1,7 @@
 import { summarisePreview } from "@macros/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate, useRouter } from "@tanstack/react-router";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { diaryApi } from "../api/diary.ts";
 import type {
@@ -76,7 +76,7 @@ const STALE_SAVED_MEAL = new Set([
 
 function useInvalidateSavedMeals() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: ["saved-meals"] });
+  return useCallback(() => queryClient.invalidateQueries({ queryKey: ["saved-meals"] }), [queryClient]);
 }
 
 function EnergyCell({ savedMeal }: { savedMeal: SavedMeal }) {
@@ -730,10 +730,12 @@ function SavedMealEditor({
   const itemsChanged = !savedMeal || !keepsItems(items, savedMeal.items);
   const nameChanged = !savedMeal || trimmed !== savedMeal.name;
   const dirty = savedMeal ? nameChanged || itemsChanged : trimmed !== "" || items.length > 0;
-  // A newer version from a refetch replaces a clean draft. Under a dirty draft it is a conflict, and
-  // only Reload takes it, so the user does not lose changes without a warning.
+  // A newer version from a refetch replaces a clean draft. Under a dirty draft, or while the picker is
+  // open with what the user chose there, it is a conflict, and only Reload takes it, so the user does
+  // not lose work without a warning.
   const moved = !!savedMeal && !!latest && latest.version !== savedMeal.version;
-  const showConflict = conflict || (moved && dirty);
+  const holdsWork = dirty || picker !== null;
+  const showConflict = conflict || (moved && holdsWork);
 
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) => dirty && !leaving.current && current.pathname !== next.pathname,
@@ -817,7 +819,7 @@ function SavedMealEditor({
   const save = savedMeal ? edit : create;
 
   useEffect(() => {
-    if (moved && latest && !dirty && !conflict && !save.isPending && !leaving.current) onAdopt?.(latest);
+    if (moved && latest && !holdsWork && !conflict && !save.isPending && !leaving.current) onAdopt?.(latest);
   });
 
   const hasUnavailable = items.some(draftUnavailable);
@@ -858,11 +860,11 @@ function SavedMealEditor({
   );
 
   if (picker) {
-    const notice = picker.mode === "replace" && picker.saveAtOnce && (
-      <>
-        {showConflict && <ConflictNotice onReload={onReload} />}
-        {!showConflict && <ErrorMessage>{edit.isError && savedMealError(edit.error)}</ErrorMessage>}
-      </>
+    const saveAtOnce = picker.mode === "replace" && picker.saveAtOnce;
+    const notice = showConflict ? (
+      <ConflictNotice onReload={onReload} />
+    ) : (
+      saveAtOnce && <ErrorMessage>{edit.isError && savedMealError(edit.error)}</ErrorMessage>
     );
     return (
       <>
@@ -874,7 +876,7 @@ function SavedMealEditor({
           }
           actionLabel={target ? "Replace item" : "Add to saved meal"}
           pending={edit.isPending}
-          blocked={picker.mode === "replace" && picker.saveAtOnce && showConflict}
+          blocked={saveAtOnce && showConflict}
           notice={notice}
           onBack={() =>
             picker.mode === "replace" && picker.saveAtOnce
@@ -1038,7 +1040,6 @@ export function SavedMealEditorPage({
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const invalidate = useInvalidateSavedMeals();
   const detail = useQuery({ ...queries.savedMeal(id ?? ""), enabled: id !== undefined });
   // The editor works on the version it started from. Query updates do not replace it; Reload does.
   const [base, setBase] = useState<{ savedMeal: SavedMealDetail; generation: number } | null>(null);
@@ -1051,9 +1052,10 @@ export function SavedMealEditorPage({
     replace: typeof search.replace === "string" ? search.replace : undefined,
   };
 
+  // Only the list: the detail already answered 404, and reading it again would answer the same.
   useEffect(() => {
-    if (gone) void invalidate();
-  }, [gone, invalidate]);
+    if (gone) void queryClient.invalidateQueries({ queryKey: queries.savedMeals.queryKey });
+  }, [gone, queryClient]);
 
   // The picker is a history entry, so the browser's Back closes it and keeps the draft.
   const onSearch = (pick: string | undefined) => {
