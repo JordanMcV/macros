@@ -824,11 +824,20 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       const meal = await breakfast();
       const idempotencyKey = key();
       const first = output(logSavedMeal, await logMeal(meal.saved_meal_id, 1, idempotencyKey, "2026-07-03"));
-      await meals().edit(meal.saved_meal_id, { version: 1, items: [{ food_id: ids.bread, grams: 1 }] });
+      const edited = output(
+        editSavedMeal,
+        await meals().edit(meal.saved_meal_id, { version: 1, items: [{ food_id: ids.bread, grams: 1 }] }),
+      );
+      expect(edited).toMatchObject({ version: 2, items: [{ food_id: ids.bread, quantity: { grams: 1 } }] });
       expect(
         output(logSavedMeal, await logMeal(meal.saved_meal_id, 1, idempotencyKey, "2026-07-03")),
       ).toEqual(first);
-      await meals().delete(meal.saved_meal_id, { version: 2 });
+      expect((await meals().delete(meal.saved_meal_id, { version: 2 })).ok).toBe(true);
+      const [deleted] = await database.db
+        .select()
+        .from(savedMeals)
+        .where(eq(savedMeals.id, meal.saved_meal_id));
+      expect(deleted).toMatchObject({ version: 3, deletedAt: expect.any(Date) });
       expect(
         output(logSavedMeal, await logMeal(meal.saved_meal_id, 1, idempotencyKey, "2026-07-03")),
       ).toEqual(first);
@@ -850,20 +859,26 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       ).toMatchObject({ code: "idempotency_conflict" });
     });
 
-    it("refuses a stale version and a deleted saved meal, and replays the refusal for the same key", async () => {
+    it("refuses a stale version and a deleted saved meal, and replays the stored refusal for the same key", async () => {
       const meal = await breakfast();
-      await meals().edit(meal.saved_meal_id, { version: 1, name: `Edited ${randomUUID()}` });
+      expect(
+        (await meals().edit(meal.saved_meal_id, { version: 1, name: `Edited ${randomUUID()}` })).ok,
+      ).toBe(true);
       const staleKey = key();
-      expect(refusal(await logMeal(meal.saved_meal_id, 1, staleKey))).toMatchObject({
-        code: "version_conflict",
-        current_version: 2,
-      });
-      expect(refusal(await logMeal(meal.saved_meal_id, 1, staleKey))).toMatchObject({
-        code: "version_conflict",
-      });
-      await meals().delete(meal.saved_meal_id, { version: 2 });
-      expect(refusal(await logMeal(meal.saved_meal_id, 3))).toMatchObject({ code: "not_found" });
+      const stale = refusal(await logMeal(meal.saved_meal_id, 1, staleKey));
+      expect(stale).toMatchObject({ code: "version_conflict", current_version: 2 });
+      // The saved meal changes again; the retry still gets the stored refusal, with its version.
+      expect((await meals().edit(meal.saved_meal_id, { version: 2, name: `Again ${randomUUID()}` })).ok).toBe(
+        true,
+      );
+      expect(refusal(await logMeal(meal.saved_meal_id, 1, staleKey))).toEqual(stale);
+      expect((await meals().delete(meal.saved_meal_id, { version: 3 })).ok).toBe(true);
+      expect(refusal(await logMeal(meal.saved_meal_id, 1, staleKey))).toEqual(stale);
+      const deletedKey = key();
+      const gone = refusal(await logMeal(meal.saved_meal_id, 4, deletedKey));
+      expect(gone).toMatchObject({ code: "not_found" });
       expect(refusal(await logMeal(randomUUID(), 1))).toMatchObject({ code: "not_found" });
+      expect(await liveEntries("2026-10-20")).toEqual([]);
     });
 
     it.each([
