@@ -209,11 +209,18 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
 
 export type ExportFormat = "json" | "csv";
 
+// The export reads every section from one snapshot, so a saved meal's version and its items, or an
+// entry and its day record, come from the same moment. The step-up transaction also consumes the
+// challenge and writes an audit event, so it cannot be read only.
+export const EXPORT_TRANSACTION = { isolationLevel: "repeatable read" } as const;
+
+// Run it in a transaction with EXPORT_TRANSACTION. The sections read one after another, in order.
 export async function collectExport(db: Executor, userId: string): Promise<Record<string, Row[]>> {
-  const entries = await Promise.all(
-    Object.entries(EXPORT_SECTIONS).map(async ([name, read]) => [name, await read(db, userId)] as const),
-  );
-  return Object.fromEntries(entries);
+  const data: Record<string, Row[]> = {};
+  for (const [name, read] of Object.entries(EXPORT_SECTIONS)) {
+    data[name] = await read(db, userId);
+  }
+  return data;
 }
 
 export const csvCell = (value: unknown) => {
