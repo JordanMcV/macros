@@ -994,6 +994,25 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
         database.db.delete(foodServings).where(eq(foodServings.id, granola.serving)),
       ).rejects.toThrow();
       await expect(database.db.delete(foods).where(eq(foods.id, granola.food))).rejects.toThrow();
+      // A food with no servings left, so only the item holds it.
+      const [bare] = await database.db
+        .insert(foods)
+        .values({
+          kind: "synced",
+          source: "off",
+          sourceId: randomUUID(),
+          sourceRevision: "1",
+          normaliserVersion: 1,
+          name: "Bare",
+          basis: "mass",
+          visibility: "public",
+          searchText: "bare",
+        })
+        .returning();
+      await database.db
+        .insert(savedMealItems)
+        .values(item(savedMealId, { position: 1, foodId: bare?.id ?? "" }));
+      await expect(database.db.delete(foods).where(eq(foods.id, bare?.id ?? ""))).rejects.toThrow();
       // A hard delete of the parent removes its items only.
       await database.db.delete(savedMeals).where(eq(savedMeals.id, savedMealId));
       expect(
