@@ -9,6 +9,7 @@ import { webScope } from "../repository/index.ts";
 const STATUS: Record<string, 404 | 409> = {
   not_found: 404,
   food_not_found: 404,
+  item_not_found: 404,
   version_conflict: 409,
   undo_conflict: 409,
   undo_expired: 409,

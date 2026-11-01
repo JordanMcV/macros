@@ -37,6 +37,8 @@ interface ItemSource {
   foodId: string;
   quantity: Quantity;
   entryId?: string;
+  // An edit names the existing item it changes or keeps.
+  itemId?: string;
 }
 
 const PAGE_SIZE = mcpSchemas.MAX_LIST_SAVED_MEALS;
@@ -228,7 +230,11 @@ export function savedMealService(deps: SavedMealServiceDeps) {
         if (input.items !== undefined) {
           const checked = await checkItems(
             data,
-            input.items.map((item) => ({ foodId: item.food_id, quantity: quantityFromItem(item) })),
+            input.items.map((item) => ({
+              foodId: item.food_id,
+              quantity: quantityFromItem(item),
+              ...(item.item_id ? { itemId: item.item_id } : {}),
+            })),
             items,
           );
           if (!checked.ok) {
@@ -279,18 +285,28 @@ export function savedMealService(deps: SavedMealServiceDeps) {
 export type SavedMealService = ReturnType<typeof savedMealService>;
 
 // Each item must pass the checks log_foods makes, with the food visible to the user now (SDD 10.6).
-// A new item takes the food's current fingerprint. An item that an edit keeps unchanged (same food
-// and quantity as an item of `previous`) keeps its id and its stored fingerprint.
+// An item with an item_id must be one of `previous`, the locked saved meal's items, and keeps that id.
+// It keeps its stored fingerprint only when its food and quantity are unchanged. Every other item
+// takes the food's current fingerprint.
 async function checkItems(
   data: DataAccess,
   sources: readonly ItemSource[],
   previous: readonly SavedMealItem[] = [],
 ): Promise<Result<SavedMealItemInput[], DiaryError>> {
+  const byId = new Map(previous.map((item) => [item.id, item]));
+  const unknown = sources.findIndex((source) => source.itemId !== undefined && !byId.has(source.itemId));
+  if (unknown >= 0) {
+    return failure({
+      code: "item_not_found",
+      message: `The item at position ${unknown} names an item_id that this saved meal does not have.`,
+      item: unknown,
+      item_id: sources[unknown]?.itemId,
+    });
+  }
   const loggable = await loadLoggable(
     data,
     sources.map((source) => source.foodId),
   );
-  const unmatched = [...previous];
   const items: SavedMealItemInput[] = [];
   for (const [index, source] of sources.entries()) {
     const prepared = prepareItem(loggable.get(source.foodId), source.foodId, source.quantity, index);
@@ -298,19 +314,18 @@ async function checkItems(
       return failure({ ...prepared.error, ...(source.entryId ? { entry_id: source.entryId } : {}) });
     }
     const columns = itemColumns(source.quantity);
-    const match = unmatched.findIndex(
-      (item) =>
-        item.foodId === source.foodId &&
-        item.quantityUnit === columns.quantityUnit &&
-        item.quantity === columns.quantity &&
-        item.servingId === columns.servingId,
-    );
-    const [kept] = match >= 0 ? unmatched.splice(match, 1) : [];
+    const kept = source.itemId === undefined ? undefined : byId.get(source.itemId);
+    const unchanged =
+      kept !== undefined &&
+      kept.foodId === source.foodId &&
+      kept.quantityUnit === columns.quantityUnit &&
+      kept.quantity === columns.quantity &&
+      kept.servingId === columns.servingId;
     items.push({
       ...(kept ? { id: kept.id } : {}),
       foodId: source.foodId,
       ...columns,
-      foodRevision: kept?.foodRevision ?? prepared.value.fingerprint,
+      foodRevision: unchanged ? kept.foodRevision : prepared.value.fingerprint,
     });
   }
   return { ok: true, value: items };
