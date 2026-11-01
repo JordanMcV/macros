@@ -192,7 +192,7 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
       .from(savedMealItems)
       .innerJoin(savedMeals, eq(savedMeals.id, savedMealItems.savedMealId))
       .where(eq(savedMeals.userId, userId))
-      .orderBy(asc(savedMealItems.savedMealId), asc(savedMealItems.position)),
+      .orderBy(asc(savedMeals.createdAt), asc(savedMeals.id), asc(savedMealItems.position)),
   audit: (db, userId) =>
     db
       .select({
