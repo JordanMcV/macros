@@ -217,3 +217,85 @@ describe.skipIf(!testDatabaseKind)(`sync migration 0017 on existing sync state (
     expect(await rows(database, sql`select count(*)::int as n from sync_rejects`)).toEqual([{ n: 1 }]);
   });
 });
+
+// 0018 adds saved meals beside a populated 0017 diary and widens the operation kinds without
+// touching existing operations.
+describe.skipIf(!testDatabaseKind)(
+  `saved meals migration 0018 on a populated diary (${testDatabaseKind})`,
+  () => {
+    let database: EmptyDatabase;
+    let older: string;
+    const food = "00000000-0000-0000-0000-00000000000a";
+    const serving = "00000000-0000-0000-0000-0000000000a1";
+    const entry = "00000000-0000-0000-0000-0000000000e1";
+    const operation = "00000000-0000-0000-0000-0000000000f1";
+
+    beforeAll(async () => {
+      database = await startEmptyDatabase();
+      older = migrationsUpTo("0017_sync_stale_since");
+      await database.migrateFrom(older);
+      await database.db.execute(
+        sql`insert into "user" (id, name, email) values ('u1', 'Sam', 'u1@users.macros.invalid')`,
+      );
+      await database.db.execute(sql`
+      insert into foods (id, kind, source, source_id, source_revision, normaliser_version, name, basis, visibility, search_text)
+      values (${food}, 'synced', 'off', 'a', '1', 1, 'Bread', 'mass', 'public', 'bread')`);
+      await database.db.execute(sql`
+      insert into food_servings (id, food_id, label, amount, unit, grams)
+      values (${serving}, ${food}, 'Slice', 1, 'item', 40)`);
+      await database.db.execute(sql`
+      insert into diary_entries (id, user_id, local_date, meal, food_id, serving_id, quantity, quantity_unit, amount, energy_kcal, basis_snapshot, conversion, food_label, client, operation_id, resolved_time_zone)
+      values (${entry}, 'u1', '2026-10-01', 'lunch', ${food}, ${serving}, 2, 'serving', 80, 190,
+              ${snapshot("mass", null)}::jsonb, '{"via":"serving","grams_per_ml":null}'::jsonb, 'Bread', 'web',
+              ${operation}, 'UTC')`);
+      await database.db.execute(sql`
+      insert into operations (id, user_id, client, kind, idempotency_key, request_hash, resolved_date, status, affected, result)
+      values (${operation}, 'u1', 'web', 'log_foods', 'old-key-0001', 'sha256:x', '2026-10-01', 'applied',
+              ${JSON.stringify([entry])}::jsonb, ${JSON.stringify({ items: [{ entry_id: entry, version: 1 }] })}::jsonb)`);
+      await expect(
+        database.db.execute(sql`
+        insert into operations (user_id, client, kind, idempotency_key, request_hash, status, result)
+        values ('u1', 'web', 'log_saved_meal', 'too-early-01', 'sha256:y', 'applied', '{}')`),
+      ).rejects.toThrow();
+      await database.migrateFrom(migrationsFolder);
+    }, 120_000);
+    afterAll(async () => {
+      rmSync(older, { recursive: true, force: true });
+      await database?.close();
+    });
+
+    it("keeps existing entries and operations as they were", async () => {
+      expect(await rows(database, sql`select id, kind, status, affected, result from operations`)).toEqual([
+        {
+          id: operation,
+          kind: "log_foods",
+          status: "applied",
+          affected: [entry],
+          result: { items: [{ entry_id: entry, version: 1 }] },
+        },
+      ]);
+      expect(await rows(database, sql`select id, quantity, version from diary_entries`)).toEqual([
+        { id: entry, quantity: 2, version: 1 },
+      ]);
+    });
+
+    it("accepts the new operation kinds and saved meals that name existing foods and servings", async () => {
+      for (const kind of ["log_saved_meal", "create_saved_meal"]) {
+        await database.db.execute(sql`
+        insert into operations (user_id, client, kind, idempotency_key, request_hash, status, result)
+        values ('u1', 'web', ${kind}, ${`${kind}-key`}, 'sha256:z', 'applied', '{}')`);
+      }
+      await database.db.execute(sql`
+      insert into saved_meals (id, user_id, name) values ('00000000-0000-0000-0000-0000000000c1', 'u1', 'Lunch')`);
+      await database.db.execute(sql`
+      insert into saved_meal_items (saved_meal_id, position, food_id, serving_id, quantity, quantity_unit, food_revision)
+      values ('00000000-0000-0000-0000-0000000000c1', 0, ${food}, ${serving}, 2, 'serving', 'r1')`);
+      expect(await rows(database, sql`select version, deleted_at from saved_meals`)).toEqual([
+        { version: 1, deleted_at: null },
+      ]);
+      await expect(
+        database.db.execute(sql`delete from food_servings where id = ${serving}`),
+      ).rejects.toThrow();
+    });
+  },
+);
