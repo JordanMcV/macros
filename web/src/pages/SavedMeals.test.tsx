@@ -720,7 +720,9 @@ describe("Add to Saved meals from the diary", () => {
 
     const submit = within(sheet).getByRole("button", { name: "Add to Saved meals" });
     await user.click(submit);
+    // A browser moves focus off a button that becomes disabled; jsdom does not, so check the cause.
     expect(submit).toHaveFocus();
+    expect(submit).toBeEnabled();
     expect(submit).toHaveAttribute("aria-disabled", "true");
     await user.click(submit);
     expect(fetch.find("POST", "/api/saved-meals")).toHaveLength(1);
