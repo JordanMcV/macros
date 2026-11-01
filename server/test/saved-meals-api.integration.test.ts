@@ -2,6 +2,7 @@ import {
   createSavedMeal,
   deleteSavedMeal,
   editSavedMeal,
+  getSavedMeal,
   listSavedMeals,
   logSavedMeal,
   undo,
@@ -101,6 +102,10 @@ describe.skipIf(!testDatabaseKind)(`saved meals HTTP API (${testDatabaseKind})`,
 
     const got = await browser.json(`/api/saved-meals/${meal.saved_meal_id}`);
     expect(editSavedMeal.outputSchema.parse(got.body)).toEqual(meal);
+    expect(getSavedMeal.outputSchema.parse(got.body).items.map((item) => item.servings)).toEqual([
+      [{ serving_id: food.slice, label: "1 slice (40 g)", grams: 40, ml: null }],
+      [{ serving_id: food.cup, label: "1 cup", grams: 258, ml: 250 }],
+    ]);
 
     const edited = await send(browser, "PATCH", `/api/saved-meals/${meal.saved_meal_id}`, {
       version: 1,

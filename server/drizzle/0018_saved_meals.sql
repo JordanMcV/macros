@@ -1,3 +1,6 @@
+-- Lock operations before foods and food_servings, the order the diary writes take them, so this
+-- migration cannot deadlock with a concurrent write.
+LOCK TABLE "operations" IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
 CREATE TABLE "saved_meal_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"saved_meal_id" uuid NOT NULL,

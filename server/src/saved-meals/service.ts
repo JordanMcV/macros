@@ -16,7 +16,13 @@ import { runOperation } from "../ledger/run.ts";
 import { log } from "../log.ts";
 import { type DataAccess, dataFor, type Executor, type UserScope } from "../repository/index.ts";
 import type { SavedMeal, SavedMealItem, SavedMealItemInput } from "../repository/saved-meals.ts";
-import { itemColumns, presentSavedMeals, type SavedMealOutput } from "./present.ts";
+import {
+  itemColumns,
+  presentSavedMealDetail,
+  presentSavedMeals,
+  type SavedMealDetail,
+  type SavedMealOutput,
+} from "./present.ts";
 
 export interface SavedMealServiceDeps {
   db: Executor;
@@ -101,13 +107,13 @@ export function savedMealService(deps: SavedMealServiceDeps) {
       };
     },
 
-    async get(id: string): Outcome<SavedMealOutput> {
+    async get(id: string): Outcome<SavedMealDetail> {
       if (!mcpSchemas.id.safeParse(id).success) {
         return failure(notFound());
       }
       const presented = await read(async (data) => {
         const row = await data.savedMeals.get(id);
-        return row ? presentOne(data, row) : null;
+        return row ? presentSavedMealDetail(data, row) : null;
       });
       return presented ? { ok: true, value: presented } : failure(notFound());
     },
@@ -284,10 +290,11 @@ export function savedMealService(deps: SavedMealServiceDeps) {
 
 export type SavedMealService = ReturnType<typeof savedMealService>;
 
-// Each item must pass the checks log_foods makes, with the food visible to the user now (SDD 10.6).
 // An item with an item_id must be one of `previous`, the locked saved meal's items, and keeps that id.
-// It keeps its stored fingerprint only when its food and quantity are unchanged. Every other item
-// takes the food's current fingerprint.
+// When its food and quantity are unchanged, it keeps its stored fingerprint and is not checked again,
+// so the user can replace unavailable items one at a time; the log and the preview still refuse it.
+// Every new or changed item must pass the checks log_foods makes, with the food visible to the user
+// now (SDD 10.6), and takes the food's current fingerprint.
 async function checkItems(
   data: DataAccess,
   sources: readonly ItemSource[],
@@ -303,29 +310,38 @@ async function checkItems(
       item_id: sources[unknown]?.itemId,
     });
   }
+  const unchanged = (source: ItemSource) => {
+    const kept = source.itemId === undefined ? undefined : byId.get(source.itemId);
+    const columns = itemColumns(source.quantity);
+    return kept !== undefined &&
+      kept.foodId === source.foodId &&
+      kept.quantityUnit === columns.quantityUnit &&
+      kept.quantity === columns.quantity &&
+      kept.servingId === columns.servingId
+      ? kept
+      : undefined;
+  };
   const loggable = await loadLoggable(
     data,
-    sources.map((source) => source.foodId),
+    sources.filter((source) => !unchanged(source)).map((source) => source.foodId),
   );
   const items: SavedMealItemInput[] = [];
   for (const [index, source] of sources.entries()) {
+    const columns = itemColumns(source.quantity);
+    const same = unchanged(source);
+    if (same) {
+      items.push({ id: same.id, foodId: source.foodId, ...columns, foodRevision: same.foodRevision });
+      continue;
+    }
     const prepared = prepareItem(loggable.get(source.foodId), source.foodId, source.quantity, index);
     if (!prepared.ok) {
       return failure({ ...prepared.error, ...(source.entryId ? { entry_id: source.entryId } : {}) });
     }
-    const columns = itemColumns(source.quantity);
-    const kept = source.itemId === undefined ? undefined : byId.get(source.itemId);
-    const unchanged =
-      kept !== undefined &&
-      kept.foodId === source.foodId &&
-      kept.quantityUnit === columns.quantityUnit &&
-      kept.quantity === columns.quantity &&
-      kept.servingId === columns.servingId;
     items.push({
-      ...(kept ? { id: kept.id } : {}),
+      ...(source.itemId ? { id: source.itemId } : {}),
       foodId: source.foodId,
       ...columns,
-      foodRevision: unchanged ? kept.foodRevision : prepared.value.fingerprint,
+      foodRevision: prepared.value.fingerprint,
     });
   }
   return { ok: true, value: items };

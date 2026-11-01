@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   createSavedMeal,
   editSavedMeal,
+  getSavedMeal,
   listSavedMeals,
   logFoods,
   logSavedMeal,
@@ -129,6 +130,12 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       date,
       diary_meal: "breakfast",
     });
+
+  // The detail without the servings that only the detail adds, to compare with list and edit results.
+  const detail = async (id: string) => {
+    const { items, ...rest } = output(getSavedMeal, await meals().get(id));
+    return { ...rest, items: items.map(({ servings: _servings, ...item }) => item) };
+  };
 
   const liveEntries = (date: string, who = alice) =>
     database.db
@@ -494,7 +501,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       expect(byIds.saved_meals.map((meal) => meal.name)).toEqual(["Green Smoothie", "Protein shake"]);
       // The name filter is plain text, not a pattern.
       expect(output(listSavedMeals, await meals().list({ name: "%" })).total).toBe(0);
-      expect(output(editSavedMeal, await meals().get(shake.saved_meal_id))).toEqual(shake);
+      expect(await detail(shake.saved_meal_id)).toEqual(shake);
     });
 
     it("answers not_found for a deleted, unknown, or malformed id", async () => {
@@ -533,7 +540,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
         .update(foodServings)
         .set({ retiredAt: new Date() })
         .where(eq(foodServings.id, granola.serving));
-      const preview = output(editSavedMeal, await meals().get(meal.saved_meal_id));
+      const preview = await detail(meal.saved_meal_id);
       expect(preview.loggable).toBe(false);
       expect(preview.items[0]).toMatchObject({
         unavailable: "unknown_serving",
@@ -558,8 +565,54 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       const meal = await create("Changing granola", [{ food_id: granola.food, grams: 50 }]);
       expect(meal.items[0]?.revision_changed).toBe(false);
       await database.db.update(foods).set({ energyKcal: 470 }).where(eq(foods.id, granola.food));
-      const preview = output(editSavedMeal, await meals().get(meal.saved_meal_id));
+      const preview = await detail(meal.saved_meal_id);
       expect(preview.items[0]).toMatchObject({ revision_changed: true, nutrients: { energy_kcal: 235 } });
+    });
+
+    it("gives each item its food's live servings in the detail only, and none for a food that cannot be logged", async () => {
+      const granola = await freshFood();
+      const retired = await freshFood({ name: "Retired cereal" });
+      const meal = await create("With servings", [
+        { food_id: ids.bread, grams: 30 },
+        { food_id: granola.food, serving_id: granola.serving, count: 1 },
+        { food_id: retired.food, grams: 40 },
+        { food_id: ids.milk, millilitres: 100 },
+      ]);
+      const [, , , spouseItem] = meal.items;
+      // The granola serving is retired; the cereal itself is retired.
+      const [bowl] = await database.db
+        .insert(foodServings)
+        .values({ foodId: granola.food, label: "Big bowl", amount: 1, unit: "item", grams: 80 })
+        .returning();
+      await database.db
+        .update(foodServings)
+        .set({ retiredAt: new Date() })
+        .where(eq(foodServings.id, granola.serving));
+      await database.db.update(foods).set({ retiredAt: new Date() }).where(eq(foods.id, retired.food));
+      // Written directly: the spouse's custom food, with a serving, in this user's item.
+      const [bobsBar] = await database.db
+        .insert(foodServings)
+        .values({ foodId: ids.bobsFood, label: "Bob's bar", amount: 1, unit: "item", grams: 30 })
+        .returning();
+      await database.db
+        .update(savedMealItems)
+        .set({ foodId: ids.bobsFood, servingId: bobsBar?.id ?? "", quantityUnit: "serving", quantity: 1 })
+        .where(eq(savedMealItems.id, spouseItem?.item_id ?? ""));
+
+      const got = output(getSavedMeal, await meals().get(meal.saved_meal_id));
+      expect(got.items.map((item) => item.servings)).toEqual([
+        [{ serving_id: ids.slice, label: "1 slice (40 g)", grams: 40, ml: null }],
+        [{ serving_id: bowl?.id, label: "Big bowl", grams: 80, ml: null }],
+        [],
+        [],
+      ]);
+      expect(got.items[1]).toMatchObject({ unavailable: "unknown_serving" });
+      expect(JSON.stringify(got)).not.toContain("Bob's");
+      // Lists and the MCP tool stay bounded: no servings there.
+      const listed = output(listSavedMeals, await meals().list({ saved_meal_ids: [meal.saved_meal_id] }));
+      expect(listed.saved_meals[0]?.items.every((item) => !("servings" in item))).toBe(true);
+      // The spouse cannot read the detail at all.
+      expect(refusal(await meals(bob).get(meal.saved_meal_id))).toMatchObject({ code: "not_found" });
     });
   });
 
@@ -695,8 +748,8 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
           }),
         ),
       ).toMatchObject({ code: "invalid_request" });
-      expect(output(editSavedMeal, await meals().get(meal.saved_meal_id))).toEqual(meal);
-      expect(output(editSavedMeal, await meals().get(other.saved_meal_id))).toEqual(other);
+      expect(await detail(meal.saved_meal_id)).toEqual(meal);
+      expect(await detail(other.saved_meal_id)).toEqual(other);
     });
 
     it("refuses a stale version, a deleted saved meal, and an item that fails the log_foods checks, and changes nothing", async () => {
@@ -725,7 +778,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
           }),
         ),
       ).toMatchObject({ code: "food_not_found", item: 0 });
-      expect(output(editSavedMeal, await meals().get(meal.saved_meal_id))).toEqual(meal);
+      expect(await detail(meal.saved_meal_id)).toEqual(meal);
       for (const items of [[], Array(21).fill({ food_id: ids.bread, grams: 1 })]) {
         expect(refusal(await meals().edit(meal.saved_meal_id, { version: 1, items }))).toMatchObject({
           code: "invalid_request",
@@ -738,6 +791,74 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       expect(refusal(await meals().edit(meal.saved_meal_id, { version: 2, name: "Gone" }))).toMatchObject({
         code: "not_found",
       });
+    });
+
+    it("lets the user replace unavailable items one at a time; an unchanged kept item is not checked again", async () => {
+      const oats = await freshFood({ name: "Oats" });
+      const nuts = await freshFood({ name: "Nuts" });
+      const meal = await create("Two broken", [
+        { food_id: oats.food, serving_id: oats.serving, count: 1 },
+        { food_id: nuts.food, grams: 30 },
+      ]);
+      const [oatItem, nutItem] = meal.items;
+      await database.db
+        .update(foodServings)
+        .set({ retiredAt: new Date() })
+        .where(eq(foodServings.id, oats.serving));
+      await database.db.update(foods).set({ retiredAt: new Date() }).where(eq(foods.id, nuts.food));
+      // Replace the oats; keep the nuts unchanged, although they cannot be logged.
+      const fixed = output(
+        editSavedMeal,
+        await meals().edit(meal.saved_meal_id, {
+          version: 1,
+          items: [
+            { food_id: oats.food, grams: 45 },
+            { item_id: nutItem?.item_id, food_id: nuts.food, grams: 30 },
+          ],
+        }),
+      );
+      expect(fixed.items.map((item) => item.unavailable)).toEqual([null, "food_not_found"]);
+      expect(fixed.items[1]).toMatchObject({
+        item_id: nutItem?.item_id,
+        food_revision: nutItem?.food_revision,
+      });
+      expect(fixed.loggable).toBe(false);
+      expect((await detail(meal.saved_meal_id)).items[1]).toMatchObject({ unavailable: "food_not_found" });
+      expect(refusal(await logMeal(meal.saved_meal_id, 2, key(), "2026-08-05"))).toMatchObject({
+        code: "saved_meal_item_unavailable",
+        item: 1,
+        item_id: nutItem?.item_id,
+      });
+      // A kept item whose quantity changes is checked like a new one.
+      expect(
+        refusal(
+          await meals().edit(meal.saved_meal_id, {
+            version: 2,
+            items: [
+              { item_id: fixed.items[0]?.item_id, food_id: oats.food, grams: 45 },
+              { item_id: nutItem?.item_id, food_id: nuts.food, grams: 40 },
+            ],
+          }),
+        ),
+      ).toMatchObject({ code: "food_not_found", item: 1 });
+      // So is the same content sent without its item_id: it is a new item.
+      expect(
+        refusal(
+          await meals().edit(meal.saved_meal_id, {
+            version: 2,
+            items: [{ food_id: nuts.food, grams: 30 }],
+          }),
+        ),
+      ).toMatchObject({ code: "food_not_found", item: 0 });
+      // The item the edit replaced is gone, so its item_id is unknown now.
+      expect(
+        refusal(
+          await meals().edit(meal.saved_meal_id, {
+            version: 2,
+            items: [{ item_id: oatItem?.item_id, food_id: oats.food, serving_id: oats.serving, count: 1 }],
+          }),
+        ),
+      ).toMatchObject({ code: "item_not_found" });
     });
   });
 
@@ -1002,7 +1123,7 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
         ),
       ).toMatchObject({ code: "not_found" });
       expect(await liveEntries("2026-07-07", bob)).toEqual([]);
-      expect(output(editSavedMeal, await meals().get(meal.saved_meal_id))).toEqual(meal);
+      expect(await detail(meal.saved_meal_id)).toEqual(meal);
     });
 
     it("cannot put the other user's custom food in a saved meal", async () => {

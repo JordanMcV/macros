@@ -164,6 +164,14 @@ export const previewTotals = z.object({
   nutrients: z.record(z.enum(NUTRIENT_KEYS), previewTotal),
 });
 
+// A live serving of a food, as search_foods returns it.
+export const servingResult = z.object({
+  serving_id: id,
+  label: boundedText(LABEL_MAX),
+  grams: z.number().positive().nullable(),
+  ml: z.number().positive().nullable(),
+});
+
 export const savedMealItem = z.object({
   item_id: id,
   position: count,
