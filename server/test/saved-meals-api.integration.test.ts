@@ -245,6 +245,13 @@ describe.skipIf(!testDatabaseKind)(`saved meals HTTP API (${testDatabaseKind})`,
         items: [{ food_id: custom, grams: 40 }],
       }),
     ).toMatchObject({ status: 404, body: { error: "food_not_found" } });
+    // An item_id of the other user's saved meal cannot be claimed into one's own.
+    expect(
+      await send(bob.browser, "PATCH", `/api/saved-meals/${own.saved_meal_id}`, {
+        version: 1,
+        items: [{ item_id: meal.items[0]?.item_id, food_id: food.bread, grams: 40 }],
+      }),
+    ).toMatchObject({ status: 404, body: { error: "item_not_found", item: 0 } });
     const [row] = await database.db.select().from(savedMeals).where(eq(savedMeals.id, meal.saved_meal_id));
     expect(row).toMatchObject({ name: "Alice's snack", version: 1, deletedAt: null });
   });

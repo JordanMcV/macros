@@ -583,41 +583,120 @@ describe.skipIf(!testDatabaseKind)(`saved meals (${testDatabaseKind})`, () => {
       ).toBe("WEEKDAY");
     });
 
-    it("replaces the items; a kept item keeps its id and food_revision, a changed one takes the current one", async () => {
+    it("replaces the items in the order sent; an item_id keeps the item, and its food_revision only when unchanged", async () => {
       const granola = await freshFood();
       const meal = await create("Kept items", [
         { food_id: granola.food, grams: 45 },
         { food_id: ids.milk, millilitres: 100 },
         { food_id: granola.food, grams: 30 },
       ]);
-      const saved = meal.items.map((item) => item.food_revision);
+      const [first, , third] = meal.items;
       await database.db.update(foods).set({ proteinG: 12 }).where(eq(foods.id, granola.food));
       const edited = output(
         editSavedMeal,
         await meals().edit(meal.saved_meal_id, {
           version: 1,
           items: [
-            { food_id: granola.food, grams: 45 },
-            { food_id: granola.food, grams: 60 },
             { food_id: ids.bread, grams: 20 },
+            { item_id: third?.item_id, food_id: granola.food, grams: 60 },
+            { item_id: first?.item_id, food_id: granola.food, grams: 45 },
+            { food_id: granola.food, grams: 45 },
           ],
         }),
       );
       expect(edited.version).toBe(2);
-      expect(edited.items.map((item) => item.position)).toEqual([0, 1, 2]);
-      expect(edited.items[0]).toMatchObject({
-        item_id: meal.items[0]?.item_id,
-        food_revision: saved[0],
+      expect(edited.items.map((item) => item.position)).toEqual([0, 1, 2, 3]);
+      expect(edited.items.map((item) => item.food_id)).toEqual([
+        ids.bread,
+        granola.food,
+        granola.food,
+        granola.food,
+      ]);
+      const current = edited.items[3]?.food_revision;
+      // Changed quantity: same item, current fingerprint.
+      expect(edited.items[1]).toMatchObject({
+        item_id: third?.item_id,
+        food_revision: current,
+        revision_changed: false,
+      });
+      // Unchanged: same item, stored fingerprint.
+      expect(edited.items[2]).toMatchObject({
+        item_id: first?.item_id,
+        food_revision: first?.food_revision,
         revision_changed: true,
       });
-      expect(edited.items[1]?.item_id).not.toBe(meal.items[2]?.item_id);
-      expect(edited.items[1]).toMatchObject({ revision_changed: false });
-      expect(edited.items[1]?.food_revision).not.toBe(saved[2]);
+      // No item_id: a new item, even with the same content as a kept one.
+      expect([first?.item_id, third?.item_id]).not.toContain(edited.items[3]?.item_id);
+      expect(edited.items[3]).toMatchObject({ revision_changed: false });
       const stored = await database.db
         .select()
         .from(savedMealItems)
         .where(eq(savedMealItems.savedMealId, meal.saved_meal_id));
-      expect(stored).toHaveLength(3);
+      expect(stored).toHaveLength(4);
+    });
+
+    it("tells identical items apart by item_id and keeps the one named", async () => {
+      const granola = await freshFood();
+      const meal = await create("Twins", [{ food_id: granola.food, grams: 50 }]);
+      await database.db.update(foods).set({ energyKcal: 460 }).where(eq(foods.id, granola.food));
+      const twins = output(
+        editSavedMeal,
+        await meals().edit(meal.saved_meal_id, {
+          version: 1,
+          items: [
+            { item_id: meal.items[0]?.item_id, food_id: granola.food, grams: 50 },
+            { food_id: granola.food, grams: 50 },
+          ],
+        }),
+      );
+      const [older, newer] = twins.items;
+      expect(older?.food_revision).not.toBe(newer?.food_revision);
+      const kept = output(
+        editSavedMeal,
+        await meals().edit(meal.saved_meal_id, {
+          version: 2,
+          items: [{ item_id: newer?.item_id, food_id: granola.food, grams: 50 }],
+        }),
+      );
+      expect(kept.items).toEqual([
+        expect.objectContaining({
+          item_id: newer?.item_id,
+          food_revision: newer?.food_revision,
+          position: 0,
+        }),
+      ]);
+    });
+
+    it("refuses an item_id that the saved meal does not have, and a repeated one", async () => {
+      const meal = await breakfast();
+      const other = await breakfast();
+      for (const itemId of [other.items[0]?.item_id, randomUUID()]) {
+        expect(
+          refusal(
+            await meals().edit(meal.saved_meal_id, {
+              version: 1,
+              items: [
+                { food_id: ids.bread, grams: 10 },
+                { item_id: itemId, food_id: ids.bread, grams: 10 },
+              ],
+            }),
+          ),
+        ).toMatchObject({ code: "item_not_found", item: 1, item_id: itemId });
+      }
+      const repeated = meal.items[0]?.item_id;
+      expect(
+        refusal(
+          await meals().edit(meal.saved_meal_id, {
+            version: 1,
+            items: [
+              { item_id: repeated, food_id: ids.bread, grams: 10 },
+              { item_id: repeated, food_id: ids.bread, grams: 10 },
+            ],
+          }),
+        ),
+      ).toMatchObject({ code: "invalid_request" });
+      expect(output(editSavedMeal, await meals().get(meal.saved_meal_id))).toEqual(meal);
+      expect(output(editSavedMeal, await meals().get(other.saved_meal_id))).toEqual(other);
     });
 
     it("refuses a stale version, a deleted saved meal, and an item that fails the log_foods checks, and changes nothing", async () => {
