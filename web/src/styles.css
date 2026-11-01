@@ -46,6 +46,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* No double-tap zoom on repeated taps (steppers, +250 ml). Pinch zoom still works. */
+  touch-action: manipulation;
 }
 
 body {
@@ -542,7 +544,8 @@ button:disabled {
   border-radius: var(--radius-sm);
   padding: 0 12px;
   font: inherit;
-  font-size: 15px;
+  /* iOS Safari zooms in on focus when the text of a field is under 16px. */
+  font-size: 16px;
   background: var(--color-surface);
   color: var(--color-text);
 }
@@ -1076,6 +1079,7 @@ button:disabled {
 
 .summary__energy {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
@@ -1363,7 +1367,7 @@ button:disabled {
   border: none;
   outline: none;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--color-text);
   background: transparent;
 }
@@ -1430,6 +1434,7 @@ button:disabled {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .food-row__name {
@@ -1442,8 +1447,10 @@ button:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  min-width: 0;
   font-size: 14px;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .food-item {
@@ -1483,6 +1490,7 @@ button:disabled {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .selected-food__name {
