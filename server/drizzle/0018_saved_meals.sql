@@ -27,10 +27,10 @@ CREATE TABLE "saved_meals" (
 	CONSTRAINT "saved_meals_version_check" CHECK ("saved_meals"."version" > 0)
 );
 --> statement-breakpoint
-ALTER TABLE "operations" DROP CONSTRAINT "operations_kind_check";--> statement-breakpoint
 ALTER TABLE "saved_meal_items" ADD CONSTRAINT "saved_meal_items_saved_meal_id_saved_meals_id_fk" FOREIGN KEY ("saved_meal_id") REFERENCES "public"."saved_meals"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_meal_items" ADD CONSTRAINT "saved_meal_items_food_id_foods_id_fk" FOREIGN KEY ("food_id") REFERENCES "public"."foods"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_meal_items" ADD CONSTRAINT "saved_meal_items_serving_food_fk" FOREIGN KEY ("serving_id","food_id") REFERENCES "public"."food_servings"("id","food_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "saved_meals" ADD CONSTRAINT "saved_meals_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "saved_meals_user_id_name_unique" ON "saved_meals" USING btree ("user_id",lower("name")) WHERE "saved_meals"."deleted_at" is null;--> statement-breakpoint
+ALTER TABLE "operations" DROP CONSTRAINT "operations_kind_check";--> statement-breakpoint
 ALTER TABLE "operations" ADD CONSTRAINT "operations_kind_check" CHECK ("operations"."kind" in ('log_foods', 'quick_add', 'create_food', 'update_entry', 'delete_entries', 'copy_meal', 'set_day', 'undo', 'set_goal', 'log_saved_meal', 'create_saved_meal'));

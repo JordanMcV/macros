@@ -437,7 +437,7 @@ export const logSavedMeal = {
 export const createSavedMeal = {
   name: "create_saved_meal",
   title: "Create a saved meal",
-  description: `Create a saved meal from exactly one source: 1 to ${MAX_SAVED_MEAL_ITEMS} items (a food_id and one quantity each, as in log_foods), or the foods of one diary meal on a date (from_date and diary_meal). From a diary meal, quick adds are left out and listed. The name must differ from the user's other saved meals. Editing and deleting saved meals is in the web app only, and undo does not cover this tool. ${SEARCH_FIRST} ${RETRY}`,
+  description: `Create a saved meal from exactly one source: 1 to ${MAX_SAVED_MEAL_ITEMS} items (a food_id and one quantity each, as in log_foods), or the foods of one diary meal on a date (from_date and diary_meal). From a diary meal, quick adds are left out and listed. The name must differ from the user's other saved meals. Editing and deleting saved meals is in the web app only, and undo does not cover this tool. ${SEARCH_FIRST} ${DATES} ${RETRY}`,
   scope: "macros:write",
   annotations: write(false),
   inputSchema: z

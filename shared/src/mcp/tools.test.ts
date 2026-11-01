@@ -137,6 +137,7 @@ describe("MCP_TOOLS", () => {
     for (const tool of [
       logFoods,
       logSavedMeal,
+      createSavedMeal,
       quickAdd,
       updateEntry,
       copyMeal,

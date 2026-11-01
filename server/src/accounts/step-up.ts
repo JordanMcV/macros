@@ -18,7 +18,7 @@ import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
 import { describeError, log } from "../log.ts";
 import { issueDeviceLink } from "./account.ts";
-import { collectExport, renderExport } from "./export.ts";
+import { collectExport, EXPORT_TRANSACTION, renderExport } from "./export.ts";
 
 const CHALLENGE_LIFETIME_MS = 2 * 60 * 1000;
 
@@ -29,6 +29,7 @@ export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 export const stepUpScope = (action: StepUpAction, target?: string) => `${action}:${target ?? ""}`;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type TransactionConfig = Parameters<Db["transaction"]>[1];
 type Profile = typeof userProfiles.$inferSelect;
 
 export class StepUpError extends Error {
@@ -64,6 +65,7 @@ export async function withStepUp<T>(
   scope: string,
   response: unknown,
   action: (tx: Tx, profile: Profile) => Promise<T>,
+  config?: TransactionConfig,
 ): Promise<T> {
   const parsed = response as AuthenticationResponseJSON | undefined;
   const challenge = parsed?.response?.clientDataJSON ? challengeOf(parsed) : undefined;
@@ -128,7 +130,7 @@ export async function withStepUp<T>(
       if (counted.length !== 1) throw new StepUpError(403, "step_up_failed");
       await audit(tx, { kind: "account.step_up", userId: user.id, actorId: user.id, meta: { scope } });
       return action(tx, profile);
-    }),
+    }, config),
   );
 }
 
@@ -239,8 +241,13 @@ export function stepUpRoutes(deps: Deps) {
     const format = request.format === "csv" ? "csv" : request.format === "json" ? "json" : undefined;
     if (!format) return c.json({ error: "invalid_request" }, 400);
     try {
-      const data = await withStepUp(deps, user, stepUpScope("export"), request.step_up, (tx) =>
-        collectExport(tx, user.id),
+      const data = await withStepUp(
+        deps,
+        user,
+        stepUpScope("export"),
+        request.step_up,
+        (tx) => collectExport(tx, user.id),
+        EXPORT_TRANSACTION,
       );
       const date = new Date().toISOString().slice(0, 10);
       return new Response(renderExport(data, format), {
