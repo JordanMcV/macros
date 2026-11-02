@@ -311,25 +311,35 @@ a token on the Account page when you replace or lose the iPhone.
 
 ### Build the setup test shortcut
 
-The setup test reads a fixed day and writes nothing to Health. Use it to check the JSON parsing, the
-units, the null checks, and the date before the first real claim.
+The setup test reads a fixed day and writes nothing to Health. It checks the request, the JSON
+parsing, and the date of `at`. It checks positive values only (1, 2, 3, and 4). It does not check
+null or zero values: do the checks in "Checks on each iPhone" on both iPhones before the first real
+claim.
 
-1. In the Shortcuts app, create a shortcut named "macros Health test".
-2. Add a "Text" action. Paste the token into it. Rename the output to `Token`.
-3. Add a "Get Contents of URL" action:
+In the Shortcuts app, create a shortcut named "macros Health test" with these actions, in this
+order. "Rename the output" means: tap the action's output variable and rename it.
+
+1. **Text**. Content: the token. Rename the output to `Token`.
+2. **Get Contents of URL**.
    - URL: `https://macros.example.ts.net/api/health-export/claim`.
    - Method: POST.
-   - Headers: `Authorization` with the value `Bearer `, then the `Token` variable. Add
-     `Content-Type` with the value `application/json`.
-   - Request Body: JSON. Add one field: key `test`, type Boolean, value True.
-4. Add a "Get Dictionary Value" action: get the value for `day` in "Contents of URL". Rename the
-   output to `Day`.
-5. Add four "Get Dictionary Value" actions on `Day`, for the keys `energy_kcal`, `protein_g`,
-   `carbohydrate_g`, and `fat_g`.
-6. Add a "Get Dictionary Value" action for the key `at` in `Day`, then a "Get Dates from Input"
-   action on its result. Rename the output to `Sample date`.
-7. Add a "Show Result" action that shows the four values, `date` from `Day`, and `Sample date`.
-8. Run it. It must show 1, 2, 3, and 4, today's date, and today at 12:00.
+   - Headers: key `Authorization`, value the text `Bearer ` (with the space) followed by the
+     `Token` variable. Key `Content-Type`, value `application/json`.
+   - Request Body: JSON, with one field: key `test`, type Boolean, value True.
+   - Rename the output to `Response`.
+3. **Get Dictionary Value**. Get: Value. Key: `day`. Dictionary: `Response`. Rename the output to
+   `Day`.
+4. **Get Dictionary Value**. Key: `at`. Dictionary: `Day`. Rename the output to `At`.
+5. **Get Dates from Input**. Input: `At`. Rename the output to `Sample date`.
+6. **Get Dictionary Value**. Key: `energy_kcal`. Dictionary: `Day`. Rename the output to `Energy`.
+7. **Get Dictionary Value**. Key: `protein_g`. Dictionary: `Day`. Rename the output to `Protein`.
+8. **Get Dictionary Value**. Key: `carbohydrate_g`. Dictionary: `Day`. Rename the output to
+   `Carbohydrates`.
+9. **Get Dictionary Value**. Key: `fat_g`. Dictionary: `Day`. Rename the output to `Fat`.
+10. **Show Result**. Text: `Energy`, `Protein`, `Carbohydrates`, `Fat`, and `Sample date`, one per
+    line.
+
+Run it. It must show 1, 2, 3, and 4, and today at 12:00.
 
 The response is `{"day": {"date": "<today>", "at": "<today>T12:00:00+00:00", "energy_kcal": 1,
 "protein_g": 2, "carbohydrate_g": 3, "fat_g": 4}}`. The offset in `at` is the offset of the profile
@@ -337,32 +347,54 @@ time zone on that date.
 
 ### Build the export shortcut
 
-1. Duplicate "macros Health test" and name the copy "macros Health export". Delete the "Show
-   Result" action.
-2. In "Get Contents of URL", set the `test` field to False. A body of `{"test": false}` claims a real
-   day, as `{}` does. Keep the field: without a field, Shortcuts can send an empty body, and the
-   server refuses a body that is not JSON.
-3. Put every action after the "Text" action inside a "Repeat" action. Set it to repeat 14 times.
-4. Inside the repeat, after the `Day` action, add an "If" action: if `Day` "does not have any value",
-   then "Stop This Shortcut". This ends the loop when no day is ready (`{"day": null}`).
-5. For each of the four values, add an "If" action: if the value "has any value", then "Log Health
-   Sample". Use these fixed types and units:
+Create a shortcut named "macros Health export" with these actions, in this order. The shortcut
+computes `Sample date` once per day, before the four samples, and every sample uses it.
 
-   | Key | Health type | Unit |
-   |---|---|---|
-   | `energy_kcal` | Dietary Energy | kcal |
-   | `protein_g` | Protein | g |
-   | `carbohydrate_g` | Carbohydrates | g |
-   | `fat_g` | Total Fat | g |
+1. **Text**. Content: the token. Rename the output to `Token`.
+2. **Repeat**. Repeat 14 times. Actions 3 to 21 go inside it.
+3. **Get Contents of URL**. The same settings as in the setup test, except the Request Body field
+   `test`, which is False. Rename the output to `Response`.
+4. **Get Dictionary Value**. Get: Value. Key: `day`. Dictionary: `Response`. Rename the output to
+   `Day`.
+5. **If**. Input: `Day`. Condition: does not have any value.
+6. **Stop This Shortcut**. This ends the run when no day is ready (`{"day": null}`) or the request
+   failed.
+7. **End If**.
+8. **Get Dictionary Value**. Key: `at`. Dictionary: `Day`. Rename the output to `At`.
+9. **Get Dates from Input**. Input: `At`. Rename the output to `Sample date`.
+10. **Get Dictionary Value**. Key: `energy_kcal`. Dictionary: `Day`. Rename the output to `Energy`.
+11. **If**. Input: `Energy`. Condition: has any value.
+12. **Log Health Sample**. Type: Dietary Energy. Value: `Energy`. Unit: kcal. Tap "Show More" and
+    set Date to `Sample date`. Then **End If**.
+13. **Get Dictionary Value**. Key: `protein_g`. Dictionary: `Day`. Rename the output to `Protein`.
+14. **If**. Input: `Protein`. Condition: has any value.
+15. **Log Health Sample**. Type: Protein. Value: `Protein`. Unit: g. Date: `Sample date`. Then
+    **End If**.
+16. **Get Dictionary Value**. Key: `carbohydrate_g`. Dictionary: `Day`. Rename the output to
+    `Carbohydrates`.
+17. **If**. Input: `Carbohydrates`. Condition: has any value.
+18. **Log Health Sample**. Type: Carbohydrates. Value: `Carbohydrates`. Unit: g. Date:
+    `Sample date`. Then **End If**.
+19. **Get Dictionary Value**. Key: `fat_g`. Dictionary: `Day`. Rename the output to `Fat`.
+20. **If**. Input: `Fat`. Condition: has any value.
+21. **Log Health Sample**. Type: Total Fat. Value: `Fat`. Unit: g. Date: `Sample date`. Then
+    **End If**.
+22. **End Repeat**.
 
-6. In each "Log Health Sample" action, tap "Show More" and set the date to the `Sample date`
-   variable. Never leave the date empty: it then defaults to now, and the sample goes on the wrong
-   day.
-7. Run the shortcut once by hand. iOS asks for permission to write the four Health types. Allow
-   all four.
+Rules for the actions:
 
-A null value means that no entry of the day knows the nutrient. The "If" action skips that sample.
-A value of 0 is a real zero. Write it.
+- Bind every Value field to its own variable. A Value left empty or bound to the wrong variable
+  writes the wrong number.
+- Bind every Date field to `Sample date`. A Date left empty defaults to now, and the sample goes on
+  the wrong day. If the action also shows an End Date, set it to `Sample date` too.
+- Keep the `test` field in the Request Body. A body of `{"test": false}` claims a real day, as `{}`
+  does. Without a field, Shortcuts can send an empty body, and the server refuses a body that is not
+  JSON.
+- A null value means that no entry of the day knows the nutrient. The "If" action skips that
+  sample. A value of 0 is a real zero, and the shortcut writes it.
+
+Run the shortcut once by hand. iOS asks for permission to write the four Health types. Allow all
+four.
 
 ### Set up the automation
 
@@ -378,16 +410,23 @@ them.
 ### When a day did not arrive in Health
 
 A day can be partly written. For example, the shortcut writes energy and protein, and then iOS stops
-it. The server cannot see what Health holds, so you must clean up Health first:
+it. The server cannot see what Health holds, so you must clean up Health first. Do the steps in this
+order:
 
-1. In the Health app, open Browse, Nutrition, and then Dietary Energy. Tap "Show All Data". Delete
+1. In macros, open the day. Check that the day view offers "Send to Apple Health again". It offers
+   it only when a live token covers the day: the token's start date is on or before the day. If it
+   does not, stop here and do not delete anything in Health. Without a covering token, the day is
+   never sent again, and the server refuses "Send again" with `409 no_covering_token`. To cover the
+   day, create a token with a start date on that day, and put it in the shortcut. Do this only if
+   no database restore happened since the day was sent: after a restore, the earlier start date
+   can send other days twice.
+2. In the Health app, open Browse, Nutrition, and then Dietary Energy. Tap "Show All Data". Delete
    every sample from "Shortcuts" on that date.
-2. Do the same for Protein, Carbohydrates, and Total Fat.
-3. In macros, open the day, and choose "Send to Apple Health again". This clears the claim of that
-   day. The day is ready again if it is on or after the start date of a live token.
-4. Run "macros Health export" by hand, or wait for the automation.
+3. Do the same for Protein, Carbohydrates, and Total Fat.
+4. In macros, choose "Send to Apple Health again". This clears the claim of that day.
+5. Run "macros Health export" by hand, or wait for the automation.
 
-If you skip steps 1 and 2, Health shows the samples of that day twice.
+If you skip steps 2 and 3, Health shows the samples of that day twice.
 
 "Changed since then" in the day view means that you changed the day after the claim, for example
 after you completed the day early. Do the same steps to send the new values.
@@ -397,9 +436,9 @@ after you completed the day early. Do the same steps to send the new values.
 - `401 invalid_token`: the token is revoked, or it ended at a recovery, a suspension, or a database
   restore. Re-enabling an account does not bring a token back. Create a new token and paste it into
   the shortcut. The new token starts today, so it does not send old days again.
-- `429 rate_limited`: too many requests. Wait for the time in the `Retry-After` header. Ten failed
-  requests in a minute block the IP address for the rest of that minute. A token can make 60
-  accepted requests in an hour.
+- `429 rate_limited`: too many requests. Wait for the time in the `Retry-After` header. Ten requests
+  without a live token in a minute from one IP address get 429 for the rest of that minute. A live
+  token is not affected by that limit. It can make 60 accepted requests in an hour.
 - `400`: the body is not JSON, or it has a field other than `test`.
 
 ### After a database restore
@@ -411,15 +450,29 @@ again.
 
 ### Checks on each iPhone
 
-Do these checks on both iPhones before you rely on the export, and record the result in the plan
-(SDD 19, K18):
+The setup test checks positive values only. Do these checks on both iPhones before the first real
+claim, and record the result in the plan (SDD 19, K18). They are not done yet.
 
-1. The setup test shows 1, 2, 3, and 4, and the date of `at`.
-2. A day with an unknown nutrient (for example, only a quick add with energy) writes energy only. The
-   "If" action skips the null values.
-3. A completed day with no entries writes four samples of 0. Check that Health accepts a 0 sample.
+Checks 1 to 3 use a copy of the export shortcut that reads a fixed response instead of the server:
+
+1. Duplicate "macros Health export" as "macros Health K18". Delete its **Text** and **Get Contents
+   of URL** actions. In their place, add a **Text** action with this content, then a **Get
+   Dictionary from Input** action on it, and rename that output to `Response`:
+
+   ```
+   {"day": {"date": "2026-01-01", "at": "2026-01-01T12:00:00+00:00", "energy_kcal": 0, "protein_g": null, "carbohydrate_g": 7.5, "fat_g": null}}
+   ```
+
+   Replace the **Repeat** with its contents, so the shortcut runs once.
+2. Run it. Health must get exactly two samples on 1 January 2026 at 12:00: Dietary Energy 0 kcal
+   and Carbohydrates 7.5 g. Protein and Total Fat get no sample: the "If" actions skip null values.
+   If Health refuses a 0 sample, or a null value writes a sample, stop and record it in the plan.
+3. Check that 7.5 arrives as 7.5 with the iPhone's region settings. Then delete the two samples in
+   the Health app, and delete the shortcut.
+
+Checks 4 and 5 need real claims:
+
 4. Each sample is on the right day in Health, at 12:00. Check one day before and one day after a
    change to or from summer time.
 5. Check how Health shows a sample's day after you travel to another time zone. The server keeps
    noon in the profile time zone.
-6. Values with a decimal part, for example 7.5 g, arrive as 7.5 with the iPhone's region settings.
