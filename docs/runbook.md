@@ -266,3 +266,160 @@ one seed from the Hugging Face Parquet export and then applies the daily delta f
   its snapshot time.
 - A quarantined unit blocks the units after it. Use `macros sync retry off <unit>` or
   `macros sync skip off <unit> --reason "..."`. A skip records an open gap.
+
+## Apple Health export
+
+Plan step 4.9 (SDD F15, 12.3). An Apple Shortcut on each person's iPhone writes the energy and macro
+totals of each finished day to Apple Health. Data goes into Health only. Nothing comes back, and
+exercise is not sent.
+
+The shortcut calls `POST /api/health-export/claim` with a Health export token. Each call claims at
+most one day: the oldest ready day. A day is ready when all of these are true:
+
+- It is on or after the token's start date.
+- It is before today in the profile time zone.
+- No claim has handed it out yet.
+- It is completed ("Complete diary"), or it is at least 2 days old and has at least one entry.
+
+A completed day with no entries sends zeros. A day with no entries and no completion is never sent.
+
+The server knows that it handed a day to the shortcut. It does not know whether Health stored the
+samples. The day view shows "Sent to the Health shortcut" for a claimed day, and "Changed since
+then" when the day's values changed after the claim.
+
+Before you release the export, do the checks in "Checks on each iPhone" below on both iPhones
+(SDD 19, K18). They are not done yet.
+
+### Network
+
+The URL is `https://macros.example.ts.net/api/health-export/claim`. The tailnet listener on
+port 8443 also serves it. Until Funnel is on (phase P4), the iPhone reaches it only while Tailscale
+is connected. If the automation runs while Tailscale is off, the request fails before it reaches the
+server, and no day changes.
+
+### Create a token
+
+1. Open the Account page in macros, go to "Apple Health", and create a token. Give it a label, for
+   example "Jordan's iPhone". Confirm with your passkey.
+2. Keep the start date at today. Choose an earlier date only for days that are not in Health yet:
+   the shortcut sends every ready day from the start date on.
+3. Copy the token. The page shows it once. Put it into the shortcut in the next step, then close the
+   page.
+
+Each person uses their own token on their own iPhone. A user can have at most 3 live tokens. Revoke
+a token on the Account page when you replace or lose the iPhone.
+
+### Build the setup test shortcut
+
+The setup test reads a fixed day and writes nothing to Health. Use it to check the JSON parsing, the
+units, the null checks, and the date before the first real claim.
+
+1. In the Shortcuts app, create a shortcut named "macros Health test".
+2. Add a "Text" action. Paste the token into it. Rename the output to `Token`.
+3. Add a "Get Contents of URL" action:
+   - URL: `https://macros.example.ts.net/api/health-export/claim`.
+   - Method: POST.
+   - Headers: `Authorization` with the value `Bearer `, then the `Token` variable. Add
+     `Content-Type` with the value `application/json`.
+   - Request Body: JSON. Add one field: key `test`, type Boolean, value True.
+4. Add a "Get Dictionary Value" action: get the value for `day` in "Contents of URL". Rename the
+   output to `Day`.
+5. Add four "Get Dictionary Value" actions on `Day`, for the keys `energy_kcal`, `protein_g`,
+   `carbohydrate_g`, and `fat_g`.
+6. Add a "Get Dictionary Value" action for the key `at` in `Day`, then a "Get Dates from Input"
+   action on its result. Rename the output to `Sample date`.
+7. Add a "Show Result" action that shows the four values, `date` from `Day`, and `Sample date`.
+8. Run it. It must show 1, 2, 3, and 4, today's date, and today at 12:00.
+
+The response is `{"day": {"date": "<today>", "at": "<today>T12:00:00+00:00", "energy_kcal": 1,
+"protein_g": 2, "carbohydrate_g": 3, "fat_g": 4}}`. The offset in `at` is the offset of the profile
+time zone on that date.
+
+### Build the export shortcut
+
+1. Duplicate "macros Health test" and name the copy "macros Health export". Delete the "Show
+   Result" action.
+2. In "Get Contents of URL", set the `test` field to False. A body of `{"test": false}` claims a real
+   day, as `{}` does. Keep the field: without a field, Shortcuts can send an empty body, and the
+   server refuses a body that is not JSON.
+3. Put every action after the "Text" action inside a "Repeat" action. Set it to repeat 14 times.
+4. Inside the repeat, after the `Day` action, add an "If" action: if `Day` "does not have any value",
+   then "Stop This Shortcut". This ends the loop when no day is ready (`{"day": null}`).
+5. For each of the four values, add an "If" action: if the value "has any value", then "Log Health
+   Sample". Use these fixed types and units:
+
+   | Key | Health type | Unit |
+   |---|---|---|
+   | `energy_kcal` | Dietary Energy | kcal |
+   | `protein_g` | Protein | g |
+   | `carbohydrate_g` | Carbohydrates | g |
+   | `fat_g` | Total Fat | g |
+
+6. In each "Log Health Sample" action, tap "Show More" and set the date to the `Sample date`
+   variable. Never leave the date empty: it then defaults to now, and the sample goes on the wrong
+   day.
+7. Run the shortcut once by hand. iOS asks for permission to write the four Health types. Allow
+   all four.
+
+A null value means that no entry of the day knows the nutrient. The "If" action skips that sample.
+A value of 0 is a real zero. Write it.
+
+### Set up the automation
+
+1. In the Shortcuts app, open Automation, and add a personal automation.
+2. Choose "Time of Day". Set 09:00, Daily.
+3. Choose "Run Immediately". Turn off "Notify When Run" if you do not want a notification.
+4. Select "macros Health export".
+
+Use one automation on each iPhone. Do not run two copies of the shortcut at the same time with the
+same token. The server never hands one day out twice, but the two runs then split the days between
+them.
+
+### When a day did not arrive in Health
+
+A day can be partly written. For example, the shortcut writes energy and protein, and then iOS stops
+it. The server cannot see what Health holds, so you must clean up Health first:
+
+1. In the Health app, open Browse, Nutrition, and then Dietary Energy. Tap "Show All Data". Delete
+   every sample from "Shortcuts" on that date.
+2. Do the same for Protein, Carbohydrates, and Total Fat.
+3. In macros, open the day, and choose "Send to Apple Health again". This clears the claim of that
+   day. The day is ready again if it is on or after the start date of a live token.
+4. Run "macros Health export" by hand, or wait for the automation.
+
+If you skip steps 1 and 2, Health shows the samples of that day twice.
+
+"Changed since then" in the day view means that you changed the day after the claim, for example
+after you completed the day early. Do the same steps to send the new values.
+
+### Errors
+
+- `401 invalid_token`: the token is revoked, or it ended at a recovery, a suspension, or a database
+  restore. Re-enabling an account does not bring a token back. Create a new token and paste it into
+  the shortcut. The new token starts today, so it does not send old days again.
+- `429 rate_limited`: too many requests. Wait for the time in the `Retry-After` header. Ten failed
+  requests in a minute block the IP address for the rest of that minute. A token can make 60
+  accepted requests in an hour.
+- `400`: the body is not JSON, or it has a field other than `test`.
+
+### After a database restore
+
+`deploy/restore/revoke-restored-auth.sql` revokes every Health export token. Each person creates a
+new token and pastes it into the shortcut. Days that were sent after the backup look unsent in the
+restored database, but the new token starts at its creation date, so the shortcut does not send them
+again.
+
+### Checks on each iPhone
+
+Do these checks on both iPhones before you rely on the export, and record the result in the plan
+(SDD 19, K18):
+
+1. The setup test shows 1, 2, 3, and 4, and the date of `at`.
+2. A day with an unknown nutrient (for example, only a quick add with energy) writes energy only. The
+   "If" action skips the null values.
+3. A completed day with no entries writes four samples of 0. Check that Health accepts a 0 sample.
+4. Each sample is on the right day in Health, at 12:00. Check one day before and one day after a
+   change to or from summer time.
+5. Check how Health shows a sample's day after you travel to another time zone. The server keeps
+   noon in the profile time zone.
+6. Values with a decimal part, for example 7.5 g, arrive as 7.5 with the iPhone's region settings.
