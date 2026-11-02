@@ -54,10 +54,15 @@ export const sameHealthTotals = (a: HealthTotals, b: HealthTotals) =>
   HEALTH_NUTRIENTS.every((key) => a[key] === b[key]);
 
 // The zone's UTC offset at an instant, in minutes east of UTC.
+const offsetFormats = new Map<string, Intl.DateTimeFormat>();
+
 function offsetMinutes(instant: Date, timeZone: string): number {
-  const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
-    .formatToParts(instant)
-    .find((part) => part.type === "timeZoneName")?.value;
+  let format = offsetFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
+    offsetFormats.set(timeZone, format);
+  }
+  const name = format.formatToParts(instant).find((part) => part.type === "timeZoneName")?.value;
   const match = /^GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(name ?? "");
   if (!match) {
     throw new RangeError(`No UTC offset for ${timeZone}`);
@@ -68,16 +73,28 @@ function offsetMinutes(instant: Date, timeZone: string): number {
   return (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
 }
 
+const HOUR_MS = 3_600_000;
+
 // Noon on `date` in `timeZone`, with the offset in force at that moment, for example
 // "2026-10-25T12:00:00+00:00" in Europe/Dublin.
+//
+// An offset is right when the instant "noon at that offset" really has that offset in the zone.
+// Each offset in force within a day of noon UTC is a candidate. When two are right (noon falls in a
+// repeated hour), the earlier instant wins. When none is right, noon does not exist on that date:
+// the clock skips it, or the zone skips the whole date. Then `at` is noon with the offset in force
+// before the change, which is the first valid time after the gap (Africa/Khartoum on 2000-01-15
+// gives 12:00+02:00, which is 13:00 on the local clock).
 export function noonAt(date: string, timeZone: string): string {
   const [year, month, day] = date.split("-").map(Number) as [number, number, number];
   const noonUtc = new Date(0);
   noonUtc.setUTCFullYear(year, month - 1, day);
   noonUtc.setUTCHours(12);
-  // Noon UTC can sit on the other side of a change from local noon, so take the offset again there.
-  const first = offsetMinutes(noonUtc, timeZone);
-  const offset = offsetMinutes(new Date(noonUtc.getTime() - first * 60_000), timeZone);
+  const offsetAt = (shiftMs: number) => offsetMinutes(new Date(noonUtc.getTime() + shiftMs), timeZone);
+  const candidates = [...new Set([-26, -14, 0, 14].map((hours) => offsetAt(hours * HOUR_MS)))];
+  const valid = candidates
+    .filter((candidate) => offsetAt(-candidate * 60_000) === candidate)
+    .sort((a, b) => b - a);
+  const offset = valid[0] ?? offsetAt(-26 * HOUR_MS);
   const sign = offset < 0 ? "-" : "+";
   const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0");
   const minutes = String(Math.abs(offset) % 60).padStart(2, "0");

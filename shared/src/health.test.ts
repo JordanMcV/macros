@@ -11,6 +11,17 @@ import { type Nutrients, unknownNutrients } from "./nutrients.ts";
 
 const entry = (values: Partial<Nutrients>): Nutrients => ({ ...unknownNutrients(), ...values });
 
+const localClock = (at: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(at));
+
 describe("healthTotalsOf", () => {
   it("sums at full precision and rounds each total to 0.1 once", () => {
     // Rounded per entry first, these would give 0.2 + 0.2 = 0.4 g protein.
@@ -68,19 +79,42 @@ describe("noonAt", () => {
     expect(noonAt("2026-07-01", "UTC")).toBe("2026-07-01T12:00:00+00:00");
   });
 
-  it("names the same instant as noon on the local clock", () => {
-    for (const zone of ["Europe/Dublin", "America/Los_Angeles", "Pacific/Auckland", "Asia/Tokyo"]) {
-      const at = noonAt("2026-11-01", zone);
-      const local = new Intl.DateTimeFormat("en-GB", {
-        timeZone: zone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(new Date(at));
-      expect(local).toBe("01/11/2026, 12:00");
+  it("gives noon with the earlier offset when the clock skips noon", () => {
+    // Sudan moved from +02:00 to +03:00 at 12:00 on 15 January 2000: noon never showed on the clock.
+    const at = noonAt("2000-01-15", "Africa/Khartoum");
+    expect(at).toBe("2000-01-15T12:00:00+02:00");
+    expect(localClock(at, "Africa/Khartoum")).toBe("15/01/2000, 13:00");
+  });
+
+  it("gives noon with the earlier offset when the zone skips the whole date", () => {
+    // Samoa went from 29 to 31 December 2011.
+    const at = noonAt("2011-12-30", "Pacific/Apia");
+    expect(at).toBe("2011-12-30T12:00:00-10:00");
+    expect(noonAt("2011-12-29", "Pacific/Apia")).toBe("2011-12-29T12:00:00-10:00");
+    expect(noonAt("2011-12-31", "Pacific/Apia")).toBe("2011-12-31T12:00:00+14:00");
+  });
+
+  it("names the same instant as noon on the local clock, every day of 2026", () => {
+    const zones = [
+      "Europe/Dublin",
+      "America/Los_Angeles",
+      "America/St_Johns",
+      "America/Santiago",
+      "Pacific/Auckland",
+      "Pacific/Chatham",
+      "Australia/Lord_Howe",
+      "Asia/Tokyo",
+      "Asia/Kathmandu",
+      "Africa/Cairo",
+    ];
+    for (const zone of zones) {
+      for (let day = Date.UTC(2026, 0, 1); day < Date.UTC(2027, 0, 1); day += 86_400_000) {
+        const date = new Date(day).toISOString().slice(0, 10);
+        const [year, month, dayOfMonth] = date.split("-");
+        expect(localClock(noonAt(date, zone), zone), `${zone} ${date}`).toBe(
+          `${dayOfMonth}/${month}/${year}, 12:00`,
+        );
+      }
     }
   });
 });
