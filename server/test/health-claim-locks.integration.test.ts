@@ -1,0 +1,201 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { lockProfile } from "../src/auth/epoch.ts";
+import { dayRecords, healthTokens, user, userProfiles } from "../src/db/schema.ts";
+import { diaryService } from "../src/diary/service.ts";
+import { claimHealthDay } from "../src/health/claim.ts";
+import { healthTokenDigest, newHealthToken, revokeHealthToken } from "../src/health/tokens.ts";
+import { dataFor, type UserScope } from "../src/repository/index.ts";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { idempotencyKey, seedFoods } from "./diary-fixtures.ts";
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const NOW = () => new Date("2026-10-20T09:00:00Z");
+
+// Real contention needs several connections, which PGlite does not have, so this runs on Postgres
+// only. Each test holds a lock in one transaction while a claim starts on another connection.
+describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under contention (postgres)", () => {
+  let database: TestDatabase;
+  let food: Awaited<ReturnType<typeof seedFoods>>;
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    food = await seedFoods(database.db);
+  }, 180_000);
+  afterAll(() => database?.close());
+
+  const scopeOf = (userId: string): UserScope => ({
+    userId,
+    client: "web",
+    clientLabel: "web",
+    grantId: null,
+  });
+  const diary = (userId: string) =>
+    diaryService({ db: database.db, scope: scopeOf(userId), timeZone: "Europe/London", now: NOW });
+
+  async function member() {
+    const userId = randomUUID();
+    await database.db
+      .insert(user)
+      .values({ id: userId, name: "Sam", email: `${userId}@users.macros.invalid` });
+    await database.db.insert(userProfiles).values({ userId, displayName: "Sam", timeZone: "Europe/London" });
+    return userId;
+  }
+  async function issueToken(userId: string) {
+    const [row] = await database.db
+      .insert(healthTokens)
+      .values({
+        userId,
+        tokenDigest: healthTokenDigest(newHealthToken()),
+        label: "iPhone",
+        startDate: "2026-01-01",
+        authEpoch: 0,
+      })
+      .returning();
+    if (!row) throw new Error("token insert returned no row");
+    return row;
+  }
+  async function complete(userId: string, date: string) {
+    const result = await diary(userId).setDay({ idempotency_key: idempotencyKey(), date, completed: true });
+    if (!result.ok) throw new Error(result.error.message);
+  }
+  const claim = async (row: Awaited<ReturnType<typeof issueToken>>) =>
+    claimHealthDay(database.db, row, { test: false, now: NOW });
+
+  // Runs `hold` in a transaction that keeps its locks until release() is called.
+  const holding = (
+    hold: (tx: Parameters<Parameters<TestDatabase["db"]["transaction"]>[0]>[0]) => Promise<void>,
+  ) => {
+    let release = () => {};
+    let ready = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holdingLocks = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const done = database.db.transaction(async (tx) => {
+      await hold(tx);
+      ready();
+      await released;
+    });
+    return { holdingLocks, release, done };
+  };
+
+  // Waits until another session is blocked on a lock, so the release is never early.
+  const competitorWaiting = async () => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const result = await database.db.execute(
+        sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`,
+      );
+      if (((result as unknown as { rows: Array<{ waiting: number }> }).rows[0]?.waiting ?? 0) > 0) return;
+      await pause(25);
+    }
+    throw new Error("The claim never waited on the lock");
+  };
+
+  it("never hands one day to two concurrent claims, with one token or two", async () => {
+    const userId = await member();
+    const dates = ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05"];
+    for (const date of dates) await complete(userId, date);
+    const tokens = [await issueToken(userId), await issueToken(userId)];
+    const outcomes = await Promise.all(Array.from({ length: 8 }, (_, index) => claim(tokens[index % 2]!)));
+    const claimed = outcomes.flatMap((outcome) =>
+      outcome.status === "ok" && outcome.day ? [outcome.day.date] : [],
+    );
+    expect(claimed.sort()).toEqual(dates);
+    expect(outcomes.filter((outcome) => outcome.status === "ok" && outcome.day === null)).toHaveLength(3);
+  });
+
+  it("refuses a claim that waited on a revocation of its token", async () => {
+    const userId = await member();
+    await complete(userId, "2026-10-01");
+    const token = await issueToken(userId);
+    const revoke = holding(async (tx) => {
+      await lockProfile(tx, userId);
+      expect(await revokeHealthToken(tx, userId, token.id)).toBe(true);
+    });
+    await revoke.holdingLocks;
+    const claiming = claim(token);
+    await competitorWaiting();
+    revoke.release();
+    await revoke.done;
+    expect(await claiming).toEqual({ status: "unauthorized" });
+    const [record] = await database.db
+      .select()
+      .from(dayRecords)
+      .where(and(eq(dayRecords.userId, userId), eq(dayRecords.localDate, "2026-10-01")));
+    expect(record?.healthClaimedAt).toBeNull();
+    const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.id, token.id));
+    expect(row?.lastUsedAt).toBeNull();
+  });
+
+  it("waits for a diary write on the day, then hands out the totals with that write", async () => {
+    const userId = await member();
+    await complete(userId, "2026-10-01");
+    const token = await issueToken(userId);
+    const entry = holding(async (tx) => {
+      const data = dataFor(tx, scopeOf(userId));
+      await data.days.lock(["2026-10-01"]);
+      const inserted = await data.entries.insert([
+        {
+          localDate: "2026-10-01",
+          meal: "lunch",
+          foodLabel: "Biscuit",
+          energyKcal: 80,
+          operationId: randomUUID(),
+          resolvedTimeZone: "Europe/London",
+        },
+      ]);
+      expect(inserted.ok).toBe(true);
+    });
+    await entry.holdingLocks;
+    const claiming = claim(token);
+    await competitorWaiting();
+    entry.release();
+    await entry.done;
+    expect(await claiming).toMatchObject({ status: "ok", day: { date: "2026-10-01", energy_kcal: 80 } });
+  });
+
+  it("lets a claim and a food log on the same day finish in either order without a deadlock", async () => {
+    const userId = await member();
+    const dates = ["2026-10-01", "2026-10-02", "2026-10-03"];
+    for (const date of dates) await complete(userId, date);
+    const token = await issueToken(userId);
+    const logs = dates.map((date) =>
+      diary(userId).logFoods({
+        idempotency_key: idempotencyKey(),
+        date,
+        meal: "lunch",
+        items: [{ food_id: food.bread, grams: 100 }],
+      }),
+    );
+    const claims = dates.map(() => claim(token));
+    const results = await Promise.all([...logs, ...claims]);
+    expect(results.every((result) => ("ok" in result ? result.ok : result.status === "ok"))).toBe(true);
+  });
+
+  it("rechecks the day under its lock, and passes over a day that stopped being ready", async () => {
+    const userId = await member();
+    // The 19th is yesterday on NOW: only its completion makes it ready.
+    await complete(userId, "2026-10-19");
+    const token = await issueToken(userId);
+    const reopen = holding(async (tx) => {
+      const data = dataFor(tx, scopeOf(userId));
+      await data.days.lock(["2026-10-19"]);
+      await data.days.upsert("2026-10-19", { completedAt: null, editedAfterCompletion: false });
+    });
+    await reopen.holdingLocks;
+    const claiming = claim(token);
+    await competitorWaiting();
+    reopen.release();
+    await reopen.done;
+    expect(await claiming).toMatchObject({ status: "ok", day: null });
+    const claimed = await database.db
+      .select()
+      .from(dayRecords)
+      .where(and(eq(dayRecords.userId, userId), isNotNull(dayRecords.healthClaimedAt)));
+    expect(claimed).toEqual([]);
+  });
+});

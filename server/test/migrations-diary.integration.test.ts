@@ -299,3 +299,111 @@ describe.skipIf(!testDatabaseKind)(
     });
   },
 );
+
+// 0019 adds the Apple Health export beside a populated 0018 diary. It only expands: existing day
+// records get three null columns and pass the new checks.
+describe.skipIf(!testDatabaseKind)(
+  `Health export migration 0019 on a populated diary (${testDatabaseKind})`,
+  () => {
+    let database: EmptyDatabase;
+    let older: string;
+    const totals = (value: unknown) => JSON.stringify(value);
+
+    beforeAll(async () => {
+      database = await startEmptyDatabase();
+      older = migrationsUpTo("0018_saved_meals");
+      await database.migrateFrom(older);
+      await database.db.execute(
+        sql`insert into "user" (id, name, email) values ('u1', 'Sam', 'u1@users.macros.invalid')`,
+      );
+      await database.db.execute(sql`
+      insert into user_profiles (user_id, display_name, time_zone, auth_epoch) values ('u1', 'Sam', 'Europe/Dublin', 2)`);
+      await database.db.execute(sql`
+      insert into day_records (user_id, local_date, water_ml, completed_at, edited_after_completion)
+      values ('u1', '2026-10-01', 500, now(), true), ('u1', '2026-10-02', null, null, false)`);
+      await database.migrateFrom(migrationsFolder);
+    }, 120_000);
+    afterAll(async () => {
+      rmSync(older, { recursive: true, force: true });
+      await database?.close();
+    });
+
+    it("keeps existing day records, with no Health claim", async () => {
+      expect(
+        await rows(
+          database,
+          sql`select local_date::text as date, water_ml, completed_at is not null as completed, edited_after_completion,
+                   health_claimed_at, health_totals, health_at
+            from day_records order by local_date`,
+        ),
+      ).toEqual([
+        {
+          date: "2026-10-01",
+          water_ml: 500,
+          completed: true,
+          edited_after_completion: true,
+          health_claimed_at: null,
+          health_totals: null,
+          health_at: null,
+        },
+        {
+          date: "2026-10-02",
+          water_ml: null,
+          completed: false,
+          edited_after_completion: false,
+          health_claimed_at: null,
+          health_totals: null,
+          health_at: null,
+        },
+      ]);
+    });
+
+    it("sets the three Health columns together, with four numbers or nulls", async () => {
+      const claim = (values: unknown, claimed = "now()", at = "now()") =>
+        database.db.execute(sql`
+        update day_records set health_claimed_at = ${sql.raw(claimed)}, health_totals = ${values}::jsonb,
+               health_at = ${sql.raw(at)}
+        where user_id = 'u1' and local_date = '2026-10-01'`);
+      const good = { energy_kcal: 1820.5, protein_g: null, carbohydrate_g: 0, fat_g: 61.2 };
+      for (const bad of [
+        { ...good, salt_g: 1 },
+        { energy_kcal: 1, protein_g: 2, carbohydrate_g: 3 },
+        { ...good, fat_g: -1 },
+        { ...good, fat_g: "61.2" },
+        { ...good, fat_g: [61.2] },
+        [1, 2, 3, 4],
+      ]) {
+        await expect(claim(totals(bad)), JSON.stringify(bad)).rejects.toThrow();
+      }
+      await expect(claim(null)).rejects.toThrow();
+      await expect(claim(totals(good), "null")).rejects.toThrow();
+      await expect(claim(totals(good), "now()", "null")).rejects.toThrow();
+      await claim(totals(good));
+      expect(
+        await rows(database, sql`select health_totals from day_records where local_date = '2026-10-01'`),
+      ).toEqual([{ health_totals: good }]);
+      await database.db.execute(sql`
+      update day_records set health_claimed_at = null, health_totals = null, health_at = null
+      where user_id = 'u1' and local_date = '2026-10-01'`);
+    });
+
+    it("adds health_tokens with a unique digest and a trimmed label", async () => {
+      const digest = "a".repeat(64);
+      const insert = (values: { digest?: string; label?: string }) =>
+        database.db.execute(sql`
+        insert into health_tokens (user_id, token_digest, label, start_date, auth_epoch)
+        values ('u1', ${values.digest ?? digest}, ${values.label ?? "iPhone"}, '2026-10-01', 2)`);
+      await insert({});
+      await expect(insert({})).rejects.toThrow();
+      await expect(insert({ digest: "not-a-digest" })).rejects.toThrow();
+      await expect(insert({ digest: "b".repeat(64), label: " iPhone" })).rejects.toThrow();
+      await expect(insert({ digest: "b".repeat(64), label: "" })).rejects.toThrow();
+      expect(
+        await rows(
+          database,
+          sql`select label, auth_epoch::int as auth_epoch, last_used_at, revoked_at from health_tokens`,
+        ),
+      ).toEqual([{ label: "iPhone", auth_epoch: 2, last_used_at: null, revoked_at: null }]);
+    });
+  },
+);

@@ -83,12 +83,27 @@ describe("fetchMetadataGuard", () => {
     expect(res.status).toBe(403);
   });
 
-  it.each(["/oauth2/token", "/oauth2/revoke", "/mcp"])(
-    "leaves %s to its own authentication",
-    async (path) => {
-      expect((await post(path, { "sec-fetch-site": "cross-site" })).status).toBe(200);
-    },
-  );
+  it.each([
+    "/oauth2/token",
+    "/oauth2/revoke",
+    "/mcp",
+    "/api/health-export/claim",
+    "/api/health-export/claim/",
+  ])("leaves %s to its own authentication", async (path) => {
+    expect((await post(path, { "sec-fetch-site": "cross-site" })).status).toBe(200);
+    expect((await post(path, {})).status).toBe(200);
+  });
+
+  it.each([
+    "/api/health-export/claim/x",
+    "/api/health-export/claims",
+    "/api/health-export",
+    "/api/account/health-tokens",
+    "/api/diary/days/2026-10-01/health-resend",
+  ])("keeps the Health export exemption to the claim route: %s", async (path) => {
+    expect((await post(path, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await post(path, {})).status).toBe(403);
+  });
 });
 
 describe("requireJson", () => {

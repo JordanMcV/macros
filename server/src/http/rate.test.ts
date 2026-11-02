@@ -11,6 +11,20 @@ describe("FixedWindowCounter", () => {
     expect(counter.hit("a", 1, 1000).ok).toBe(true);
   });
 
+  it("reports a key at its limit without counting a hit", () => {
+    let now = 0;
+    const counter = new FixedWindowCounter(() => now);
+    expect(counter.blocked("a", 2)).toBeUndefined();
+    counter.hit("a", 2, 1000);
+    expect(counter.blocked("a", 2)).toBeUndefined();
+    expect(counter.blocked("a", 2)).toBeUndefined();
+    counter.hit("a", 2, 1000);
+    now = 400;
+    expect(counter.blocked("a", 2)).toBe(1);
+    now = 1000;
+    expect(counter.blocked("a", 2)).toBeUndefined();
+  });
+
   it("never holds more than the cap, evicting expired entries first and then the oldest", () => {
     let now = 0;
     const counter = new FixedWindowCounter(() => now, 3);

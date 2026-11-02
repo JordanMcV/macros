@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { normaliseSearchText } from "@macros/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectExport, csvCell, renderExport } from "../src/accounts/export.ts";
-import { foods, user, userProfiles } from "../src/db/schema.ts";
+import { foods, healthTokens, user, userProfiles } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { foodService } from "../src/foods/service.ts";
 import { goalService } from "../src/goals/service.ts";
+import { claimHealthDay } from "../src/health/claim.ts";
+import { healthTokenDigest, newHealthToken } from "../src/health/tokens.ts";
 import type { UserScope } from "../src/repository/index.ts";
 import { savedMealService } from "../src/saved-meals/service.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -28,11 +30,15 @@ describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseK
     entryId: string;
     savedMealIds: string[];
     itemIds: string[];
+    healthToken: string;
+    healthDigest: string;
   };
   const person = (): Person => ({
     scope: { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null },
     foodId: "",
     entryId: "",
+    healthToken: "",
+    healthDigest: "",
     savedMealIds: [],
     itemIds: [],
   });
@@ -92,6 +98,25 @@ describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseK
       person.entryId = logged.items[0]?.entry_id ?? "";
       ok(await diary.deleteEntries({ idempotency_key: key(), entry_ids: [logged.items[1]?.entry_id ?? ""] }));
       ok(await diary.setDay({ idempotency_key: key(), date: "2026-10-26", water_ml: 1250, notes: "@note" }));
+      const healthToken = newHealthToken();
+      const [token] = await db
+        .insert(healthTokens)
+        .values({
+          userId: scope.userId,
+          tokenDigest: healthTokenDigest(healthToken),
+          label: `${name}'s iPhone`,
+          startDate: "2026-10-01",
+          authEpoch: 0,
+        })
+        .returning();
+      if (!token) throw new Error("token insert returned no row");
+      person.healthToken = healthToken;
+      person.healthDigest = token.tokenDigest;
+      const claimed = await claimHealthDay(db, token, {
+        test: false,
+        now: () => new Date("2026-10-29T12:00:00Z"),
+      });
+      expect(claimed).toMatchObject({ status: "ok", day: { date: "2026-10-26" } });
       const meals = savedMealService({ ...deps, now: () => new Date() });
       for (const mealName of [`${name}'s breakfast`, `=${name}'s old lunch`]) {
         const saved = ok(
@@ -143,6 +168,36 @@ describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseK
     ]);
   });
 
+  it("exports each day's Health claim and the Health token metadata, never the token or its digest", async () => {
+    const data = await collectExport(database.db, people.alice.scope.userId);
+    // 50 g of bread at 238 kcal per 100 g; the other nutrients are unknown.
+    expect(data.day_records).toEqual([
+      expect.objectContaining({
+        local_date: "2026-10-26",
+        health_claimed_at: expect.any(Date),
+        health_totals: { energy_kcal: 119, protein_g: null, carbohydrate_g: null, fat_g: null },
+        health_at: new Date("2026-10-26T12:00:00Z"),
+      }),
+    ]);
+    expect(data.health_tokens).toEqual([
+      {
+        id: expect.any(String),
+        label: "alice's iPhone",
+        start_date: "2026-10-01",
+        created_at: expect.any(Date),
+        last_used_at: expect.any(Date),
+        revoked_at: null,
+      },
+    ]);
+    for (const format of ["json", "csv"] as const) {
+      const text = renderExport(data, format);
+      expect(text).toContain("alice's iPhone");
+      expect(text).not.toContain(people.alice.healthToken);
+      expect(text).not.toContain(people.alice.healthDigest);
+      expect(text).not.toContain(people.bob.healthDigest);
+    }
+  });
+
   it("exports saved meals, deleted ones too, and their items through the owned parent", async () => {
     const data = await collectExport(database.db, people.alice.scope.userId);
     const [kept, deleted] = people.alice.savedMealIds;
@@ -186,7 +241,7 @@ describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseK
   it("carries no credentials", async () => {
     const text = renderExport(await collectExport(database.db, people.alice.scope.userId), "json");
     expect(text).not.toMatch(
-      /"(public_key|credential_id|token|password|code_hash|request_hash|idempotency_key)"/,
+      /"(public_key|credential_id|token|token_digest|password|code_hash|request_hash|idempotency_key)"/,
     );
   });
 

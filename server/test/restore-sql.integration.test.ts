@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
-import { authorize, exchangeCode, fixtureMetadataFetch, seedUser, signIn } from "./flows.ts";
+import { authorize, exchangeCode, fixtureMetadataFetch, seedUser, signIn, stepUp } from "./flows.ts";
 import { callTool } from "./mcp-client.ts";
 import { type Stack, startStack } from "./stack.ts";
 
@@ -46,6 +46,18 @@ describe.skipIf(!testDatabaseKind)(`restore SQL (${testDatabaseKind})`, () => {
     expect((await signIn(browser, authenticator)).status).toBe(200);
     const tokens = await exchangeCode(browser, await authorize(browser, authenticator));
     expect((await callTool(stack.mcpUrl, tokens.body.access_token)).status).toBe(200);
+    const health = await browser.json("/api/account/health-tokens", {
+      label: "iPhone",
+      step_up: await stepUp(browser, authenticator, "health_token.create"),
+    });
+    expect(health.status).toBe(201);
+    const claim = () =>
+      stack.publicApp.request("/api/health-export/claim", {
+        method: "POST",
+        headers: { authorization: `Bearer ${health.body.token}`, "content-type": "application/json" },
+        body: "{}",
+      });
+    expect((await claim()).status).toBe(200);
 
     const checks = (await run(database, restoreSql("checks.sql"))).map((line) => line.split("|"));
     expect(checks.length).toBe(6);
@@ -54,9 +66,27 @@ describe.skipIf(!testDatabaseKind)(`restore SQL (${testDatabaseKind})`, () => {
     await run(database, restoreSql("revoke-restored-auth.sql"));
     expect((await browser.json("/api/account")).status).toBe(401);
     expect((await callTool(stack.mcpUrl, tokens.body.access_token)).status).toBe(401);
+    expect((await claim()).status).toBe(401);
     const counts = await database.db.execute(
-      sql`select (select count(*) from session)::int as sessions, (select count(*) from oauth_grants where revoked_at is null)::int as grants`,
+      sql`select (select count(*) from session)::int as sessions, (select count(*) from oauth_grants where revoked_at is null)::int as grants,
+                 (select count(*) from health_tokens where revoked_at is null)::int as health_tokens`,
     );
-    expect((counts as unknown as { rows: unknown[] }).rows[0]).toEqual({ sessions: 0, grants: 0 });
+    expect((counts as unknown as { rows: unknown[] }).rows[0]).toEqual({
+      sessions: 0,
+      grants: 0,
+      health_tokens: 0,
+    });
+  });
+
+  it("runs on a database from before migration 0019, which has no Health export tokens", async () => {
+    const statements = restoreSql("revoke-restored-auth.sql");
+    const health = statements.split("\n").find((line) => line.includes("health_tokens"));
+    expect(health).toMatch(/^DO \$\$ BEGIN IF to_regclass\('public\.health_tokens'\) IS NOT NULL THEN /);
+    await database.db.execute(sql`alter table health_tokens rename to health_tokens_hidden`);
+    try {
+      await run(database, statements);
+    } finally {
+      await database.db.execute(sql`alter table health_tokens_hidden rename to health_tokens`);
+    }
   });
 });

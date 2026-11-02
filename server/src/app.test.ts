@@ -29,6 +29,15 @@ describe("listeners", () => {
     }
   });
 
+  it("public allowlist: the Health export claim is on both listeners, and nothing else under its prefix", async () => {
+    const claim = { method: "POST", headers: { "content-type": "application/json" }, body: "{}" };
+    expect((await publicApp.request("/api/health-export/claim", claim)).status).toBe(401);
+    expect((await adminApp.request("/api/health-export/claim", claim)).status).toBe(401);
+    for (const path of ["/api/health-export/claim/x", "/api/health-export/tokens", "/api/health-export"]) {
+      expect((await publicApp.request(path, claim)).status).toBe(404);
+    }
+  });
+
   it("public allowlist: an allowlisted Better Auth path reaches Better Auth", async () => {
     const res = await publicApp.request("/.well-known/oauth-authorization-server");
     expect(res.status).not.toBe(404);
