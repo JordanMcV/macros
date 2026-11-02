@@ -443,7 +443,17 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       const text = await claim(stack.publicApp, token, "{}", { headers: { "content-type": "text/plain" } });
       expect(text.status).toBe(415);
       expect((await claim(stack.publicApp, token, "{not json")).status).toBe(400);
+      expect((await claim(stack.publicApp, token, "")).status).toBe(400);
       expect((await claim(stack.publicApp, token, { days: 3 })).status).toBe(400);
+    });
+
+    it("claims a real day for {} and for the runbook's {test: false}", async () => {
+      const { userId } = await member();
+      await complete(userId, "2026-03-04");
+      await complete(userId, "2026-03-05");
+      const { token } = await issueToken(userId);
+      expect((await claim(stack.publicApp, token, {})).body.day.date).toBe("2026-03-04");
+      expect((await claim(stack.publicApp, token, { test: false })).body.day.date).toBe("2026-03-05");
     });
 
     it("is reachable on both listeners", async () => {
