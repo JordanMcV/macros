@@ -66,9 +66,7 @@ async function oldestReadyDay(
   return rows[0] ? String(rows[0].date) : undefined;
 }
 
-export type ClaimOutcome =
-  | { status: "unauthorized" }
-  | { status: "ok"; tokenId: string; userId: string; day: HealthDay | null };
+export type ClaimOutcome = { status: "unauthorized" } | { status: "ok"; day: HealthDay | null };
 
 // Finds a token by its digest without locks: cheap enough to refuse unknown tokens before any
 // transaction. The claim checks it again under the profile lock.
@@ -104,19 +102,15 @@ export function claimHealthDay(
       ) {
         return { status: "unauthorized" };
       }
-      const ok = (day: HealthDay | null): ClaimOutcome => ({
-        status: "ok",
-        tokenId: token.id,
-        userId: token.userId,
-        day,
-      });
       const today = localDate(options.now(), profile.timeZone);
       if (options.test) {
-        return ok({ date: today, at: noonAt(today, profile.timeZone), ...HEALTH_TEST_VALUES });
+        return {
+          status: "ok",
+          day: { date: today, at: noonAt(today, profile.timeZone), ...HEALTH_TEST_VALUES },
+        };
       }
       await tx.update(healthTokens).set({ lastUsedAt: sql`now()` }).where(eq(healthTokens.id, token.id));
-      const day = await claimOldestDay(tx, token, { today, timeZone: profile.timeZone });
-      return ok(day);
+      return { status: "ok", day: await claimOldestDay(tx, token, { today, timeZone: profile.timeZone }) };
     }),
   );
 }
