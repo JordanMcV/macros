@@ -13,7 +13,9 @@ import {
 import type { z } from "zod";
 import { nutrientsOf, presentEntry, presentTotals } from "../diary/present.ts";
 import type { DiaryError } from "../diary/service.ts";
-import type { Entry } from "../repository/diary.ts";
+import { type HealthStatus, healthStatus } from "../health/claim.ts";
+import { hasLiveHealthToken } from "../health/tokens.ts";
+import type { DayRecord, Entry } from "../repository/diary.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
 
 // The diary reads (get_day and the web calendar). They sit in the transport layer until they move
@@ -46,6 +48,27 @@ export async function readDay(
   deps: DiaryReadDeps,
   input: { date: string; time_zone?: string | undefined },
 ): Promise<Result<DayOutput, DiaryError>> {
+  const result = await readDayWith(deps, input, async () => undefined);
+  return result.ok ? { ok: true, value: result.value.day } : result;
+}
+
+// The web day view: the get_day output and the day's Apple Health status (SDD 12.3), from one
+// snapshot. get_day over MCP leaves the status out.
+export async function readWebDay(
+  deps: DiaryReadDeps,
+  input: { date: string },
+): Promise<Result<DayOutput & { health: HealthStatus }, DiaryError>> {
+  const result = await readDayWith(deps, input, async (tx, entries, record) =>
+    healthStatus(record, entries, await hasLiveHealthToken(tx, deps.scope.userId)),
+  );
+  return result.ok ? { ok: true, value: { ...result.value.day, health: result.value.extra } } : result;
+}
+
+async function readDayWith<X>(
+  deps: DiaryReadDeps,
+  input: { date: string; time_zone?: string | undefined },
+  extra: (tx: Executor, entries: Entry[], record: DayRecord | null) => Promise<X>,
+): Promise<Result<{ day: DayOutput; extra: X }, DiaryError>> {
   const resolved = resolveDate(input.date, deps.now(), input.time_zone ?? deps.timeZone);
   if (!resolved.ok) return { ok: false, error: { ...resolved.error } };
   const { date, time_zone } = resolved.value;
@@ -57,14 +80,12 @@ export async function readDay(
   }
   // One snapshot: the entries, the day record, and the goals come from the same moment, and the
   // meal totals, the day totals, and remaining are all computed from those same rows.
-  const { entries, record, goals } = await deps.db.transaction(
+  const { entries, record, goals, more } = await deps.db.transaction(
     async (tx) => {
       const data = dataFor(tx, deps.scope);
-      return {
-        entries: await data.entries.listForDates(date, date),
-        record: await data.days.get(date),
-        goals: await data.goals.list(),
-      };
+      const entries = await data.entries.listForDates(date, date);
+      const record = await data.days.get(date);
+      return { entries, record, goals: await data.goals.list(), more: await extra(tx, entries, record) };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -85,29 +106,27 @@ export async function readDay(
     }),
   ) as DayOutput["meals"];
   const totals = sumNutrients(entries.map(nutrientsOf));
-  return {
-    ok: true,
-    value: {
-      date,
-      time_zone,
-      meals,
-      totals: presentTotals(totals),
-      goal: goal
-        ? {
-            energy_kcal: goal.energy_kcal,
-            protein_g: goal.protein_g,
-            carbohydrate_g: goal.carbohydrate_g,
-            fat_g: goal.fat_g,
-          }
-        : null,
-      remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
-      water_ml: record?.waterMl ?? null,
-      exercise_kcal: record?.exerciseKcal ?? null,
-      notes: record?.notes ?? null,
-      completed: record?.completedAt != null,
-      edited_after_completion: record?.editedAfterCompletion ?? false,
-    },
+  const day: DayOutput = {
+    date,
+    time_zone,
+    meals,
+    totals: presentTotals(totals),
+    goal: goal
+      ? {
+          energy_kcal: goal.energy_kcal,
+          protein_g: goal.protein_g,
+          carbohydrate_g: goal.carbohydrate_g,
+          fat_g: goal.fat_g,
+        }
+      : null,
+    remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
+    water_ml: record?.waterMl ?? null,
+    exercise_kcal: record?.exerciseKcal ?? null,
+    notes: record?.notes ?? null,
+    completed: record?.completedAt != null,
+    edited_after_completion: record?.editedAfterCompletion ?? false,
   };
+  return { ok: true, value: { day, extra: more } };
 }
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;

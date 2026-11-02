@@ -17,6 +17,9 @@ export type AuditKind =
   | "account.step_up"
   | "account.disabled"
   | "account.enabled"
+  | "account.health_token_created"
+  | "account.health_token_revoked"
+  | "health.claim_cleared"
   | "auth.sign_in";
 
 // Pass the transaction when the event belongs to a change, so both commit or neither does.

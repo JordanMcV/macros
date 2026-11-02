@@ -15,7 +15,7 @@ import type { z } from "zod";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/client.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
-import { readCalendar, readDay } from "../http/diary-read.ts";
+import { readCalendar, readWebDay } from "../http/diary-read.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
 import { invalidRequest, serviceError, webDeps } from "./responses.ts";
 
@@ -57,7 +57,7 @@ export function diaryRoutes(deps: Deps) {
   app.get("/api/diary/days/:date", async (c) => {
     const parsed = getDay.inputSchema.safeParse({ date: c.req.param("date") });
     if (!parsed.success) return invalidRequest(c, parsed.error);
-    const result = await readDay(webDeps(deps.db, c.get("user")), parsed.data);
+    const result = await readWebDay(webDeps(deps.db, c.get("user")), parsed.data);
     return result.ok ? c.json(result.value) : serviceError(c, result.error);
   });
 

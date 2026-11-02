@@ -30,6 +30,14 @@ export class FixedWindowCounter {
     return { ok: true };
   }
 
+  // The seconds to wait when the key is already at its limit, without counting a hit.
+  blocked(key: string, limit: number): number | undefined {
+    const time = this.now();
+    const window = this.windows.get(key);
+    if (!window || window.expiresAt <= time || window.count < limit) return undefined;
+    return Math.ceil((window.expiresAt - time) / 1000);
+  }
+
   // Expired entries go first; if the map is still full, the oldest insertion goes.
   private evict(time: number) {
     for (const [key, window] of this.windows) if (window.expiresAt <= time) this.windows.delete(key);

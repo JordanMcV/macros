@@ -2,6 +2,7 @@ export const PACKAGE = "@macros/shared";
 
 export * from "./dates.ts";
 export * from "./goals.ts";
+export * from "./health.ts";
 export * as mcpSchemas from "./mcp/common.ts";
 export * from "./mcp/tools.ts";
 export * as normalisers from "./normalisers/index.ts";

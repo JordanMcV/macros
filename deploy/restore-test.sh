@@ -135,9 +135,11 @@ after="$(psql_at -c "
   union all
   select 'no active grants left|' || (count(*) = 0) || '|' || count(*) || ' active' from oauth_grants where revoked_at is null
   union all
-  select 'no refresh tokens left|' || (count(*) = 0) || '|' || count(*) || ' tokens' from oauth_refresh_token")" \
+  select 'no refresh tokens left|' || (count(*) = 0) || '|' || count(*) || ' tokens' from oauth_refresh_token
+  union all
+  select 'no Health export tokens left|' || (count(*) = 0) || '|' || count(*) || ' live' from health_tokens where revoked_at is null")" \
   || die "the post-revocation query failed"
-check_rows 3 "${after}"
+check_rows 4 "${after}"
 
 if [ ${#FAILURES[@]} -gt 0 ]; then
   printf '\nRESTORE TEST: FAIL (%d): %s\n' "${#FAILURES[@]}" "${FAILURES[*]}"

@@ -51,8 +51,10 @@ export function routeAllowlist(entries: readonly string[]): MiddlewareHandler {
   };
 }
 
-// Server-to-server endpoints, authenticated by client credentials, PKCE, or a bearer token.
-const CROSS_SITE_ALLOWED = new Set(["/oauth2/token", "/oauth2/revoke", "/mcp"]);
+// Server-to-server endpoints, authenticated by client credentials, PKCE, or a bearer token. The
+// Health export claim comes from Apple Shortcuts, which sends no browser headers, and accepts no
+// cookies (SDD 12.3).
+const CROSS_SITE_ALLOWED = new Set(["/oauth2/token", "/oauth2/revoke", "/mcp", "/api/health-export/claim"]);
 // GETs that write state: this one stores a challenge row and replaces the challenge cookie.
 const STATE_CHANGING_GETS = new Set(["/passkey/generate-authenticate-options"]);
 

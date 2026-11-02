@@ -1,4 +1,4 @@
-import type { BasisSnapshot, NutrientKey, NutrientMeta, ResolvedAmount } from "@macros/shared";
+import type { BasisSnapshot, HealthTotals, NutrientKey, NutrientMeta, ResolvedAmount } from "@macros/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -178,6 +178,16 @@ const nutrientColumns = () => ({
 
 const finiteNonNegative = (column: AnyPgColumn): SQL => sql`${column} >= 0 and ${column} < 'Infinity'`;
 const finitePositive = (column: AnyPgColumn): SQL => sql`${column} > 0 and ${column} < 'Infinity'`;
+
+// Each value of day_records.health_totals is a JSON number of at least 0, or JSON null.
+const healthValues = (column: AnyPgColumn): SQL =>
+  sql.join(
+    ["energy_kcal", "protein_g", "carbohydrate_g", "fat_g"].map(
+      (key) =>
+        sql`(jsonb_typeof(${column} -> ${sql.raw(`'${key}'`)}) = 'null' or (jsonb_typeof(${column} -> ${sql.raw(`'${key}'`)}) = 'number' and (${column} ->> ${sql.raw(`'${key}'`)})::numeric >= 0))`,
+    ),
+    sql` and `,
+  );
 
 const nutrientChecks = (
   prefix: string,
@@ -514,6 +524,11 @@ export const dayRecords = pgTable(
     notes: text("notes"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     editedAfterCompletion: boolean("edited_after_completion").notNull().default(false),
+    // The Apple Health export (SDD 12.3): when a claim handed the day out, the four values it handed
+    // out, and the sample time it gave. All three are null until a claim, and "Send again" clears them.
+    healthClaimedAt: timestamp("health_claimed_at", { withTimezone: true }),
+    healthTotals: jsonb("health_totals").$type<HealthTotals>(),
+    healthAt: timestamp("health_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -521,6 +536,43 @@ export const dayRecords = pgTable(
     check("day_records_water_ml_check", finiteNonNegative(table.waterMl)),
     check("day_records_exercise_kcal_check", finiteNonNegative(table.exerciseKcal)),
     check("day_records_notes_check", sql`length(${table.notes}) <= 2000`),
+    check(
+      "day_records_health_check",
+      sql`(${table.healthClaimedAt} is null) = (${table.healthTotals} is null) and (${table.healthClaimedAt} is null) = (${table.healthAt} is null)`,
+    ),
+    // Exactly the four keys, each a non-negative number or null (shared/src/health.ts).
+    check(
+      "day_records_health_totals_check",
+      sql`${table.healthTotals} is null or (jsonb_typeof(${table.healthTotals}) = 'object' and ${table.healthTotals} ?& array['energy_kcal', 'protein_g', 'carbohydrate_g', 'fat_g'] and ${table.healthTotals} - array['energy_kcal', 'protein_g', 'carbohydrate_g', 'fat_g'] = '{}'::jsonb and ${healthValues(table.healthTotals)})`,
+    ),
+  ],
+);
+
+// A Health export token (SDD 12.3). Only the SHA-256 digest of the token is stored. It is live while
+// it is not revoked and its auth epoch is the user's, so recovery and suspension end it for good.
+// It never claims a day before start_date.
+export const healthTokens = pgTable(
+  "health_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tokenDigest: text("token_digest").notNull().unique(),
+    label: text("label").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("health_tokens_token_digest_check", sql`${table.tokenDigest} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "health_tokens_label_check",
+      sql`length(${table.label}) between 1 and 100 and ${table.label} = btrim(${table.label})`,
+    ),
+    index("health_tokens_user_id_idx").on(table.userId),
   ],
 );
 

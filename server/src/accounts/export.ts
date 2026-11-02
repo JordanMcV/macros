@@ -7,6 +7,7 @@ import {
   foodServings,
   foods,
   goals,
+  healthTokens,
   oauthGrants,
   passkey,
   savedMealItems,
@@ -102,11 +103,28 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
         notes: dayRecords.notes,
         completed_at: dayRecords.completedAt,
         edited_after_completion: dayRecords.editedAfterCompletion,
+        health_claimed_at: dayRecords.healthClaimedAt,
+        health_totals: dayRecords.healthTotals,
+        health_at: dayRecords.healthAt,
         created_at: dayRecords.createdAt,
       })
       .from(dayRecords)
       .where(eq(dayRecords.userId, userId))
       .orderBy(asc(dayRecords.localDate)),
+  // Revoked tokens too. Never the token or its digest.
+  health_tokens: (db, userId) =>
+    db
+      .select({
+        id: healthTokens.id,
+        label: healthTokens.label,
+        start_date: healthTokens.startDate,
+        created_at: healthTokens.createdAt,
+        last_used_at: healthTokens.lastUsedAt,
+        revoked_at: healthTokens.revokedAt,
+      })
+      .from(healthTokens)
+      .where(eq(healthTokens.userId, userId))
+      .orderBy(asc(healthTokens.createdAt), asc(healthTokens.id)),
   goals: (db, userId) =>
     db
       .select({

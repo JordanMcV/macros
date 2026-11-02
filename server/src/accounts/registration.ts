@@ -15,6 +15,7 @@ import type { Db } from "../db/client.ts";
 import { UNIQUE_VIOLATION } from "../db/errors.ts";
 import { retryOnConflict } from "../db/retry.ts";
 import { accountLinks, passkey, session, user, userProfiles } from "../db/schema.ts";
+import { revokeAllHealthTokens } from "../health/tokens.ts";
 import { type Listener, requireJson } from "../http/edge.ts";
 import { describeError, errorCodeOf, log } from "../log.ts";
 import { type ContextToken, signContextToken, verifyContextToken } from "./context-token.ts";
@@ -232,13 +233,15 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     throw new RedemptionError(409, "invalid_link");
   }
   if (link.kind === "recovery") {
-    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, and open device links all go,
+    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, Health export tokens, and open
+    // device links all go,
     // and the new epoch makes anything already in flight for this account useless.
     await bumpEpoch(tx, token.sub);
     await tx.delete(passkey).where(eq(passkey.userId, token.sub));
     await lockUserTokenRows(tx, token.sub);
     await tx.delete(session).where(eq(session.userId, token.sub));
     await revokeAllGrants(tx, token.sub, "recovery");
+    await revokeAllHealthTokens(tx, token.sub);
     await tx
       .update(accountLinks)
       .set({ consumedAt: sql`now()` })

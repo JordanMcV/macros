@@ -22,8 +22,14 @@ import { collectExport, EXPORT_TRANSACTION, renderExport } from "./export.ts";
 
 const CHALLENGE_LIFETIME_MS = 2 * 60 * 1000;
 
-// SDD 9.1: actions that need a fresh passkey assertion. "export" is reserved for M2.
-export const STEP_UP_ACTIONS = ["device_link.create", "passkey.remove", "grant.revoke", "export"] as const;
+// SDD 9.1 and 12.3: actions that need a fresh passkey assertion.
+export const STEP_UP_ACTIONS = [
+  "device_link.create",
+  "passkey.remove",
+  "grant.revoke",
+  "export",
+  "health_token.create",
+] as const;
 export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 
 export const stepUpScope = (action: StepUpAction, target?: string) => `${action}:${target ?? ""}`;

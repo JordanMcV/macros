@@ -9,6 +9,7 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { retryOnConflict } from "../db/retry.ts";
 import { accountLinks, auditEvents, session, userProfiles } from "../db/schema.ts";
+import { revokeAllHealthTokens } from "../health/tokens.ts";
 import { requireJson } from "../http/edge.ts";
 import { requireUser, type SessionEnv, type SessionUser } from "../http/session.ts";
 import { log } from "../log.ts";
@@ -90,7 +91,7 @@ async function lockTargetAndAdmins(tx: Tx, targetId: string) {
   return rows.find((row) => row.userId === targetId);
 }
 
-// Suspension: sessions end, grants are revoked, and the epoch moves, so nothing authenticated
+// Suspension: sessions end, grants and Health export tokens are revoked, and the epoch moves, so nothing authenticated
 // before it (a sign-in or a code exchange in flight) survives. Re-enabling does not bring them
 // back; the user signs in and reconnects apps again.
 export async function disableUser(
@@ -125,6 +126,7 @@ export async function disableUser(
       await lockUserTokenRows(tx, targetId);
       await tx.delete(session).where(eq(session.userId, targetId));
       await revokeAllGrants(tx, targetId, "suspended", actorIdOf(actor));
+      await revokeAllHealthTokens(tx, targetId);
       await audit(tx, {
         kind: "account.disabled",
         userId: targetId,

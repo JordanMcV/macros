@@ -8,6 +8,7 @@ import { stepUpRoutes } from "./accounts/step-up.ts";
 import { diaryRoutes } from "./api/diary.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
+import { healthClaimRoutes, healthRoutes } from "./api/health.ts";
 import { reportRoutes } from "./api/reports.ts";
 import { savedMealRoutes } from "./api/saved-meals.ts";
 import { settleExchange } from "./auth/grants.ts";
@@ -25,6 +26,7 @@ import {
   routeAllowlist,
 } from "./http/edge.ts";
 import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
+import { FixedWindowCounter } from "./http/rate.ts";
 import { htmlSecurityHeaders, mountSpa } from "./http/spa.ts";
 import type { GateDeps } from "./mcp/gate.ts";
 import { mcpRoute } from "./mcp/route.ts";
@@ -82,6 +84,8 @@ export const PUBLIC_ROUTES = [
   "/api/goals",
   "/api/goals/impact",
   "/api/reports",
+  // The Apple Health shortcut, with a Health export token only (SDD 12.3).
+  "/api/health-export/claim",
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -89,7 +93,11 @@ const MAX_IN_FLIGHT = 64;
 
 // Middleware instances shared by both listeners, so the caps count the whole process.
 export function createEdge(maxInFlight = MAX_IN_FLIGHT) {
-  return { concurrency: concurrencyLimit(maxInFlight), perIp: rateLimit(PER_IP_RULES) };
+  return {
+    concurrency: concurrencyLimit(maxInFlight),
+    perIp: rateLimit(PER_IP_RULES),
+    healthClaims: new FixedWindowCounter(),
+  };
 }
 export type Edge = ReturnType<typeof createEdge>;
 
@@ -134,6 +142,8 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", savedMealRoutes(deps));
   app.route("/", goalRoutes(deps));
   app.route("/", reportRoutes(deps));
+  app.route("/", healthRoutes(deps));
+  app.route("/", healthClaimRoutes(deps));
   mountSpa(app, listener, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));

@@ -6,6 +6,9 @@ BEGIN;
 UPDATE user_profiles SET auth_epoch = auth_epoch + 1;
 DELETE FROM session;
 UPDATE oauth_grants SET revoked_at = now(), revoked_reason = 'restore' WHERE revoked_at IS NULL;
+-- Apple Health export tokens (SDD 12.3). A new token starts at its creation date, so days that were
+-- sent after the backup are never sent twice. A dump from before migration 0019 has no such table.
+DO $$ BEGIN IF to_regclass('public.health_tokens') IS NOT NULL THEN UPDATE health_tokens SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$;
 DELETE FROM oauth_refresh_token;
 DELETE FROM oauth_access_token;
 DELETE FROM oauth_consent;

@@ -20,8 +20,8 @@ that nothing authenticated against the old database survives the restore.
    - The audit trail is present.
 5. From M2, it also checks that diary entries and servings point at existing foods. Until those
    tables exist, the script prints `skip`.
-6. It runs `deploy/restore/revoke-restored-auth.sql`, then checks that no session, active grant, or
-   refresh token is left.
+6. It runs `deploy/restore/revoke-restored-auth.sql`, then checks that no session, active grant,
+   refresh token, or live Health export token is left.
 7. It prints `RESTORE TEST: PASS` or `RESTORE TEST: FAIL` with the failed checks, and exits 0 or 1.
 8. It removes the isolated project and its volume, unless you pass `--keep`.
 
@@ -46,10 +46,11 @@ the server starts. It does the following in one transaction:
 - Moves every user's auth epoch.
 - Deletes all sessions, refresh tokens, access tokens, consents, pending authorization codes,
   and step-up challenges.
-- Revokes every grant.
+- Revokes every grant and every Apple Health export token.
 - Expires open invite, device, and recovery links.
 
-Users then sign in again and reconnect Claude or ChatGPT. Passkeys and JWKS signing keys are
+Users then sign in again and reconnect Claude or ChatGPT. Each person also creates a new Health
+export token and puts it in their shortcut (runbook, "Apple Health export"). Passkeys and JWKS signing keys are
 kept, so existing passkeys still work.
 
 ```

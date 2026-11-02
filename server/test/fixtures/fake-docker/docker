@@ -42,6 +42,7 @@ REVOCATION=(
   "UPDATE user_profiles SET auth_epoch = auth_epoch + 1;"
   "DELETE FROM session;"
   "UPDATE oauth_grants SET revoked_at = now(), revoked_reason = 'restore' WHERE revoked_at IS NULL;"
+  "DO \$\$ BEGIN IF to_regclass('public.health_tokens') IS NOT NULL THEN UPDATE health_tokens SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END \$\$;"
   "DELETE FROM oauth_refresh_token;"
   "DELETE FROM oauth_access_token;"
   "DELETE FROM oauth_consent;"
@@ -75,7 +76,7 @@ if [ "${#args[@]}" -ge 5 ] && [ "${args[0]}" = compose ] && [ "${args[1]}" = --p
   elif [ "${#args[@]}" -eq 18 ] && tail_is 5 "${PSQL[@]}" -c "${args[17]}"; then
     # Exactly one SQL argument after -c.
     if [[ "${args[17]}" =~ ^select\ to_regclass\(\'public\.[a-z_]+\'\)\ is\ not\ null$ ]]; then phase=probe
-    elif [[ "${args[17]}" == *"no sessions left"*"no active grants left"*"no refresh tokens left"* ]]; then
+    elif [[ "${args[17]}" == *"no sessions left"*"no active grants left"*"no refresh tokens left"*"no Health export tokens left"* ]]; then
       phase=verify
     fi
   fi
@@ -110,6 +111,6 @@ case "${phase}" in
   checks)
     for name in one two three four five six; do printf '%s|true|ok\n' "${name}"; done | head -n "${FAKE_CHECK_ROWS:-6}" ;;
   probe) printf 'f\n' ;;
-  verify) printf 'no sessions left|true|0 sessions\nno active grants left|true|0 active\nno refresh tokens left|true|0 tokens\n' ;;
+  verify) printf 'no sessions left|true|0 sessions\nno active grants left|true|0 active\nno refresh tokens left|true|0 tokens\nno Health export tokens left|true|0 live\n' ;;
 esac
 exit 0
