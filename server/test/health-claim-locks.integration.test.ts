@@ -113,7 +113,6 @@ describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under con
     await complete(userId, "2026-10-01");
     const token = await issueToken(userId);
     const revoke = holding(async (tx) => {
-      await lockProfile(tx, userId);
       expect(await revokeHealthToken(tx, userId, token.id)).toBe(true);
     });
     await revoke.holdingLocks;
@@ -129,6 +128,26 @@ describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under con
     expect(record?.healthClaimedAt).toBeNull();
     const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.id, token.id));
     expect(row?.lastUsedAt).toBeNull();
+  });
+
+  it("makes a revocation wait for a claim that holds the profile lock", async () => {
+    const userId = await member();
+    const token = await issueToken(userId);
+    // The first step of a claim: the profile lock, held until the claim commits.
+    const claiming = holding(async (tx) => {
+      await lockProfile(tx, userId);
+    });
+    await claiming.holdingLocks;
+    let revoked = false;
+    const revoking = revokeHealthToken(database.db, userId, token.id).then((result) => {
+      revoked = result;
+      return result;
+    });
+    await competitorWaiting();
+    expect(revoked).toBe(false);
+    claiming.release();
+    await claiming.done;
+    expect(await revoking).toBe(true);
   });
 
   it("waits for a diary write on the day, then hands out the totals with that write", async () => {

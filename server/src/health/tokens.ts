@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "../audit.ts";
+import { lockProfile } from "../auth/epoch.ts";
 import type { Db } from "../db/client.ts";
 import { healthTokens, userProfiles } from "../db/schema.ts";
 
@@ -82,22 +83,25 @@ export async function hasLiveHealthToken(db: Pick<Db, "select">, userId: string)
   return row !== undefined;
 }
 
-// Under the profile lock, which a claim also takes, so a claim that has not passed its token check
-// when this commits sees the revocation.
-export async function revokeHealthToken(tx: Tx, userId: string, id: string): Promise<boolean> {
-  const [row] = await tx
-    .update(healthTokens)
-    .set({ revokedAt: sql`now()` })
-    .where(and(eq(healthTokens.id, id), eq(healthTokens.userId, userId), isNull(healthTokens.revokedAt)))
-    .returning({ id: healthTokens.id });
-  if (!row) return false;
-  await audit(tx, {
-    kind: "account.health_token_revoked",
-    userId,
-    actorId: userId,
-    meta: { health_export_id: id },
+// Under the profile lock, which a claim also takes: a claim in progress finishes first, and a claim
+// that has not passed its token check when this commits sees the revocation.
+export function revokeHealthToken(db: Pick<Db, "transaction">, userId: string, id: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lockProfile(tx, userId);
+    const [row] = await tx
+      .update(healthTokens)
+      .set({ revokedAt: sql`now()` })
+      .where(and(eq(healthTokens.id, id), eq(healthTokens.userId, userId), isNull(healthTokens.revokedAt)))
+      .returning({ id: healthTokens.id });
+    if (!row) return false;
+    await audit(tx, {
+      kind: "account.health_token_revoked",
+      userId,
+      actorId: userId,
+      meta: { health_export_id: id },
+    });
+    return true;
   });
-  return true;
 }
 
 // Recovery and suspension: the epoch change already ends every token; this also marks them revoked,

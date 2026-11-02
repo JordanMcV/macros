@@ -4,7 +4,6 @@ import { z } from "zod";
 import { StepUpError, stepUpScope, withStepUp } from "../accounts/step-up.ts";
 import type { Edge } from "../app.ts";
 import type { Auth } from "../auth/auth.ts";
-import { lockProfile } from "../auth/epoch.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { claimHealthDay, clearHealthClaim, findHealthToken } from "../health/claim.ts";
@@ -97,11 +96,7 @@ export function healthRoutes(deps: Deps) {
     const user = c.get("user");
     const id = c.req.param("id");
     if (!mcpSchemas.id.safeParse(id).success) return c.json({ error: "not_found" }, 404);
-    const revoked = await db.transaction(async (tx) => {
-      await lockProfile(tx, user.id);
-      return revokeHealthToken(tx, user.id, id);
-    });
-    if (!revoked) return c.json({ error: "not_found" }, 404);
+    if (!(await revokeHealthToken(db, user.id, id))) return c.json({ error: "not_found" }, 404);
     log.info("[Health] Export token revoked", { health_export_id: id });
     return c.json({ revoked: true });
   });
