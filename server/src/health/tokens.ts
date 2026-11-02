@@ -73,14 +73,15 @@ export function listHealthTokens(db: Pick<Db, "select">, userId: string) {
     .orderBy(asc(healthTokens.createdAt), asc(healthTokens.id));
 }
 
-export async function hasLiveHealthToken(db: Pick<Db, "select">, userId: string): Promise<boolean> {
+// The earliest start date of the user's live tokens, or null without one. A claimed day on or after
+// it can be handed out again.
+export async function earliestLiveStart(db: Pick<Db, "select">, userId: string): Promise<string | null> {
   const [row] = await db
-    .select({ id: healthTokens.id })
+    .select({ start: sql<string | null>`min(${healthTokens.startDate})::text` })
     .from(healthTokens)
     .innerJoin(userProfiles, eq(userProfiles.userId, healthTokens.userId))
-    .where(and(eq(healthTokens.userId, userId), live))
-    .limit(1);
-  return row !== undefined;
+    .where(and(eq(healthTokens.userId, userId), live));
+  return row?.start ?? null;
 }
 
 // Under the profile lock, which a claim also takes: a claim in progress finishes first, and a claim

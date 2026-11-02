@@ -10,7 +10,7 @@ import { diaryService } from "../src/diary/service.ts";
 import { claimHealthDay } from "../src/health/claim.ts";
 import {
   createHealthToken,
-  hasLiveHealthToken,
+  earliestLiveStart,
   healthTokenDigest,
   listHealthTokens,
   newHealthToken,
@@ -292,7 +292,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       for (let index = 0; index < 3; index += 1) await issueToken(userId);
       await database.db.update(userProfiles).set({ authEpoch: 1 }).where(eq(userProfiles.userId, userId));
       expect(await listHealthTokens(database.db, userId)).toEqual([]);
-      expect(await hasLiveHealthToken(database.db, userId)).toBe(false);
+      expect(await earliestLiveStart(database.db, userId)).toBeNull();
       const created = await database.db.transaction(async (tx) => {
         const [profile] = await tx.select().from(userProfiles).where(eq(userProfiles.userId, userId));
         return createHealthToken(tx, profile!, { label: "New iPhone", startDate: "2026-10-01" });
@@ -301,7 +301,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect(await listHealthTokens(database.db, userId)).toEqual([
         expect.objectContaining({ label: "New iPhone", start_date: "2026-10-01" }),
       ]);
-      expect(await hasLiveHealthToken(database.db, userId)).toBe(true);
+      expect(await earliestLiveStart(database.db, userId)).toBe("2026-10-01");
     });
 
     it("needs a session and a same-origin request", async () => {
@@ -514,7 +514,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
   });
 
   describe("rate limits", () => {
-    it("limits requests without a valid token per IP, and then refuses a valid token from that IP", async () => {
+    it("limits requests without a live token per IP, and never locks a live token out of that IP", async () => {
       const { userId } = await member();
       const { token } = await issueToken(userId);
       const ip = nextIp();
@@ -526,8 +526,50 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       const limited = await claim(stack.publicApp, "abc", {}, { ip });
       expect(limited.status).toBe(429);
       expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect((await claim(stack.publicApp, token, {}, { ip })).status).toBe(200);
+      expect((await claim(stack.publicApp, randomBytes(32).toString("base64url"), {}, { ip })).status).toBe(
+        429,
+      );
+    });
+
+    it("counts a revoked token against the IP, not as an accepted request", async () => {
+      const { userId } = await member();
+      const { token, row } = await issueToken(userId);
+      await database.db
+        .update(healthTokens)
+        .set({ revokedAt: new Date() })
+        .where(eq(healthTokens.id, row.id));
+      const ip = nextIp();
+      for (let attempt = 0; attempt < HEALTH_CLAIM_LIMITS.unauthenticated.limit; attempt += 1) {
+        expect((await claim(stack.publicApp, token, {}, { ip })).status).toBe(401);
+      }
       expect((await claim(stack.publicApp, token, {}, { ip })).status).toBe(429);
-      expect((await claim(stack.publicApp, token, {}, { ip: nextIp() })).status).toBe(200);
+    });
+
+    it("does not count requests refused for authentication against the token's quota", async () => {
+      const { userId } = await member();
+      const { token } = await issueToken(userId);
+      await database.db
+        .update(userProfiles)
+        .set({ disabledAt: new Date() })
+        .where(eq(userProfiles.userId, userId));
+      for (let attempt = 0; attempt < HEALTH_CLAIM_LIMITS.token.limit; attempt += 1) {
+        expect((await claim(stack.publicApp, token, { test: true })).status).toBe(401);
+      }
+      await database.db.update(userProfiles).set({ disabledAt: null }).where(eq(userProfiles.userId, userId));
+      expect((await claim(stack.publicApp, token, { test: true })).status).toBe(200);
+    });
+
+    it("does not count a refused body against the token's quota", async () => {
+      const { userId } = await member();
+      const { token } = await issueToken(userId);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        expect((await claim(stack.publicApp, token, "{not json")).status).toBe(400);
+      }
+      for (let attempt = 0; attempt < HEALTH_CLAIM_LIMITS.token.limit; attempt += 1) {
+        expect((await claim(stack.publicApp, token, { test: true })).status).toBe(200);
+      }
+      expect((await claim(stack.publicApp, token, { test: true })).status).toBe(429);
     });
 
     it("does not count accepted requests against the IP", async () => {
@@ -792,6 +834,45 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect((await browser.json("/api/diary/days/2026-07-32/health-resend", {})).status).toBe(400);
       expect((await stack.browser().json("/api/diary/days/2026-07-02/health-resend", {})).status).toBe(401);
     });
+
+    it("refuses a day that no live token would hand out again, and says so in the day view", async () => {
+      const { userId, browser } = await signedIn();
+      await complete(userId, "2026-07-03");
+      const old = await issueToken(userId, "2026-01-01");
+      expect((await claim(stack.publicApp, old.token)).body.day.date).toBe("2026-07-03");
+      // The phone is replaced: the old token goes, and the new one starts after the day.
+      await database.db
+        .update(healthTokens)
+        .set({ revokedAt: new Date() })
+        .where(eq(healthTokens.id, old.row.id));
+      await issueToken(userId, "2026-07-04");
+      const health = async () => (await browser.json("/api/diary/days/2026-07-03")).body.health;
+      expect(await health()).toMatchObject({ has_live_token: true, resendable: false });
+
+      const refused = await browser.json("/api/diary/days/2026-07-03/health-resend", {});
+      expect(refused.status).toBe(409);
+      expect(refused.body.error).toBe("no_covering_token");
+      expect((await dayRow(userId, "2026-07-03"))?.healthClaimedAt).toBeInstanceOf(Date);
+
+      // A token that starts on the day covers it.
+      await issueToken(userId, "2026-07-03");
+      expect(await health()).toMatchObject({ resendable: true });
+      expect((await browser.json("/api/diary/days/2026-07-03/health-resend", {})).status).toBe(200);
+    });
+
+    it("refuses when the user has no live token at all", async () => {
+      const { userId, browser } = await signedIn();
+      await complete(userId, "2026-07-05");
+      const { token, row } = await issueToken(userId);
+      expect((await claim(stack.publicApp, token)).body.day.date).toBe("2026-07-05");
+      await database.db
+        .update(healthTokens)
+        .set({ revokedAt: new Date() })
+        .where(eq(healthTokens.id, row.id));
+      expect((await browser.json("/api/diary/days/2026-07-05/health-resend", {})).body.error).toBe(
+        "no_covering_token",
+      );
+    });
   });
 
   describe("day view status", () => {
@@ -805,6 +886,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
         claimed_at: null,
         changed_since_claim: false,
         has_live_token: false,
+        resendable: false,
       });
 
       const { token, id } = (
@@ -814,6 +896,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
         claimed_at: null,
         changed_since_claim: false,
         has_live_token: true,
+        resendable: false,
       });
       expect((await claim(stack.publicApp, token)).body.day.date).toBe(date);
       const claimedAt = (await dayRow(userId, date))?.healthClaimedAt?.toISOString();
@@ -821,6 +904,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
         claimed_at: claimedAt,
         changed_since_claim: false,
         has_live_token: true,
+        resendable: true,
       });
 
       // Exercise is not exported, and 0.01 g of bread moves no value at 0.1.
@@ -844,7 +928,11 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect((await day()).health.changed_since_claim).toBe(true);
 
       await browser.json(`/api/account/health-tokens/${id}/revoke`, {});
-      expect((await day()).health).toMatchObject({ claimed_at: claimedAt, has_live_token: false });
+      expect((await day()).health).toMatchObject({
+        claimed_at: claimedAt,
+        has_live_token: false,
+        resendable: false,
+      });
     });
 
     it("leaves get_day without the Health status", async () => {

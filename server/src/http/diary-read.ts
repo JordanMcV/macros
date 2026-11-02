@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { nutrientsOf, presentEntry, presentTotals } from "../diary/present.ts";
 import type { DiaryError } from "../diary/service.ts";
 import { type HealthStatus, healthStatus } from "../health/claim.ts";
-import { hasLiveHealthToken } from "../health/tokens.ts";
+import { earliestLiveStart } from "../health/tokens.ts";
 import type { DayRecord, Entry } from "../repository/diary.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
 
@@ -58,8 +58,8 @@ export async function readWebDay(
   deps: DiaryReadDeps,
   input: { date: string },
 ): Promise<Result<DayOutput & { health: HealthStatus }, DiaryError>> {
-  const result = await readDayWith(deps, input, async (tx, entries, record) =>
-    healthStatus(record, entries, await hasLiveHealthToken(tx, deps.scope.userId)),
+  const result = await readDayWith(deps, input, async (tx, date, entries, record) =>
+    healthStatus(date, record, entries, await earliestLiveStart(tx, deps.scope.userId)),
   );
   return result.ok ? { ok: true, value: { ...result.value.day, health: result.value.extra } } : result;
 }
@@ -67,7 +67,7 @@ export async function readWebDay(
 async function readDayWith<X>(
   deps: DiaryReadDeps,
   input: { date: string; time_zone?: string | undefined },
-  extra: (tx: Executor, entries: Entry[], record: DayRecord | null) => Promise<X>,
+  extra: (tx: Executor, date: string, entries: Entry[], record: DayRecord | null) => Promise<X>,
 ): Promise<Result<{ day: DayOutput; extra: X }, DiaryError>> {
   const resolved = resolveDate(input.date, deps.now(), input.time_zone ?? deps.timeZone);
   if (!resolved.ok) return { ok: false, error: { ...resolved.error } };
@@ -85,7 +85,12 @@ async function readDayWith<X>(
       const data = dataFor(tx, deps.scope);
       const entries = await data.entries.listForDates(date, date);
       const record = await data.days.get(date);
-      return { entries, record, goals: await data.goals.list(), more: await extra(tx, entries, record) };
+      return {
+        entries,
+        record,
+        goals: await data.goals.list(),
+        more: await extra(tx, date, entries, record),
+      };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

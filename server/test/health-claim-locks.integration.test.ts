@@ -68,19 +68,33 @@ describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under con
     hold: (tx: Parameters<Parameters<TestDatabase["db"]["transaction"]>[0]>[0]) => Promise<void>,
   ) => {
     let release = () => {};
-    let ready = () => {};
+    let ready = (_xid: string) => {};
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const holdingLocks = new Promise<void>((resolve) => {
+    // Resolves with the holder's transaction id once it holds its locks.
+    const holdingLocks = new Promise<string>((resolve) => {
       ready = resolve;
     });
     const done = database.db.transaction(async (tx) => {
       await hold(tx);
-      ready();
+      const result = await tx.execute(sql`select pg_current_xact_id()::text as xid`);
+      ready(String((result as unknown as { rows: Array<{ xid: string }> }).rows[0]?.xid));
       await released;
     });
     return { holdingLocks, release, done };
+  };
+
+  // Waits until another session waits for the transaction `xid` to end.
+  const waitingOn = async (xid: string) => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const result = await database.db.execute(
+        sql`select count(*)::int as waiting from pg_locks where locktype = 'transactionid' and not granted and transactionid::text = ${xid}`,
+      );
+      if (((result as unknown as { rows: Array<{ waiting: number }> }).rows[0]?.waiting ?? 0) > 0) return;
+      await pause(25);
+    }
+    throw new Error(`Nothing waited on transaction ${xid}`);
   };
 
   // Waits until another session is blocked on a lock, so the release is never early.
@@ -216,5 +230,58 @@ describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under con
       .from(dayRecords)
       .where(and(eq(dayRecords.userId, userId), isNotNull(dayRecords.healthClaimedAt)));
     expect(claimed).toEqual([]);
+  });
+
+  it("releases a day it passed over before it waits for another, so it never holds two day locks", async () => {
+    const userId = await member();
+    // The 10th has a record but is not ready; the 12th is completed, so the claim picks it first.
+    const water = await diary(userId).setDay({
+      idempotency_key: idempotencyKey(),
+      date: "2026-10-10",
+      water_ml: 250,
+    });
+    expect(water.ok).toBe(true);
+    await complete(userId, "2026-10-12");
+    const token = await issueToken(userId);
+
+    // Another write holds the 10th, as an entry move or an undo would.
+    const earlier = holding(async (tx) => {
+      await dataFor(tx, scopeOf(userId)).days.lock(["2026-10-10"]);
+    });
+    const earlierXid = await earlier.holdingLocks;
+    // A reopen of the 12th that also logs an entry on the 10th, which makes the 10th ready.
+    const reopen = holding(async (tx) => {
+      const data = dataFor(tx, scopeOf(userId));
+      await data.days.lock(["2026-10-12"]);
+      await data.days.upsert("2026-10-12", { completedAt: null, editedAfterCompletion: false });
+      const inserted = await data.entries.insert([
+        {
+          localDate: "2026-10-10",
+          meal: "lunch",
+          foodLabel: "Biscuit",
+          energyKcal: 80,
+          operationId: randomUUID(),
+          resolvedTimeZone: "Europe/London",
+        },
+      ]);
+      expect(inserted.ok).toBe(true);
+    });
+    const reopenXid = await reopen.holdingLocks;
+
+    const claiming = claim(token);
+    await waitingOn(reopenXid);
+    reopen.release();
+    await reopen.done;
+    // The claim found the 12th no longer ready and now waits for the 10th.
+    await waitingOn(earlierXid);
+    const twelfth = await database.db.transaction(async (tx) =>
+      tx.execute(
+        sql`select local_date from day_records where user_id = ${userId} and local_date = '2026-10-12' for update nowait`,
+      ),
+    );
+    expect((twelfth as unknown as { rows: unknown[] }).rows).toHaveLength(1);
+    earlier.release();
+    await earlier.done;
+    expect(await claiming).toMatchObject({ status: "ok", day: { date: "2026-10-10", energy_kcal: 80 } });
   });
 });

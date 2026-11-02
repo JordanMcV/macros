@@ -6,7 +6,7 @@ import type { Edge } from "../app.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
-import { claimHealthDay, clearHealthClaim, findHealthToken } from "../health/claim.ts";
+import { claimHealthDay, clearHealthClaim, findLiveHealthToken } from "../health/claim.ts";
 import {
   createHealthToken,
   HEALTH_TOKEN_FORMAT,
@@ -106,7 +106,18 @@ export function healthRoutes(deps: Deps) {
   app.post("/api/diary/days/:date/health-resend", signedIn, async (c) => {
     const date = c.req.param("date");
     if (!isIsoDate(date)) return c.json({ error: "invalid_date", message: "Use YYYY-MM-DD." }, 400);
-    if (!(await clearHealthClaim(db, c.get("user").id, date))) return c.json({ error: "not_claimed" }, 409);
+    const outcome = await clearHealthClaim(db, c.get("user").id, date);
+    if (outcome === "no_covering_token") {
+      return c.json(
+        {
+          error: "no_covering_token",
+          message:
+            "No live Health export token starts on or before this day, so it would never be sent again.",
+        },
+        409,
+      );
+    }
+    if (outcome === "not_claimed") return c.json({ error: "not_claimed" }, 409);
     log.info("[Health] Claim cleared", { date });
     return c.json({ date, cleared: true });
   });
@@ -131,29 +142,30 @@ export function healthClaimRoutes(deps: Deps) {
     const { unauthenticated, token: perToken } = HEALTH_CLAIM_LIMITS;
     const limited = (retryAfter: number) =>
       c.json({ error: "rate_limited" }, 429, { "retry-after": String(retryAfter) });
+    // Requests without a live token count per IP; once over the limit they get 429 instead of 401.
     const refuse = () => {
       const hit = counter.hit(ipKey, unauthenticated.limit, unauthenticated.windowMs);
       if (!hit.ok) return limited(hit.retryAfter);
       return c.json({ error: "invalid_token" }, 401, { "www-authenticate": 'Bearer error="invalid_token"' });
     };
 
-    const blocked = counter.blocked(ipKey, unauthenticated.limit);
-    if (blocked !== undefined) return limited(blocked);
+    // A live token is governed by its own quota only, so failures from a shared address never lock
+    // its owner out. A malformed header costs no database read.
     const token = bearer(c.req.header("authorization"));
-    const found = token ? await findHealthToken(db, token) : undefined;
+    const found = token ? await findLiveHealthToken(db, token) : undefined;
     if (!found) {
-      log.warn("[Health] Claim without a valid token", { bearer_sent: !!c.req.header("authorization") });
+      log.warn("[Health] Claim without a live token", { bearer_sent: !!c.req.header("authorization") });
       return refuse();
     }
     addLogContext({ user_id: found.userId });
 
+    const parsed = healthClaimRequest.safeParse(await c.req.json().catch(() => undefined));
+    if (!parsed.success) return invalidRequest(c, parsed.error);
     const hit = counter.hit(`token:${found.id}`, perToken.limit, perToken.windowMs);
     if (!hit.ok) {
       log.warn("[Health] Rate limit reached", { health_export_id: found.id });
       return limited(hit.retryAfter);
     }
-    const parsed = healthClaimRequest.safeParse(await c.req.json().catch(() => undefined));
-    if (!parsed.success) return invalidRequest(c, parsed.error);
 
     const outcome = await claimHealthDay(db, found, {
       test: parsed.data.test === true,
