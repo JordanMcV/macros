@@ -8,7 +8,13 @@ import { HEALTH_CLAIM_LIMITS } from "../src/api/health.ts";
 import { auditEvents, dayRecords, healthTokens, userProfiles } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { claimHealthDay } from "../src/health/claim.ts";
-import { healthTokenDigest, newHealthToken } from "../src/health/tokens.ts";
+import {
+  createHealthToken,
+  hasLiveHealthToken,
+  healthTokenDigest,
+  listHealthTokens,
+  newHealthToken,
+} from "../src/health/tokens.ts";
 import { readDay } from "../src/http/diary-read.ts";
 import type { UserScope } from "../src/repository/index.ts";
 import type { SoftAuthenticator } from "./authenticator.ts";
@@ -279,6 +285,23 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
           and(eq(auditEvents.userId, owner.userId), eq(auditEvents.kind, "account.health_token_revoked")),
         );
       expect(events).toEqual([{ meta: { health_export_id: id } }]);
+    });
+
+    it("treats a token from an older auth epoch as gone: not listed, not live, not counted", async () => {
+      const { userId } = await member();
+      for (let index = 0; index < 3; index += 1) await issueToken(userId);
+      await database.db.update(userProfiles).set({ authEpoch: 1 }).where(eq(userProfiles.userId, userId));
+      expect(await listHealthTokens(database.db, userId)).toEqual([]);
+      expect(await hasLiveHealthToken(database.db, userId)).toBe(false);
+      const created = await database.db.transaction(async (tx) => {
+        const [profile] = await tx.select().from(userProfiles).where(eq(userProfiles.userId, userId));
+        return createHealthToken(tx, profile!, { label: "New iPhone", startDate: "2026-10-01" });
+      });
+      expect(created).not.toBe("limit");
+      expect(await listHealthTokens(database.db, userId)).toEqual([
+        expect.objectContaining({ label: "New iPhone", start_date: "2026-10-01" }),
+      ]);
+      expect(await hasLiveHealthToken(database.db, userId)).toBe(true);
     });
 
     it("needs a session and a same-origin request", async () => {
