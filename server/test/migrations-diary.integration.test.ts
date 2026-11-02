@@ -368,9 +368,11 @@ describe.skipIf(!testDatabaseKind)(
       for (const bad of [
         { ...good, salt_g: 1 },
         { energy_kcal: 1, protein_g: 2, carbohydrate_g: 3 },
-        { ...good, fat_g: -1 },
-        { ...good, fat_g: "61.2" },
-        { ...good, fat_g: [61.2] },
+        ...Object.keys(good).flatMap((key) => [
+          { ...good, [key]: -1 },
+          { ...good, [key]: "61.2" },
+          { ...good, [key]: [61.2] },
+        ]),
         [1, 2, 3, 4],
       ]) {
         await expect(claim(totals(bad)), JSON.stringify(bad)).rejects.toThrow();

@@ -829,6 +829,13 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect((await day()).health.changed_since_claim).toBe(false);
       await diary(userId).deleteEntries({ idempotency_key: idempotencyKey(), entry_ids: [crumb] });
 
+      // 0.1 g of bread moves energy from 238 to 238.2 kcal: a change at 0.1, though the day view
+      // still shows 238.
+      const slice = await logBread(userId, date, 0.1);
+      expect((await day()).totals.nutrients.energy_kcal).toEqual({ kind: "complete", value: 238 });
+      expect((await day()).health.changed_since_claim).toBe(true);
+      await diary(userId).deleteEntries({ idempotency_key: idempotencyKey(), entry_ids: [slice] });
+
       const extra = await logBread(userId, date, 10);
       expect((await day()).health.changed_since_claim).toBe(true);
       await diary(userId).deleteEntries({ idempotency_key: idempotencyKey(), entry_ids: [extra] });
