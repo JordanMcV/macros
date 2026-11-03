@@ -8,12 +8,12 @@ case "$command" in
   worker) exec node worker/src/main.ts "$@" ;;
   migrate) exec node server/src/db/migrate.ts "$@" ;;
   recovery-link) exec node server/src/cli/recovery-link.ts "$@" ;;
-  invite | user) exec node server/src/cli/admin.ts "$command" "$@" ;;
+  invite | user | health-token) exec node server/src/cli/admin.ts "$command" "$@" ;;
   sync) exec node server/src/cli/sync.ts "$@" ;;
   reseed) exec node server/src/cli/reseed.ts "$@" ;;
   import) exec node server/src/cli/import.ts "$@" ;;
   *)
-    echo "usage: macros server | worker | migrate | recovery-link <user> | invite <name> | user list | user disable <user> | user enable <user> | sync <command> | reseed off | import cofid <file or ->" >&2
+    echo "usage: macros server | worker | migrate | recovery-link <user> | invite <name> | user list | user disable <user> | user enable <user> | health-token create|list|revoke <user> ... | sync <command> | reseed off | import cofid <file or ->" >&2
     exit 64
     ;;
 esac

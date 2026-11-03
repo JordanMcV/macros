@@ -299,15 +299,29 @@ server, and no day changes.
 
 ### Create a token
 
-1. Open the Account page in macros, go to "Apple Health", and create a token. Give it a label, for
-   example "Jordan's iPhone". Confirm with your passkey.
-2. Keep the start date at today. Choose an earlier date only for days that are not in Health yet:
-   the shortcut sends every ready day from the start date on.
-3. Copy the token. The page shows it once. Put it into the shortcut in the next step, then close the
-   page.
+Create each person's token on host. macros has no web page for tokens.
+
+1. Create the token. Give it a label that names the iPhone:
+
+   ```sh
+   ssh host 'docker exec macros-server-1 macros health-token create Jordan "Jordan'"'"'s iPhone"'
+   ```
+
+   The user is a user id or a display name, as for `macros user`. The token starts at today in the
+   user's time zone. Add a start date (`YYYY-MM-DD`) after the label only for days that are not in
+   Health yet: the shortcut sends every ready day from the start date on.
+2. Copy the token from the output. macros shows it only once. Put it into the shortcut in the next
+   step, then clear the terminal.
 
 Each person uses their own token on their own iPhone. A user can have at most 3 live tokens. Revoke
-a token on the Account page when you replace or lose the iPhone.
+a token when you replace or lose the iPhone:
+
+```sh
+ssh host 'docker exec macros-server-1 macros health-token list Jordan'
+ssh host 'docker exec macros-server-1 macros health-token revoke Jordan <token id>'
+```
+
+The audit log records host-created and host-revoked tokens with `via: host`.
 
 ### Build the setup test shortcut
 
@@ -443,10 +457,10 @@ after you completed the day early. Do the same steps to send the new values.
 
 ### After a database restore
 
-`deploy/restore/revoke-restored-auth.sql` revokes every Health export token. Each person creates a
-new token and pastes it into the shortcut. Days that were sent after the backup look unsent in the
-restored database, but the new token starts at its creation date, so the shortcut does not send them
-again.
+`deploy/restore/revoke-restored-auth.sql` revokes every Health export token. Create a new token for
+each person with `macros health-token create`, and paste it into their shortcut. Days that were
+sent after the backup look unsent in the restored database, but the new token starts at today, so
+the shortcut does not send them again.
 
 ### Checks on each iPhone
 

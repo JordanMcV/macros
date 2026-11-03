@@ -28,7 +28,7 @@ const live = and(isNull(healthTokens.revokedAt), eq(healthTokens.authEpoch, user
 export async function createHealthToken(
   tx: Tx,
   profile: Profile,
-  input: { label: string; startDate: string },
+  input: { label: string; startDate: string; via?: "host" },
 ): Promise<{ token: string; row: HealthToken } | "limit"> {
   const [{ total } = { total: 0 }] = await tx
     .select({ total: count() })
@@ -51,8 +51,13 @@ export async function createHealthToken(
   await audit(tx, {
     kind: "account.health_token_created",
     userId: profile.userId,
-    actorId: profile.userId,
-    meta: { health_export_id: row.id, label: row.label, start_date: row.startDate },
+    actorId: input.via ? null : profile.userId,
+    meta: {
+      health_export_id: row.id,
+      label: row.label,
+      start_date: row.startDate,
+      ...(input.via ? { via: input.via } : {}),
+    },
   });
   return { token, row };
 }
@@ -86,7 +91,12 @@ export async function earliestLiveStart(db: Pick<Db, "select">, userId: string):
 
 // Under the profile lock, which a claim also takes: a claim in progress finishes first, and a claim
 // that has not passed its token check when this commits sees the revocation.
-export function revokeHealthToken(db: Pick<Db, "transaction">, userId: string, id: string): Promise<boolean> {
+export function revokeHealthToken(
+  db: Pick<Db, "transaction">,
+  userId: string,
+  id: string,
+  via?: "host",
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lockProfile(tx, userId);
     const [row] = await tx
@@ -98,8 +108,8 @@ export function revokeHealthToken(db: Pick<Db, "transaction">, userId: string, i
     await audit(tx, {
       kind: "account.health_token_revoked",
       userId,
-      actorId: userId,
-      meta: { health_export_id: id },
+      actorId: via ? null : userId,
+      meta: { health_export_id: id, ...(via ? { via } : {}) },
     });
     return true;
   });

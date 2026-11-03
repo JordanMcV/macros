@@ -1,5 +1,5 @@
-// docker exec <server container> macros invite <display name> | user list | user disable <user> | user enable <user>
-// The web admin pages' actions, with shell access as the authority. They work with ADMIN_ENABLED off.
+// docker exec <server container> macros invite | user | health-token ... (see HOST_ADMIN_USAGE)
+// Admin and token actions with shell access as the authority. They work with ADMIN_ENABLED off.
 import { hostAdminCommand } from "../accounts/host-admin.ts";
 import { loadConfig } from "../config.ts";
 import { createDb } from "../db/client.ts";

@@ -1,8 +1,16 @@
+import { localDate } from "@macros/shared";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { disableUser, enableUser } from "../src/accounts/admin.ts";
 import { hostAdminCommand } from "../src/accounts/host-admin.ts";
-import { accountLinks, auditEvents, oauthGrants, session, userProfiles } from "../src/db/schema.ts";
+import {
+  accountLinks,
+  auditEvents,
+  healthTokens,
+  oauthGrants,
+  session,
+  userProfiles,
+} from "../src/db/schema.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { testConfig } from "./env.ts";
 import { authorize, exchangeCode, fixtureMetadataFetch, redeemLink, seedUser, signIn } from "./flows.ts";
@@ -186,6 +194,114 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
       ["user", "enable", "a", "b"],
       ["user", "remove", "a"],
       ["users", "list"],
+    ])("exits 64 for %j", async (...args) => {
+      expect((await run(...args)).code).toBe(64);
+    });
+  });
+
+  describe("macros health-token", () => {
+    const claimTest = async (token: string) =>
+      (
+        await stack.publicApp.request(
+          "/api/health-export/claim",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+            body: JSON.stringify({ test: true }),
+          },
+          { incoming: { socket: { remoteAddress: "198.18.7.1" } } },
+        )
+      ).status;
+
+    it("prints a working token once, stores only its digest, and records a host audit event", async () => {
+      const { userId } = await seedUser(database.db, { name: "Health One" });
+      const created = await run("health-token", "create", "health one", "Phone", "2026-01-05");
+      expect(created).toMatchObject({ code: 0, err: [] });
+      expect(created.out[0]).toBe('Health export token for Health One, "Phone", from 2026-01-05:');
+      const token = created.out[1] ?? "";
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(await claimTest(token)).toBe(200);
+
+      const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.userId, userId));
+      expect(row).toMatchObject({ label: "Phone", startDate: "2026-01-05", revokedAt: null });
+      expect(row?.tokenDigest).not.toBe(token);
+      const [event] = await auditOf(userId);
+      expect(event).toMatchObject({
+        kind: "account.health_token_created",
+        actorId: null,
+        meta: { health_export_id: row?.id, via: "host" },
+      });
+
+      const listed = await run("health-token", "list", userId);
+      expect(listed.code).toBe(0);
+      expect(listed.out).toEqual([`${row?.id}  from 2026-01-05  never used  Phone`]);
+      expect(listed.out.join("\n")).not.toContain(token);
+    });
+
+    it("starts at today in the user's time zone by default, and refuses a later date", async () => {
+      await seedUser(database.db, { name: "Health Two" });
+      const created = await run("health-token", "create", "Health Two", "Phone");
+      expect(created.code).toBe(0);
+      expect(created.out[0]).toContain(`from ${localDate(new Date(), "Europe/London")}:`);
+      expect(await run("health-token", "create", "Health Two", "Phone", "2999-01-01")).toMatchObject({
+        code: 1,
+        err: ["The start date cannot be after today in the user's time zone."],
+      });
+    });
+
+    it("revokes a token, after which the shortcut gets 401", async () => {
+      const { userId } = await seedUser(database.db, { name: "Health Three" });
+      const token = (await run("health-token", "create", userId, "Phone")).out[1] ?? "";
+      const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.userId, userId));
+      expect(await run("health-token", "revoke", userId, row?.id ?? "")).toMatchObject({ code: 0 });
+      expect(await claimTest(token)).toBe(401);
+      expect(await run("health-token", "list", userId)).toMatchObject({
+        out: ["Health Three has no live Health export tokens."],
+      });
+      expect(await run("health-token", "revoke", userId, row?.id ?? "")).toMatchObject({
+        code: 1,
+        err: [`Health Three has no live token ${row?.id}.`],
+      });
+      expect((await run("health-token", "revoke", userId, "not-an-id")).code).toBe(1);
+      const kinds = (await auditOf(userId)).map((event) => [event.kind, event.actorId, event.meta]);
+      expect(kinds).toContainEqual([
+        "account.health_token_revoked",
+        null,
+        { health_export_id: row?.id, via: "host" },
+      ]);
+    });
+
+    it("refuses a disabled user, a fourth live token, and another user's token", async () => {
+      const { userId } = await seedUser(database.db, { name: "Health Four" });
+      const other = await seedUser(database.db, { name: "Health Five" });
+      for (const label of ["a", "b", "c"]) {
+        expect((await run("health-token", "create", userId, label)).code).toBe(0);
+      }
+      expect(await run("health-token", "create", userId, "d")).toMatchObject({
+        code: 1,
+        err: ["Health Four already has 3 live tokens. Revoke one first."],
+      });
+      const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.userId, userId));
+      expect((await run("health-token", "revoke", other.userId, row?.id ?? "")).code).toBe(1);
+      expect((await run("health-token", "list", userId)).out).toHaveLength(3);
+
+      expect((await run("user", "disable", other.userId)).code).toBe(0);
+      expect(await run("health-token", "create", other.userId, "Phone")).toMatchObject({
+        code: 1,
+        err: ["Health Five is disabled. Enable the user first."],
+      });
+    });
+
+    it.each([
+      ["health-token"],
+      ["health-token", "create", "Sam"],
+      ["health-token", "create", "Sam", " "],
+      ["health-token", "create", "Sam", "Phone", "2026-02-30"],
+      ["health-token", "create", "Sam", "Phone", "2026-01-01", "extra"],
+      ["health-token", "list"],
+      ["health-token", "list", " "],
+      ["health-token", "revoke", "Sam"],
+      ["health-token", "rotate", "Sam"],
     ])("exits 64 for %j", async (...args) => {
       expect((await run(...args)).code).toBe(64);
     });
