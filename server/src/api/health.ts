@@ -11,6 +11,7 @@ import {
   createHealthToken,
   HEALTH_TOKEN_FORMAT,
   healthTokenLabel,
+  healthTokenStart,
   listHealthTokens,
   revokeHealthToken,
 } from "../health/tokens.ts";
@@ -37,7 +38,7 @@ const NO_STORE = { "cache-control": "no-store" };
 
 const createRequest = z.object({
   label: healthTokenLabel,
-  start_date: mcpSchemas.isoDate.optional(),
+  start_date: healthTokenStart.optional(),
 });
 
 // The Health export tokens on the Account page, and "Send to Apple Health again" in the day view.

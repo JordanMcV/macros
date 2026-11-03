@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { mcpSchemas } from "@macros/shared";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { audit } from "../audit.ts";
@@ -14,6 +15,11 @@ export type HealthToken = typeof healthTokens.$inferSelect;
 export const MAX_LIVE_HEALTH_TOKENS = 3;
 
 export const healthTokenLabel = z.string().trim().min(1).max(100);
+// Postgres has no year 0, which the ISO date check accepts.
+export const healthTokenStart = mcpSchemas.isoDate.refine(
+  (date) => date >= "0001-01-01",
+  "Use a date after year 0.",
+);
 
 // 256 random bits, as base64url without padding.
 export const newHealthToken = () => randomBytes(32).toString("base64url");

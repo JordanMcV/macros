@@ -1,4 +1,4 @@
-import { isIsoDate, localDate, mcpSchemas } from "@macros/shared";
+import { localDate, mcpSchemas } from "@macros/shared";
 import { lockProfile } from "../auth/epoch.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -6,6 +6,7 @@ import { userProfiles } from "../db/schema.ts";
 import {
   createHealthToken,
   healthTokenLabel,
+  healthTokenStart,
   listHealthTokens,
   revokeHealthToken,
 } from "../health/tokens.ts";
@@ -143,7 +144,7 @@ async function createToken(query: string, rawLabel: string, rawStart: string | u
     io.err("The label must have 1 to 100 characters.");
     return USAGE_ERROR;
   }
-  if (rawStart !== undefined && !isIsoDate(rawStart)) {
+  if (rawStart !== undefined && !healthTokenStart.safeParse(rawStart).success) {
     io.err("The start date must be a date in the form YYYY-MM-DD.");
     return USAGE_ERROR;
   }

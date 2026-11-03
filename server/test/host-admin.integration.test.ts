@@ -215,6 +215,8 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
 
     it("prints a working token once, stores only its digest, and records a host audit event", async () => {
       const { userId } = await seedUser(database.db, { name: "Health One" });
+      // A live token carries the profile's current epoch, not the default.
+      await database.db.update(userProfiles).set({ authEpoch: 4 }).where(eq(userProfiles.userId, userId));
       const created = await run("health-token", "create", "health one", "Phone", "2026-01-05");
       expect(created).toMatchObject({ code: 0, err: [] });
       expect(created.out[0]).toBe('Health export token for Health One, "Phone", from 2026-01-05:');
@@ -223,13 +225,16 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
       expect(await claimTest(token)).toBe(200);
 
       const [row] = await database.db.select().from(healthTokens).where(eq(healthTokens.userId, userId));
-      expect(row).toMatchObject({ label: "Phone", startDate: "2026-01-05", revokedAt: null });
+      expect(row).toMatchObject({ label: "Phone", startDate: "2026-01-05", revokedAt: null, authEpoch: 4 });
       expect(row?.tokenDigest).not.toBe(token);
-      const [event] = await auditOf(userId);
-      expect(event).toMatchObject({
-        kind: "account.health_token_created",
-        actorId: null,
-        meta: { health_export_id: row?.id, via: "host" },
+      const events = await auditOf(userId);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ kind: "account.health_token_created", actorId: null });
+      expect(events[0]?.meta).toEqual({
+        health_export_id: row?.id,
+        label: "Phone",
+        start_date: "2026-01-05",
+        via: "host",
       });
 
       const listed = await run("health-token", "list", userId);
@@ -297,6 +302,7 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
       ["health-token", "create", "Sam"],
       ["health-token", "create", "Sam", " "],
       ["health-token", "create", "Sam", "Phone", "2026-02-30"],
+      ["health-token", "create", "Sam", "Phone", "0000-01-01"],
       ["health-token", "create", "Sam", "Phone", "2026-01-01", "extra"],
       ["health-token", "list"],
       ["health-token", "list", " "],
@@ -311,7 +317,7 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
 // Real contention needs two connections, which PGlite does not have, so this runs on Postgres only.
 // A transaction holds both admin rows while two host commands start on other connections. Both wait,
 // and the release lets them race.
-describe.skipIf(testDatabaseKind !== "postgres")("the last-admin guard under contention (postgres)", () => {
+describe.skipIf(testDatabaseKind !== "postgres")("host commands under contention (postgres)", () => {
   let database: TestDatabase;
 
   beforeAll(async () => {
@@ -374,6 +380,26 @@ describe.skipIf(testDatabaseKind !== "postgres")("the last-admin guard under con
     );
     expect([...results].sort()).toEqual(["disabled", "last_admin"]);
     expect(await activeAdmins()).toBe(1);
+  });
+
+  it("creates at most 3 live Health export tokens when two creates race", async () => {
+    const { userId } = await seedUser(database.db, { name: "Racer" });
+    const create = (label: string) =>
+      hostAdminCommand(["health-token", "create", userId, label], {
+        db: database.db,
+        config: testConfig(ADMIN_OFF),
+        out: () => {},
+        err: () => {},
+      });
+    expect(await create("a")).toBe(0);
+    expect(await create("b")).toBe(0);
+    const codes = await race([userId], [() => create("c"), () => create("d")]);
+    expect(codes.sort()).toEqual([0, 1]);
+    const [{ live } = { live: 0 }] = await database.db
+      .select({ live: sql<number>`count(*)::int` })
+      .from(healthTokens)
+      .where(and(eq(healthTokens.userId, userId), isNull(healthTokens.revokedAt)));
+    expect(live).toBe(3);
   });
 
   it("keeps an active admin when one admin is enabled while the other is disabled", async () => {
