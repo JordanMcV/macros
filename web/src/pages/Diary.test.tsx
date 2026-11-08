@@ -143,8 +143,8 @@ describe("day view", () => {
 
     await user.click(await screen.findByRole("button", { name: /Brennans wholemeal bread/ }));
     const editor = screen.getByRole("form", { name: "Edit Brennans wholemeal bread" });
-    await user.clear(within(editor).getByLabelText("Count of 1 slice (40 g)"));
-    await user.type(within(editor).getByLabelText("Count of 1 slice (40 g)"), "3");
+    await user.clear(within(editor).getByLabelText("Servings of 1 slice (40 g)"));
+    await user.type(within(editor).getByLabelText("Servings of 1 slice (40 g)"), "3");
     await user.selectOptions(within(editor).getByLabelText("Meal"), "dinner");
     await user.click(within(editor).getByRole("button", { name: "Save" }));
 
@@ -172,8 +172,8 @@ describe("day view", () => {
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: /Porridge oats/ }));
-    await user.clear(screen.getByLabelText("Grams"));
-    await user.type(screen.getByLabelText("Grams"), "60");
+    await user.clear(screen.getByLabelText("Amount in grams"));
+    await user.type(screen.getByLabelText("Amount in grams"), "60");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone changed this entry meanwhile.");
@@ -379,7 +379,7 @@ describe("day view", () => {
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: /Brennans wholemeal bread/ }));
-    const count = screen.getByLabelText("Count of 1 slice (40 g)");
+    const count = screen.getByLabelText("Servings of 1 slice (40 g)");
     await user.clear(count);
     await user.type(count, "3");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -416,14 +416,14 @@ describe("day view", () => {
     const { user } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: /Brennans wholemeal bread/ }));
-    await user.clear(screen.getByLabelText("Count of 1 slice (40 g)"));
-    await user.type(screen.getByLabelText("Count of 1 slice (40 g)"), "3");
+    await user.clear(screen.getByLabelText("Servings of 1 slice (40 g)"));
+    await user.type(screen.getByLabelText("Servings of 1 slice (40 g)"), "3");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("The editor now shows the latest version.");
-    await waitFor(() => expect(screen.getByLabelText("Count of 1 slice (40 g)")).toHaveValue(5));
-    await user.clear(screen.getByLabelText("Count of 1 slice (40 g)"));
-    await user.type(screen.getByLabelText("Count of 1 slice (40 g)"), "6");
+    await waitFor(() => expect(screen.getByLabelText("Servings of 1 slice (40 g)")).toHaveValue(5));
+    await user.clear(screen.getByLabelText("Servings of 1 slice (40 g)"));
+    await user.type(screen.getByLabelText("Servings of 1 slice (40 g)"), "6");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText("Updated Brennans wholemeal bread.");

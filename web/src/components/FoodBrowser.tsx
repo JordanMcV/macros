@@ -110,6 +110,92 @@ function rowEnergy(food: Food) {
 
 const amountValid = (amount: string) => amount.trim() !== "" && Number(amount) > 0;
 
+const UNIT_SUFFIX = { grams: "g", millilitres: "ml" } as const;
+
+// A count of servings in half steps, from 0.5 to 50. Typed values may fall outside the steps.
+export function CountStepper({
+  label,
+  value,
+  invalid,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  invalid?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const labelId = useId();
+  const count = Number(value);
+  const step = (delta: number) => {
+    const next = Math.max(0.5, Math.round(((count || 0) + delta) * 2) / 2);
+    onChange(String(next));
+  };
+
+  return (
+    <div className="field">
+      <span id={labelId} className="field__label">
+        {label}
+      </span>
+      <div className="stepper">
+        <button type="button" aria-label="Fewer servings" onClick={() => step(-0.5)} disabled={count <= 0.5}>
+          −
+        </button>
+        <input
+          aria-labelledby={labelId}
+          className="stepper__value"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={50}
+          step="any"
+          value={value}
+          aria-invalid={invalid}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <button type="button" aria-label="More servings" onClick={() => step(0.5)} disabled={count >= 50}>
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// An amount in grams or millilitres, with the unit inside the field.
+export function AmountField({
+  unit,
+  value,
+  invalid,
+  onChange,
+}: {
+  unit: "grams" | "millilitres";
+  value: string;
+  invalid?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>
+        Amount<span className="visually-hidden"> in {unit}</span>
+      </label>
+      <div className="amount-field">
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={5000}
+          step="any"
+          value={value}
+          aria-invalid={invalid}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <span aria-hidden="true">{UNIT_SUFFIX[unit]}</span>
+      </div>
+    </div>
+  );
+}
+
 // The serving select, with the count stepper for a serving or the amount field for grams and
 // millilitres. A new unit starts at 1 serving or 100 g or ml.
 export function ServingFields({
@@ -124,14 +210,6 @@ export function ServingFields({
   onChange: (unit: Unit, amount: string) => void;
 }) {
   const servingId = useId();
-  const amountId = useId();
-  const countLabelId = useId();
-  const value = Number(amount);
-
-  const step = (delta: number) => {
-    const next = Math.max(0.5, Math.round(((Number(amount) || 0) + delta) * 2) / 2);
-    onChange(unit, String(next));
-  };
 
   return (
     <div className="selected-food__picker">
@@ -154,50 +232,9 @@ export function ServingFields({
         </select>
       </div>
       {unit.kind === "serving" ? (
-        <div className="field">
-          <span id={countLabelId} className="field__label">
-            Count
-          </span>
-          <div className="stepper">
-            <button
-              type="button"
-              aria-label="Fewer servings"
-              onClick={() => step(-0.5)}
-              disabled={value <= 0.5}
-            >
-              −
-            </button>
-            <input
-              aria-labelledby={countLabelId}
-              className="stepper__value"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={50}
-              step="any"
-              value={amount}
-              onChange={(event) => onChange(unit, event.target.value)}
-            />
-            <button type="button" aria-label="More servings" onClick={() => step(0.5)} disabled={value >= 50}>
-              +
-            </button>
-          </div>
-        </div>
+        <CountStepper label="Count" value={amount} onChange={(next) => onChange(unit, next)} />
       ) : (
-        <div className="field">
-          <label htmlFor={amountId}>{UNIT_LABEL[unit.kind]}</label>
-          <input
-            id={amountId}
-            className="input input--amount"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={5000}
-            step="any"
-            value={amount}
-            onChange={(event) => onChange(unit, event.target.value)}
-          />
-        </div>
+        <AmountField unit={unit.kind} value={amount} onChange={(next) => onChange(unit, next)} />
       )}
     </div>
   );

@@ -554,6 +554,17 @@ button:disabled {
   border-color: var(--color-danger);
 }
 
+/* Safari ignores the height of a select that keeps the native look, so draw our own. */
+select.input {
+  appearance: none;
+  height: var(--target-min);
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A5260' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+}
+
 /* Account */
 
 .app-header {
@@ -1262,6 +1273,23 @@ button:disabled {
   gap: 8px;
 }
 
+.entry-editor__fields {
+  gap: 12px;
+  align-items: end;
+}
+
+.entry-editor__fields .input {
+  max-width: none;
+}
+
+.entry-editor__actions {
+  align-items: center;
+}
+
+.entry-editor__delete {
+  margin-left: auto;
+}
+
 .field__label {
   font-size: 14px;
   font-weight: 500;
@@ -1512,7 +1540,7 @@ button:disabled {
 
 .selected-food__picker {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 136px;
   gap: 12px;
   align-items: end;
 }
@@ -1526,13 +1554,19 @@ button:disabled {
   align-items: center;
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-sm);
-  min-height: var(--target-min);
+  height: var(--target-min);
   overflow: hidden;
+  background: var(--color-surface);
+}
+
+.stepper:has([aria-invalid="true"]) {
+  border-color: var(--color-danger);
 }
 
 .stepper button {
+  flex-shrink: 0;
   width: var(--target-min);
-  min-height: var(--target-min);
+  height: 100%;
   border: none;
   background: var(--color-surface);
   font-size: 20px;
@@ -1540,9 +1574,13 @@ button:disabled {
 }
 
 .stepper__value {
+  flex-grow: 1;
   width: 48px;
-  min-height: var(--target-min);
+  min-width: 0;
+  height: 100%;
   border: none;
+  background: transparent;
+  color: var(--color-text);
   text-align: center;
   font: inherit;
   font-size: 16px;
@@ -1551,13 +1589,55 @@ button:disabled {
 }
 
 .stepper__value::-webkit-inner-spin-button,
-.stepper__value::-webkit-outer-spin-button {
+.stepper__value::-webkit-outer-spin-button,
+.amount-field input::-webkit-inner-spin-button,
+.amount-field input::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-.input--amount {
-  width: 112px;
+.amount-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--target-min);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.amount-field:focus-within {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.amount-field:has([aria-invalid="true"]) {
+  border-color: var(--color-danger);
+}
+
+.amount-field input {
+  flex-grow: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: right;
+  -moz-appearance: textfield;
+}
+
+.amount-field input:focus-visible {
+  outline: none;
+}
+
+.amount-field span {
+  font-size: 16px;
 }
 
 .nutrient-preview {

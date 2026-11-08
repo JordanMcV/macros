@@ -19,6 +19,7 @@ import type {
 } from "../api/diary-contract.ts";
 import { ApiError, isApiError } from "../api/http.ts";
 import { AppShell } from "../components/AppShell.tsx";
+import { AmountField, CountStepper } from "../components/FoodBrowser.tsx";
 import {
   AlertIcon,
   CalendarIcon,
@@ -314,7 +315,6 @@ function EntryEditor({
   const initialAmount = !parts ? "" : String(parts.kind === "serving" ? parts.count : parts.value);
   const [amount, setAmount] = useState(initialAmount);
   const [meal, setMeal] = useState<Meal>(entry.meal);
-  const amountId = useId();
   const mealId = useId();
 
   const update = useDiaryWrite<UpdateEntryRequest, UpdateEntryResult>({
@@ -358,28 +358,17 @@ function EntryEditor({
   return (
     <form className="entry-editor" onSubmit={submit} aria-label={`Edit ${entry.food_label}`}>
       <div className="entry-editor__fields">
-        {parts && (
-          <div className="field">
-            <label htmlFor={amountId}>
-              {parts.kind === "serving"
-                ? `Count of ${entry.serving_label ?? "servings"}`
-                : parts.kind === "grams"
-                  ? "Grams"
-                  : "Millilitres"}
-            </label>
-            <input
-              id={amountId}
-              className="input"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
+        {parts &&
+          (parts.kind === "serving" ? (
+            <CountStepper
+              label={`Servings of ${entry.serving_label ?? "the serving"}`}
               value={amount}
-              aria-invalid={invalid}
-              onChange={(event) => setAmount(event.target.value)}
+              invalid={invalid}
+              onChange={setAmount}
             />
-          </div>
-        )}
+          ) : (
+            <AmountField unit={parts.kind} value={amount} invalid={invalid} onChange={setAmount} />
+          ))}
         <div className="field">
           <label htmlFor={mealId}>Meal</label>
           <select
@@ -396,7 +385,7 @@ function EntryEditor({
           </select>
         </div>
       </div>
-      <div className="button-row">
+      <div className="button-row entry-editor__actions">
         <button
           type="submit"
           className="btn btn--primary btn--small"
@@ -404,17 +393,17 @@ function EntryEditor({
         >
           Save
         </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Cancel
+        </button>
         <button
           type="button"
-          className="btn btn--danger-outline"
+          className="btn btn--danger-text entry-editor__delete"
           disabled={remove.isPending}
           aria-busy={remove.isPending}
           onClick={() => remove.run({ entry_ids: [entry.entry_id] })}
         >
           Delete
-        </button>
-        <button type="button" className="btn btn--small" onClick={onDone}>
-          Cancel
         </button>
       </div>
       <ErrorMessage>

@@ -107,10 +107,14 @@ describe("touch targets", () => {
     expect(rule(".app-shell:has(.toast)")).toContain("padding-bottom: calc(57px + 80px");
   });
 
-  it.each([".segmented label", ".stepper__value", ".stepper button"])(
+  it.each([".segmented label", ".stepper", ".amount-field", "select.input"])(
     "gives %s the 44 px minimum",
     (selector) => {
       expect(rule(selector)).toMatch(/(min-height|height): var\(--target-min\)/);
     },
   );
+
+  it.each([".stepper__value", ".stepper button"])("makes %s fill the stepper height", (selector) => {
+    expect(rule(selector)).toContain("height: 100%");
+  });
 });

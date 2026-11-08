@@ -337,8 +337,8 @@ describe("the saved meal editor", () => {
     await user.type(screen.getByLabelText("Search foods"), "kerrygold");
     await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
     await user.selectOptions(screen.getByLabelText("Serving"), "Grams");
-    await user.clear(screen.getByLabelText("Grams"));
-    await user.type(screen.getByLabelText("Grams"), "10");
+    await user.clear(screen.getByLabelText("Amount in grams"));
+    await user.type(screen.getByLabelText("Amount in grams"), "10");
     await user.click(screen.getByRole("button", { name: "Add to saved meal" }));
 
     const item = await screen.findByRole("group", { name: "Pure Irish butter" });
@@ -378,8 +378,8 @@ describe("the saved meal editor", () => {
     expect(screen.getByRole("heading", { name: "Edit saved meal" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(within(oats).getByLabelText("Serving")).toHaveDisplayValue("Grams");
-    await user.clear(within(oats).getByLabelText("Grams"));
-    await user.type(within(oats).getByLabelText("Grams"), "100");
+    await user.clear(within(oats).getByLabelText("Amount in grams"));
+    await user.type(within(oats).getByLabelText("Amount in grams"), "100");
     // 187 kcal for 50 g, so 374 kcal for 100 g.
     expect(within(oats).getByText("374 kcal")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove Greek style yogurt" }));
@@ -775,8 +775,8 @@ describe("the saved meal editor, against changes elsewhere", () => {
     const totals = screen.getByRole("region", { name: "Totals" });
     expect(within(totals).getByText("1 kcal")).toBeInTheDocument();
 
-    await user.clear(within(lemon).getByLabelText("Grams"));
-    await user.type(within(lemon).getByLabelText("Grams"), "100");
+    await user.clear(within(lemon).getByLabelText("Amount in grams"));
+    await user.type(within(lemon).getByLabelText("Amount in grams"), "100");
     expect(within(lemon).getByText("60 kcal")).toBeInTheDocument();
     expect(within(totals).getByText("61 kcal")).toBeInTheDocument();
   });
@@ -1047,7 +1047,7 @@ describe("the saved meal editor, after the second review", () => {
     const item = await screen.findByRole("group", { name: "Tomato soup" });
     const serving = within(item).getByLabelText("Serving");
     expect(serving).toHaveDisplayValue("Grams");
-    expect(within(item).getByLabelText("Grams")).toHaveValue(206);
+    expect(within(item).getByLabelText("Amount in grams")).toHaveValue(206);
     // 206 g at 1.03 g per ml is 200 ml, at 40 kcal per 100 ml.
     expect(within(item).getByText("80 kcal")).toBeInTheDocument();
 

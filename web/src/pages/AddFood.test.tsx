@@ -105,8 +105,8 @@ describe("add food", () => {
     await user.type(await screen.findByLabelText("Search foods"), "brennans");
     await user.click(await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ }));
     await user.selectOptions(screen.getByLabelText("Serving"), "Grams");
-    await user.clear(screen.getByLabelText("Grams"));
-    await user.type(screen.getByLabelText("Grams"), "150");
+    await user.clear(screen.getByLabelText("Amount in grams"));
+    await user.type(screen.getByLabelText("Amount in grams"), "150");
     expect(screen.getByText("360 kcal")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add to lunch" }));
 
@@ -122,8 +122,8 @@ describe("add food", () => {
 
     await user.type(await screen.findByLabelText("Search foods"), "milk");
     await user.click(await screen.findByRole("button", { name: /Semi-skimmed milk/ }));
-    await user.clear(screen.getByLabelText("Millilitres"));
-    await user.type(screen.getByLabelText("Millilitres"), "200");
+    await user.clear(screen.getByLabelText("Amount in millilitres"));
+    await user.type(screen.getByLabelText("Amount in millilitres"), "200");
     expect(screen.getByText("94 kcal")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add to breakfast" }));
 

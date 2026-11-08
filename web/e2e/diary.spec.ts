@@ -137,7 +137,7 @@ test("edits a quantity, then undoes and redoes the edit", async () => {
   await meal("Lunch")
     .getByRole("button", { name: /Wholemeal Bread/ })
     .click();
-  await page.getByLabel(/^Count of 1 slice/).fill("3");
+  await page.getByLabel(/^Servings of 1 slice/).fill("3");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(toast()).toHaveText("Updated Wholemeal Bread, Brennans.");
   await expect(meal("Lunch")).toContainText("288 kcal");
@@ -185,7 +185,7 @@ test("creates a custom food and logs it", async () => {
 
   const card = page.getByRole("region", { name: "Selected food" });
   await expect(card).toContainText("Granny's soda bread");
-  await expect(card.getByLabel("Grams")).toHaveValue("100");
+  await expect(card.getByLabel("Amount in grams")).toHaveValue("100");
   await card.getByRole("button", { name: "Add to breakfast" }).click();
   await expect(page).toHaveURL(day(today));
   await expect(meal("Breakfast")).toContainText("Granny's soda bread");
