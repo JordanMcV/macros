@@ -9,7 +9,12 @@ export type EdgeEnv = { Variables: { clientIp: string | undefined } };
 // Header that carries the derived client IP to Better Auth. The edge always overwrites it.
 export const CLIENT_IP_HEADER = "x-macros-client-ip";
 
-export const normalizePath = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+// Drops trailing slashes. A loop, not /\/+$/, which backtracks quadratically on a long run of slashes.
+export function normalizePath(path: string) {
+  let end = path.length;
+  while (end > 1 && path.charCodeAt(end - 1) === 47) end -= 1;
+  return path.slice(0, end);
+}
 
 function peerAddress(c: Context): string | undefined {
   try {
@@ -38,9 +43,11 @@ export function clientIp(trustedProxyIp: string): MiddlewareHandler<EdgeEnv> {
 }
 
 // The listener's route allowlist (SDD 8.3). Entries are exact paths, or prefixes ending in "/".
-// "/" itself is exact: as a prefix it would allow everything.
+// "/" itself is exact: as a prefix it would allow everything. No route has an empty segment, and
+// refusing "//" here keeps long slash runs away from Better Auth's own /\/+$/ path regex.
 export function routeAllowlist(entries: readonly string[]): MiddlewareHandler {
   return async (c, next) => {
+    if (c.req.path.includes("//")) return c.json({ error: "not_found" }, 404);
     const path = normalizePath(c.req.path);
     const allowed = entries.some((entry) =>
       entry.length > 1 && entry.endsWith("/") ? path.startsWith(entry) : path === entry,

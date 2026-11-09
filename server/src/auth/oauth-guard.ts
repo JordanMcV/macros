@@ -5,12 +5,14 @@ export type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>
 type Values = Record<string, unknown>;
 
 export const CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client-metadata";
-const GUARDED_PATHS = new Set(["/oauth2/authorize", "/oauth2/token"]);
+// Revoke too: without it an anonymous revoke with any client_id makes the CIMD plugin fetch, and
+// spends the fetch budget the allowed clients need.
+const GUARDED_PATHS = new Set(["/oauth2/authorize", "/oauth2/token", "/oauth2/revoke"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 function refuse(path: string, description: string, fields: Values = {}, error = "invalid_client"): never {
   log.warn("[OAuth] Refused request", { path, reason: description, ...fields });
-  const status = path === "/oauth2/token" && error === "invalid_client" ? "UNAUTHORIZED" : "BAD_REQUEST";
+  const status = path !== "/oauth2/authorize" && error === "invalid_client" ? "UNAUTHORIZED" : "BAD_REQUEST";
   throw new APIError(status, { error, error_description: description });
 }
 
@@ -39,7 +41,7 @@ export async function rawForm(ctx: HookContext): Promise<URLSearchParams | undef
 
 // Every place Better Auth may read a client identity from: query, parsed body, raw form, and the
 // iss and sub of a private_key_jwt assertion.
-async function requestSources(ctx: HookContext) {
+export async function requestSources(ctx: HookContext) {
   const query = (ctx.query ?? {}) as Values;
   const body = (ctx.body ?? {}) as Values;
   const form = await rawForm(ctx);
@@ -71,7 +73,7 @@ export function redirectAllowed(clientId: string, redirectUri: string): boolean 
 }
 
 // The CIMD predicate runs only when the plugin fetches; a cached or persisted client skips it. This
-// check runs on every authorize and token request against the exact allowlist.
+// check runs on every authorize, token, and revoke request against the exact allowlist.
 // Better Auth reads an initial POST /oauth2/authorize from the body only, and a GET or an internal
 // continuation (after sign-in or consent, re-entering authorize with the signed query) from the
 // query only (authorize-B1Bc3IL6.mjs getAuthorizationRequestParameters).
@@ -92,8 +94,8 @@ export async function checkOAuthClient(ctx: HookContext, allowed: ReadonlySet<st
   if (!GUARDED_PATHS.has(path)) return;
   // CIMD clients authenticate with "none" or private_key_jwt. Basic would let Better Auth pick a
   // different client than the one named in the body.
-  if (path === "/oauth2/token" && ctx.request?.headers.get("authorization")) {
-    refuse(path, "HTTP authorization headers are not accepted at the token endpoint");
+  if (path !== "/oauth2/authorize" && ctx.request?.headers.get("authorization")) {
+    refuse(path, "HTTP authorization headers are not accepted at this endpoint");
   }
   // Across every source: one client id, one redirect, and only the MCP resource. Conflicts are refused.
   const { clientIds, redirects, resources } = await requestSources(ctx);

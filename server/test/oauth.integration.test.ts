@@ -1,7 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MCP_SCOPES } from "../src/auth/auth.ts";
-import { oauthClient } from "../src/db/schema.ts";
+import { oauthClient, oauthConsent } from "../src/db/schema.ts";
 import type { SoftAuthenticator } from "./authenticator.ts";
 import type { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -94,6 +94,24 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
       expect(jwtClaims(tokens.body.access_token).gid).toMatch(/^[0-9a-f-]{36}$/);
     });
 
+    it("asks for consent again on the next authorization, so a cross-site GET cannot get a code silently", async () => {
+      const signedIn = stack.browser();
+      const { userId, authenticator: own } = await seedUser(database.db);
+      const options = { clientId: CLAUDE_CODE, redirectUri: "http://127.0.0.1:41000/callback" };
+      expect((await authorize(signedIn, own, options)).consent?.status).toBe(200);
+      expect(await database.db.select().from(oauthConsent).where(eq(oauthConsent.userId, userId))).toEqual(
+        [],
+      );
+      // The same session, another loopback port: the consent page, never a redirect with a code.
+      const query = authorizeQuery({
+        client_id: CLAUDE_CODE,
+        redirect_uri: "http://127.0.0.1:41999/callback",
+      });
+      const again = await signedIn.fetch(`/oauth2/authorize?${query}`);
+      expect(again.status).toBe(302);
+      expect(new URL(again.headers.get("location") ?? "", testEnv.PUBLIC_ORIGIN).pathname).toBe("/consent");
+    });
+
     it("gives the consent page Claude Code's loopback redirect, for the page's warning", async () => {
       const grant = await authorize(browser, authenticator, {
         clientId: CLAUDE_CODE,
@@ -107,6 +125,32 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
   });
 
   describe("client allowlist", () => {
+    const revoke = (body: Record<string, string>, headers: Record<string, string> = {}) =>
+      browser.fetch("/oauth2/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+        body: new URLSearchParams(body).toString(),
+      });
+
+    it("refuses an unlisted client_id at revoke without fetching it", async () => {
+      const client = "https://evil.example/revoke-client.json";
+      await expectRefused(
+        await revoke({ token: "x", client_id: client }),
+        401,
+        "client_id is not allowed on this server",
+      );
+      expect(metadata.requested).not.toContain(client);
+    });
+
+    it("refuses Basic credentials at revoke", async () => {
+      const basic = `Basic ${Buffer.from("legacy-client:secret").toString("base64")}`;
+      await expectRefused(
+        await revoke({ token: "x", client_id: CLAUDE.clientId }, { authorization: basic }),
+        401,
+        "HTTP authorization headers are not accepted at this endpoint",
+      );
+    });
+
     it("refuses an unlisted client_id at authorize without fetching it", async () => {
       const query = authorizeQuery({
         client_id: "https://evil.example/client.json",
@@ -242,7 +286,7 @@ describe.skipIf(!testDatabaseKind)(`OAuth, CIMD allowlist, and consent (${testDa
       it(`token ${grantType}: Basic credentials beside an allowlisted body client_id`, async () => {
         const basic = `Basic ${Buffer.from("legacy-client:secret").toString("base64")}`;
         const res = await browser.fetch("/oauth2/token", form(params(), { authorization: basic }));
-        await expectRefused(res, 401, "HTTP authorization headers are not accepted at the token endpoint");
+        await expectRefused(res, 401, "HTTP authorization headers are not accepted at this endpoint");
       });
 
       it(`token ${grantType}: assertion identity differs from the body client_id`, async () => {

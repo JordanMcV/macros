@@ -4,22 +4,30 @@ import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
+import { lt } from "drizzle-orm";
 import { audit } from "../audit.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { CLIENT_IP_HEADER } from "../http/edge.ts";
 import { describeError, log } from "../log.ts";
-import { withDeadline } from "./cimd-transport.ts";
-import { consumeConsentRequest, recordConsentRequest } from "./consent-binding.ts";
+import { withDeadline, withSharedFetches } from "./cimd-transport.ts";
+import { consumeConsentRequest, forgetConsent, recordConsentRequest } from "./consent-binding.ts";
 import { captureSignInEpoch, dropStaleSession, stampSession } from "./epoch.ts";
-import { checkRefreshGrant, type GrantPause, grantBinding, recordCodeReplay } from "./grants.ts";
+import {
+  checkRefreshGrant,
+  checkRevokeOwner,
+  type GrantPause,
+  grantBinding,
+  recordCodeReplay,
+} from "./grants.ts";
 import { checkOAuthClient } from "./oauth-guard.ts";
 
 export const MCP_SCOPES = ["macros:read", "macros:write"] as const;
 const CIMD_FETCH_DEADLINE_MS = 5_000;
+const SHARED_FETCH_MS = 30_000;
 
 // SDD 9.1: the app owns every registration ceremony and every OAuth client.
 export const DISABLED_PATHS = [
@@ -71,6 +79,13 @@ export function betterAuthLog(level: string, message: unknown, ...args: unknown[
   });
 }
 
+// After hook. Each sign-in options request stores a challenge row in verification, and nothing in
+// Better Auth deletes the ones that expire unused. Delete them here.
+async function pruneVerifications(ctx: { path: string }, db: Db) {
+  if (ctx.path !== "/passkey/generate-authenticate-options") return;
+  await db.delete(schema.verification).where(lt(schema.verification.expiresAt, new Date()));
+}
+
 export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {}) {
   const allowedClientIds = new Set(config.CIMD_CLIENT_IDS);
   return {
@@ -107,11 +122,14 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         await captureSignInEpoch(ctx, db);
         await checkOAuthClient(ctx, allowedClientIds, mcpResource(config));
         await checkRefreshGrant(ctx, db);
+        await checkRevokeOwner(ctx, db);
         await consumeConsentRequest(ctx, db);
       }),
       after: createAuthMiddleware(async (ctx) => {
         await recordCodeReplay(ctx, db);
         await recordConsentRequest(ctx, db);
+        await forgetConsent(ctx, db);
+        await pruneVerifications(ctx, db);
       }),
     },
     // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
@@ -126,6 +144,15 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         rpID: config.RP_ID,
         rpName: "macros",
         origin: config.PUBLIC_ORIGIN,
+        // The plugin verifies sign-in with requireUserVerification: false. Registration and step-up
+        // require it, so sign-in must too: a passkey alone, without its PIN or biometric, is not enough.
+        authentication: {
+          afterVerification: async ({ verification }) => {
+            if (!verification.authenticationInfo.userVerified) {
+              throw new APIError("UNAUTHORIZED", { message: "User verification is required." });
+            }
+          },
+        },
       }),
       mcp({
         resource: mcpResource(config),
@@ -141,9 +168,12 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
           : {}),
       }),
       cimd({
-        fetchClientMetadataResource: withDeadline(
-          overrides.fetchClientMetadataResource ?? fetchClientMetadataResource,
-          CIMD_FETCH_DEADLINE_MS,
+        fetchClientMetadataResource: withSharedFetches(
+          withDeadline(
+            overrides.fetchClientMetadataResource ?? fetchClientMetadataResource,
+            CIMD_FETCH_DEADLINE_MS,
+          ),
+          SHARED_FETCH_MS,
         ),
         metadataProfile: "mcp-2026-07-28",
         isMetadataDocumentUrlAllowed: (url) => allowedClientIds.has(url),

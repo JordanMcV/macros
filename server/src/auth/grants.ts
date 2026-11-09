@@ -1,5 +1,6 @@
 import { getOAuthProviderApi, type OAuthProviderExtension } from "@better-auth/oauth-provider";
 import { APIError } from "better-auth/api";
+import { stripAccessTokenAuthorizationScheme } from "better-auth/oauth2";
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { audit } from "../audit.ts";
 import type { Db } from "../db/client.ts";
@@ -15,7 +16,7 @@ import {
 } from "../db/schema.ts";
 import { describeError, log } from "../log.ts";
 import { exchangeTooSlow, refuseIfExchangeTooSlow } from "./exchange-clock.ts";
-import { type HookContext, rawForm } from "./oauth-guard.ts";
+import { type HookContext, rawForm, requestSources } from "./oauth-guard.ts";
 import { currentAuthRequest } from "./request-context.ts";
 
 const TOMBSTONE_RETENTION = "1 hour";
@@ -236,6 +237,30 @@ export async function checkRefreshGrant(ctx: HookContext, db: Db) {
     await hashFromHook(ctx, request.refreshToken, "refresh_token"),
   );
   if (!grant) throw invalidGrant("The connection was revoked.");
+}
+
+// Before hook on revoke. Better Auth checks the token's client only for a live refresh token. For a
+// revoked one it invalidates every refresh token of the requesting client for the token's user, so
+// any old token of one app could disconnect another app. Refuse a token that another client owns.
+export async function checkRevokeOwner(ctx: HookContext, db: Db) {
+  if (ctx.path !== "/oauth2/revoke") return;
+  const token = (ctx.body as Record<string, unknown> | undefined)?.token;
+  if (typeof token !== "string") return;
+  // The same steps as the endpoint: strip a Bearer or DPoP scheme, then hash. No refresh-token
+  // prefix is configured, so decodeRefreshToken leaves the value as it is.
+  const tokenHash = await hashFromHook(ctx, stripAccessTokenAuthorizationScheme(token), "refresh_token");
+  const [row] = await db
+    .select({ clientId: oauthRefreshToken.clientId })
+    .from(oauthRefreshToken)
+    .where(eq(oauthRefreshToken.token, tokenHash));
+  if (!row) return;
+  const [clientId] = (await requestSources(ctx)).clientIds;
+  if (row.clientId !== clientId) {
+    log.warn("[OAuth] Refused a revoke for another client's token", {
+      client: String(clientId).slice(0, 256),
+    });
+    throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: "token not found" });
+  }
 }
 
 // After hook. Better Auth answers a reused code with invalid_grant and deletes the rows issued from

@@ -17,3 +17,25 @@ export function withDeadline(fetch: Fetch, ms: number): Fetch {
     });
   };
 }
+
+// A forged client assertion with an unknown key id makes Better Auth refetch the client's jwks_uri on
+// every request. Callers within `ttlMs` of a fetch of the same URL share its response, so a burst of
+// forged assertions costs one outbound fetch. A real key rotation is still seen within `ttlMs`.
+export function withSharedFetches(fetch: Fetch, ttlMs: number): Fetch {
+  const shared = new Map<string, { at: number; response: Promise<Response> }>();
+  return (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const now = Date.now();
+    for (const [key, entry] of shared) if (now - entry.at >= ttlMs) shared.delete(key);
+    let entry = shared.get(url);
+    if (!entry) {
+      // Not tied to one caller's abort signal: the response serves every caller. A failure is not
+      // shared, so the next caller tries again.
+      const response = Promise.resolve().then(() => fetch(input));
+      entry = { at: now, response };
+      shared.set(url, entry);
+      response.catch(() => shared.get(url) === entry && shared.delete(url));
+    }
+    return entry.response.then((response) => response.clone());
+  };
+}

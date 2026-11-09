@@ -29,6 +29,8 @@ export class SoftAuthenticator {
   private counter = 0;
   // Many platform passkeys report a signature counter of 0 forever.
   zeroCounter = false;
+  // Clear to sign in with user presence only (flags UP), as an authenticator that skipped its PIN.
+  userVerified = true;
   userHandle?: string;
 
   private readonly rpId: string;
@@ -95,7 +97,11 @@ export class SoftAuthenticator {
     if (!this.zeroCounter) this.counter += 1;
     const count = Buffer.alloc(4);
     count.writeUInt32BE(this.counter);
-    const authenticatorData = Buffer.concat([sha256(this.rpId), Buffer.from([0x05]), count]);
+    const authenticatorData = Buffer.concat([
+      sha256(this.rpId),
+      Buffer.from([this.userVerified ? 0x05 : 0x01]),
+      count,
+    ]);
     const clientDataJSON = this.clientData("webauthn.get", options.challenge);
     const signature = sign(
       "sha256",

@@ -13,6 +13,7 @@ import {
   type Authorization,
   authorize,
   CLAUDE,
+  CLAUDE_CODE,
   exchangeCode,
   fixtureMetadataFetch,
   jwtClaims,
@@ -126,8 +127,9 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
 
   it("revokes one of two connections and leaves the other", async () => {
     const { browser, authenticator, tokens, gid, userId } = await connectedUser();
+    // Consent is never stored, so the second connection asks again.
     const other = await authorize(browser, authenticator);
-    expect(other.consentPage).toBeUndefined();
+    expect(other.consentPage?.status).toBe(200);
     const otherTokens = await exchangeCode(browser, other);
     await revokeGrant(database.db, gid, { reason: "user", actorId: userId });
     expect((await mcp(tokens.access_token)).status).toBe(401);
@@ -191,6 +193,36 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     expect(await revocationAudits(gid)).toEqual([{ reason: "update", via: "refresh_token_trigger" }]);
     expect((await mcp(tokens.access_token)).status).toBe(401);
   });
+
+  it.each(["refresh_token", ""])(
+    "refuses a revoke of another client's refresh token (hint %j), so one app cannot disconnect another",
+    async (hint) => {
+      const claude = await connectedUser(shortReuse);
+      const loopback = { clientId: CLAUDE_CODE, redirectUri: "http://127.0.0.1:41000/callback" };
+      const code = await exchangeCode(
+        claude.browser,
+        await authorize(claude.browser, claude.authenticator, loopback),
+      );
+      expect(code.status, JSON.stringify(code.body)).toBe(200);
+      // Rotate Claude's refresh token, so the first one is a revoked row: the path where Better Auth
+      // invalidates the requesting client's tokens for the token's user.
+      expect((await refresh(claude.browser, claude.tokens.refresh_token)).status).toBe(200);
+      await sleep(1100);
+      const res = await claude.browser.fetch("/oauth2/revoke", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          token: `Bearer ${claude.tokens.refresh_token}`,
+          ...(hint ? { token_type_hint: hint } : {}),
+          client_id: CLAUDE_CODE,
+        }).toString(),
+      });
+      expect(res.status).toBe(400);
+      const codeGid = jwtClaims(code.body.access_token).gid as string;
+      expect((await grantRow(codeGid))?.revokedAt).toBeNull();
+      expect((await refresh(claude.browser, code.body.refresh_token, CLAUDE_CODE)).status).toBe(200);
+    },
+  );
 
   it('revokes a JWT-only grant when its code is replayed, also as "authorization_code "', async () => {
     for (const grantType of ["authorization_code", " authorization_code "]) {

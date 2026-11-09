@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { oauthConsentRequests } from "../db/schema.ts";
+import { oauthConsent, oauthConsentRequests } from "../db/schema.ts";
 import { log } from "../log.ts";
 import type { HookContext } from "./oauth-guard.ts";
 
@@ -76,4 +76,15 @@ export async function consumeConsentRequest(ctx: HookContext, db: Db) {
       error_description: "This consent request is not valid.",
     });
   }
+}
+
+// After hook on /oauth2/consent. Better Auth stores the approval and skips the consent page on the
+// next authorize for the same client and scopes. That authorize is a plain cross-site GET, so a page
+// the user visits could start it and receive a code at any redirect the client allows, which for
+// Claude Code is any loopback port. The endpoint has already issued its code from the row, so delete
+// it: every authorization then shows the consent page.
+export async function forgetConsent(ctx: HookContext, db: Db) {
+  if (ctx.path !== "/oauth2/consent") return;
+  const session = await getSessionFromCtx(ctx).catch(() => null);
+  if (session) await db.delete(oauthConsent).where(eq(oauthConsent.userId, session.user.id));
 }

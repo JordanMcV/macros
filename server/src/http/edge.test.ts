@@ -5,9 +5,11 @@ import {
   concurrencyLimit,
   type EdgeEnv,
   fetchMetadataGuard,
+  normalizePath,
   rateLimit,
   requireJson,
   resolveClientIp,
+  routeAllowlist,
 } from "./edge.ts";
 
 const proxy = "10.213.7.2";
@@ -166,5 +168,26 @@ describe("rateLimit", () => {
     expect((await app.request("/", {}, socket("198.51.100.1"))).status).toBe(200);
     now = 1000;
     expect((await from("198.51.100.1")).status).toBe(200);
+  });
+});
+
+describe("paths with slash runs", () => {
+  it("drops trailing slashes in linear time", () => {
+    expect(normalizePath("/diary///")).toBe("/diary");
+    expect(normalizePath("/")).toBe("/");
+    expect(normalizePath("///")).toBe("/");
+    const run = `/.well-known/${"/".repeat(200_000)}x`;
+    const started = performance.now();
+    expect(normalizePath(run)).toBe(run);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it("refuses a path with an empty segment before any route sees it", async () => {
+    const app = new Hono();
+    app.use(routeAllowlist(["/.well-known/", "/diary"]));
+    app.get("*", (c) => c.text("reached"));
+    expect((await app.request("/diary/")).status).toBe(200);
+    expect((await app.request(`/.well-known/${"/".repeat(8000)}x`)).status).toBe(404);
+    expect((await app.request("/.well-known//oauth-authorization-server")).status).toBe(404);
   });
 });
