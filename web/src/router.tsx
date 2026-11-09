@@ -257,10 +257,12 @@ const createFoodRoute = createRoute({
     const search = createFoodRoute.useSearch() as Record<string, unknown>;
     const date = searchValue(search, "date");
     const meal = searchValue(search, "meal");
+    const barcode = searchValue(search, "barcode");
     return (
       <CreateFoodPage
         date={date && isDiaryDate(date) ? date : undefined}
         meal={isMeal(meal) ? meal : undefined}
+        barcode={barcode && /^\d{8,14}$/.test(barcode) ? barcode : undefined}
       />
     );
   },

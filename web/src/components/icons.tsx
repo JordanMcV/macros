@@ -170,3 +170,17 @@ export const CloseIcon = (props: IconProps) => (
     <path d="M6 6l12 12M18 6L6 18" />
   </Stroke>
 );
+
+export const ScanIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3" />
+    <path d="M8 9v6M11 9v6M14 9v6M17 9v6" />
+  </Stroke>
+);
+
+export const CameraOffIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M3 3l18 18" />
+    <path d="M15 15v1a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h2M10 6h3a2 2 0 012 2v3l6-4v10" />
+  </Stroke>
+);

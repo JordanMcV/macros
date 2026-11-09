@@ -2265,3 +2265,222 @@ select.input {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Barcode scanner: a full-screen dialog over the live camera. */
+.scanner-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+
+.scanner {
+  position: relative;
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #0f1215;
+  color: #ffffff;
+}
+
+.scanner--failed {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.scanner__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scanner__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: calc(8px + env(safe-area-inset-top)) 8px 8px;
+  background: rgba(15, 18, 21, 0.72);
+}
+
+.scanner--failed .scanner__bar {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.scanner__bar h2 {
+  font-size: 18px;
+}
+
+.scanner__close {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+
+.scanner:not(.scanner--failed) .scanner__close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.scanner__stage {
+  position: relative;
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 0 24px;
+}
+
+.scanner__frame {
+  position: relative;
+  width: min(300px, 80vw);
+  aspect-ratio: 300 / 170;
+}
+
+.scanner__corner {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border: 0 solid #ffffff;
+}
+
+.scanner__corner--tl {
+  left: 0;
+  top: 0;
+  border-left-width: 4px;
+  border-top-width: 4px;
+  border-top-left-radius: 12px;
+}
+
+.scanner__corner--tr {
+  right: 0;
+  top: 0;
+  border-right-width: 4px;
+  border-top-width: 4px;
+  border-top-right-radius: 12px;
+}
+
+.scanner__corner--bl {
+  left: 0;
+  bottom: 0;
+  border-left-width: 4px;
+  border-bottom-width: 4px;
+  border-bottom-left-radius: 12px;
+}
+
+.scanner__corner--br {
+  right: 0;
+  bottom: 0;
+  border-right-width: 4px;
+  border-bottom-width: 4px;
+  border-bottom-right-radius: 12px;
+}
+
+.scanner__line {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: #5fd3c0;
+}
+
+.scanner__hint {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 18, 21, 0.72);
+  font-size: 16px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.scanner__foot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+  background: rgba(15, 18, 21, 0.72);
+}
+
+.scanner__privacy {
+  margin: 0;
+  font-size: 13px;
+  color: #c9ced6;
+  text-align: center;
+}
+
+.scanner__type {
+  border-color: #c9ced6;
+  background: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.scanner__type:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.scanner__body {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.scanner__failure {
+  gap: 12px;
+}
+
+.scanner__failure-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-warning);
+}
+
+.scanner__failure-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Search field with the Scan button beside it. */
+.search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.search-row .search-input {
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.scan-button {
+  flex-shrink: 0;
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 600;
+  padding: 0 12px;
+  gap: 6px;
+}
+
+.scan-miss {
+  gap: 8px;
+}
+
+.scan-miss h2 {
+  font-size: 16px;
+}

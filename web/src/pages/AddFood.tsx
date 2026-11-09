@@ -167,30 +167,47 @@ export function AddFoodPage({
       initialTab={tab}
       foodId={foodId}
       panel={() => <SavedMealsPanel date={date} meal={meal} selectedId={savedMealId} onLogged={backToDay} />}
-      renderSelected={({ food, last }) => (
-        <SelectedFood food={food} last={last}>
+      renderSelected={({ food, last, barcodeMatch }) => (
+        <SelectedFood food={food} last={last} barcodeMatch={barcodeMatch}>
           {(choice) => <LogFood food={food} choice={choice} date={date} meal={meal} onLogged={backToDay} />}
         </SelectedFood>
       )}
-      footer={
-        <div className="add-food__other">
-          <p className="text-14 muted">Not the right food?</p>
-          <div className="button-grid">
-            <button
-              type="button"
-              className="btn btn--small"
-              aria-expanded={quickAddOpen}
-              onClick={() => setQuickAddOpen((open) => !open)}
+      footer={(barcodeMiss) => {
+        const quickAddButton = (
+          <button
+            type="button"
+            className="btn btn--small"
+            aria-expanded={quickAddOpen}
+            onClick={() => setQuickAddOpen((open) => !open)}
+          >
+            Quick add
+          </button>
+        );
+        return barcodeMiss ? (
+          <div className="add-food__other">
+            <Link
+              to="/foods/new"
+              search={{ date, meal, barcode: barcodeMiss }}
+              className="btn btn--primary btn--medium btn--block"
             >
-              Quick add
-            </button>
-            <Link to="/foods/new" search={{ date, meal }} className="btn btn--small">
               Create a food
             </Link>
+            {quickAddButton}
+            {quickAddOpen && <QuickAddPanel date={date} meal={meal} onDone={backToDay} />}
           </div>
-          {quickAddOpen && <QuickAddPanel date={date} meal={meal} onDone={backToDay} />}
-        </div>
-      }
+        ) : (
+          <div className="add-food__other">
+            <p className="text-14 muted">Not the right food?</p>
+            <div className="button-grid">
+              {quickAddButton}
+              <Link to="/foods/new" search={{ date, meal }} className="btn btn--small">
+                Create a food
+              </Link>
+            </div>
+            {quickAddOpen && <QuickAddPanel date={date} meal={meal} onDone={backToDay} />}
+          </div>
+        );
+      }}
     />
   );
 }

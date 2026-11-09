@@ -109,14 +109,14 @@ const WARNING_TEXT: Record<CreateFoodResult["warnings"][number]["code"], string>
 };
 
 // Label values as printed. The server keeps them unchanged and returns advisory warnings (SDD 13.4).
-export function CreateFoodPage({ date, meal }: { date?: string; meal?: Meal }) {
+export function CreateFoodPage({ date, meal, barcode }: { date?: string; meal?: Meal; barcode?: string }) {
   usePageTitle("Create a food");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
     name: "",
     brand: "",
-    barcode: "",
+    barcode: barcode ?? "",
     valuesPer: "100g" as CreateFoodRequest["values_per"],
     servingLabel: "",
     servingSize: "",

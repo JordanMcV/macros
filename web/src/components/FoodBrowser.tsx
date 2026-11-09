@@ -5,7 +5,8 @@ import type { Food, PreviewTotals } from "../api/diary-contract.ts";
 import { foodMeta, formatKcal, formatNutrient, servingText } from "../lib/diary.ts";
 import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
-import { AlertIcon, SearchIcon } from "./icons.tsx";
+import { BarcodeScanner } from "./BarcodeScanner.tsx";
+import { AlertIcon, ScanIcon, SearchIcon } from "./icons.tsx";
 import { ErrorMessage, Loading } from "./ui.tsx";
 
 export type FoodTab = "search" | "recent" | "frequent" | "mine";
@@ -282,10 +283,13 @@ export type Choice = { quantity: Quantity; nutrients: Nutrients } | null;
 export function SelectedFood({
   food,
   last,
+  barcodeMatch = false,
   children,
 }: {
   food: Food;
   last?: Quantity;
+  // The food was found by a scanned barcode.
+  barcodeMatch?: boolean;
   children: (choice: Choice) => ReactNode;
 }) {
   const start = initialUnit(food, last);
@@ -309,7 +313,11 @@ export function SelectedFood({
           </span>
           <span className="small muted">{foodMeta(food)}</span>
         </div>
-        {food.logged_before && <span className="pill pill--primary">Logged before</span>}
+        {barcodeMatch ? (
+          <span className="pill pill--primary">Barcode match</span>
+        ) : (
+          food.logged_before && <span className="pill pill--primary">Logged before</span>
+        )}
       </div>
       {food.quality_notes.length > 0 && (
         <p className="quality-note">
@@ -341,6 +349,7 @@ export function SelectedFood({
 export interface ListedFood {
   food: Food;
   last?: Quantity;
+  barcodeMatch?: boolean;
 }
 
 function FoodList({
@@ -474,7 +483,8 @@ export function FoodBrowser<T extends string = never>({
   foodId?: string;
   panel?: (tab: T) => ReactNode;
   renderSelected: (listed: ListedFood) => ReactNode;
-  footer?: ReactNode;
+  // Below the lists. A function also gets the scanned barcode when no food has it.
+  footer?: ReactNode | ((barcodeMiss: string | undefined) => ReactNode);
   // Shown above the lists, whatever the tab.
   notice?: ReactNode;
   // Told the selected food's id when it changes, and on mount.
@@ -483,8 +493,15 @@ export function FoodBrowser<T extends string = never>({
   const [tab, setTab] = useState<FoodTab | T>(initialTab);
   const [text, setText] = useState("");
   const [selectedId, setSelectedId] = useState(foodId);
+  const [scanning, setScanning] = useState(false);
+  // The barcode of the last scan, until the search text changes.
+  const [scanned, setScanned] = useState<string>();
+  const [scanCount, setScanCount] = useState(0);
   const searchId = useId();
-  const term = useDebounced(text.trim());
+  const searchInput = useRef<HTMLInputElement>(null);
+  const scanButton = useRef<HTMLButtonElement>(null);
+  const debounced = useDebounced(text.trim());
+  const term = scanned ?? debounced;
   const isFoodTab = FOOD_TABS.some((candidate) => candidate.id === tab);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -498,7 +515,10 @@ export function FoodBrowser<T extends string = never>({
   const active = tab === "search" ? search : tab === "recent" ? recent : tab === "frequent" ? frequent : mine;
   const items: ListedFood[] =
     tab === "search"
-      ? (search.data?.foods ?? []).map((food) => ({ food }))
+      ? (search.data?.foods ?? []).map((food) => ({
+          food,
+          barcodeMatch: scanned !== undefined && food.barcode === scanned,
+        }))
       : tab === "recent"
         ? (recent.data?.foods ?? []).map((row) => ({ food: row.food, last: row.last_quantity }))
         : tab === "frequent"
@@ -506,6 +526,22 @@ export function FoodBrowser<T extends string = never>({
           : tab === "mine"
             ? (mine.data?.foods ?? []).map((food) => ({ food }))
             : [];
+
+  // One food for a scanned barcode opens it at once.
+  const scanFoods = scanned !== undefined && search.isSuccess ? search.data.foods : undefined;
+  const opened = useRef(0);
+  useEffect(() => {
+    if (scanCount === opened.current || !scanFoods) return;
+    opened.current = scanCount;
+    if (scanFoods.length === 1) setSelectedId(scanFoods[0]?.food_id);
+  }, [scanCount, scanFoods]);
+  const barcodeMiss = tab === "search" && scanFoods?.length === 0 ? scanned : undefined;
+
+  const searchByName = () => {
+    setText("");
+    setScanned(undefined);
+    searchInput.current?.focus();
+  };
 
   const emptyText =
     tab === "search"
@@ -522,19 +558,32 @@ export function FoodBrowser<T extends string = never>({
         <div className="add-food__title">{title}</div>
         <div className="add-food__search field">
           <label htmlFor={searchId}>Search foods</label>
-          <div className="search-input">
-            <SearchIcon size={18} />
-            <input
-              id={searchId}
-              type="search"
-              value={text}
-              placeholder="Name, brand or barcode"
-              autoComplete="off"
-              onChange={(event) => {
-                setText(event.target.value);
-                setTab("search");
-              }}
-            />
+          <div className="search-row">
+            <div className="search-input">
+              <SearchIcon size={18} />
+              <input
+                id={searchId}
+                ref={searchInput}
+                type="search"
+                value={text}
+                placeholder="Name, brand or barcode"
+                autoComplete="off"
+                onChange={(event) => {
+                  setText(event.target.value);
+                  setScanned(undefined);
+                  setTab("search");
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              ref={scanButton}
+              className="btn scan-button"
+              onClick={() => setScanning(true)}
+            >
+              <ScanIcon />
+              Scan
+            </button>
           </div>
         </div>
         <Tabs label="Food lists" tabs={tabs} selected={tab} panelId="food-panel" onSelect={setTab} />
@@ -546,14 +595,29 @@ export function FoodBrowser<T extends string = never>({
           <>
             {active.fetchStatus === "fetching" && <Loading label="Searching" />}
             {active.isError && <ErrorMessage>{describeError(active.error)}</ErrorMessage>}
-            {active.isSuccess && (
-              <p className="small muted" role="status">
-                {items.length === 0
-                  ? emptyText
-                  : tab === "search"
-                    ? `${items.length} ${items.length === 1 ? "result" : "results"}. Pick the one that matches your label.`
-                    : `${items.length} ${items.length === 1 ? "food" : "foods"}.`}
-              </p>
+            {barcodeMiss ? (
+              <section
+                role="status"
+                aria-labelledby={`${searchId}-miss`}
+                className="card card--padded scan-miss"
+              >
+                <h2 id={`${searchId}-miss`}>No food has barcode {barcodeMiss}</h2>
+                <p className="text-14 muted">
+                  Create it from the label, and the barcode is filled in for next time.
+                </p>
+              </section>
+            ) : (
+              active.isSuccess && (
+                <p className="small muted" role="status">
+                  {tab === "search" && scanned !== undefined
+                    ? `Scanned barcode ${scanned}. ${items.length} ${items.length === 1 ? "food matches" : "foods match"}.${items.length > 1 ? " Pick the one that matches your label." : ""}`
+                    : items.length === 0
+                      ? emptyText
+                      : tab === "search"
+                        ? `${items.length} ${items.length === 1 ? "result" : "results"}. Pick the one that matches your label.`
+                        : `${items.length} ${items.length === 1 ? "food" : "foods"}.`}
+                </p>
+              )
             )}
             {!active.isSuccess && tab === "search" && term.length < 2 && (
               <p className="small muted">{emptyText}</p>
@@ -564,12 +628,38 @@ export function FoodBrowser<T extends string = never>({
               onSelect={setSelectedId}
               renderSelected={renderSelected}
             />
-            {footer}
+            {typeof footer === "function" ? footer(barcodeMiss) : footer}
+            {barcodeMiss && (
+              <div className="button-grid">
+                <button type="button" className="btn btn--small" onClick={() => setScanning(true)}>
+                  Scan again
+                </button>
+                <button type="button" className="btn btn--small" onClick={searchByName}>
+                  Search by name
+                </button>
+              </div>
+            )}
           </>
         ) : (
           panel?.(tab as T)
         )}
       </main>
+      {scanning && (
+        <BarcodeScanner
+          onCode={(barcode) => {
+            setText(barcode);
+            setScanned(barcode);
+            setScanCount((count) => count + 1);
+            setSelectedId(undefined);
+            setTab("search");
+          }}
+          onClose={() => {
+            setScanning(false);
+            scanButton.current?.focus();
+          }}
+          onType={() => searchInput.current?.focus()}
+        />
+      )}
     </div>
   );
 }
