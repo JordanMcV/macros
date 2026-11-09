@@ -46,6 +46,7 @@ export function BarcodeScanner({
   const titleId = useId();
   const video = useRef<HTMLVideoElement>(null);
   const alert = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [failure, setFailure] = useState<ScanFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { sheet, layer, close, onKeyDown } = useSheetFocus(onClose);
@@ -68,6 +69,7 @@ export function BarcodeScanner({
 
   useEffect(() => {
     if (failure) alert.current?.focus();
+    else closeButton.current?.focus();
   }, [failure]);
 
   const typeInstead = () => {
@@ -91,6 +93,7 @@ export function BarcodeScanner({
         <div className="scanner__bar">
           <button
             type="button"
+            ref={closeButton}
             className="btn btn--icon scanner__close"
             aria-label="Close the scanner"
             onClick={close}

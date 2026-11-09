@@ -6,7 +6,7 @@ import { foodMeta, formatKcal, formatNutrient, servingText } from "../lib/diary.
 import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { BarcodeScanner } from "./BarcodeScanner.tsx";
-import { AlertIcon, ScanIcon, SearchIcon } from "./icons.tsx";
+import { AlertIcon, CloseIcon, ScanIcon, SearchIcon } from "./icons.tsx";
 import { ErrorMessage, Loading } from "./ui.tsx";
 
 export type FoodTab = "search" | "recent" | "frequent" | "mine";
@@ -403,6 +403,19 @@ function FoodList({
   );
 }
 
+// True when every word of the search text is in one of the fields, ignoring case.
+export function matchesSearch(text: string, fields: (string | null | undefined)[]) {
+  const haystack = fields.filter(Boolean).join(" ").toLowerCase();
+  return text
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+}
+
+const foodMatches = (text: string) => (listed: ListedFood) =>
+  matchesSearch(text, [listed.food.name, listed.food.brand, listed.food.barcode]);
+
 function useDebounced(value: string, delay = 300) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -465,7 +478,8 @@ export function Tabs<T extends string>({
 }
 
 // The search field and the food lists of Add food. A page adds its own title, the action of the
-// selected food, and other tabs (`panel`, for a tab that is not a food list).
+// selected food, and other tabs (`panel`, for a tab that is not a food list). The Search tab asks the
+// server; the other tabs filter their own lists by the same text.
 export function FoodBrowser<T extends string = never>({
   title,
   tabs,
@@ -481,7 +495,7 @@ export function FoodBrowser<T extends string = never>({
   tabs: readonly { id: FoodTab | T; label: string }[];
   initialTab?: FoodTab | T;
   foodId?: string;
-  panel?: (tab: T) => ReactNode;
+  panel?: (tab: T, filter: string) => ReactNode;
   renderSelected: (listed: ListedFood) => ReactNode;
   // Below the lists. A function also gets the scanned barcode when no food has it.
   footer?: ReactNode | ((barcodeMiss: string | undefined) => ReactNode);
@@ -498,9 +512,10 @@ export function FoodBrowser<T extends string = never>({
   const [scanned, setScanned] = useState<string>();
   const [scanCount, setScanCount] = useState(0);
   const searchId = useId();
-  const searchInput = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const scanButton = useRef<HTMLButtonElement>(null);
-  const debounced = useDebounced(text.trim());
+  const filter = text.trim();
+  const debounced = useDebounced(filter);
   const term = scanned ?? debounced;
   const isFoodTab = FOOD_TABS.some((candidate) => candidate.id === tab);
   const onSelectRef = useRef(onSelect);
@@ -513,7 +528,7 @@ export function FoodBrowser<T extends string = never>({
   const mine = useQuery({ ...queries.myFoods, enabled: tab === "mine" });
 
   const active = tab === "search" ? search : tab === "recent" ? recent : tab === "frequent" ? frequent : mine;
-  const items: ListedFood[] =
+  const listed: ListedFood[] =
     tab === "search"
       ? (search.data?.foods ?? []).map((food) => ({
           food,
@@ -526,6 +541,7 @@ export function FoodBrowser<T extends string = never>({
           : tab === "mine"
             ? (mine.data?.foods ?? []).map((food) => ({ food }))
             : [];
+  const items = tab === "search" || filter === "" ? listed : listed.filter(foodMatches(filter));
 
   // One food for a scanned barcode opens it at once.
   const scanFoods = scanned !== undefined && search.isSuccess ? search.data.foods : undefined;
@@ -540,7 +556,7 @@ export function FoodBrowser<T extends string = never>({
   const searchByName = () => {
     setText("");
     setScanned(undefined);
-    searchInput.current?.focus();
+    input.current?.focus();
   };
 
   const emptyText =
@@ -548,9 +564,11 @@ export function FoodBrowser<T extends string = never>({
       ? term.length < 2
         ? "Type at least 2 letters, or a barcode."
         : "No foods match. Try fewer words, or create the food."
-      : tab === "mine"
-        ? "You have no foods of your own yet."
-        : "Nothing logged yet.";
+      : listed.length > 0
+        ? "No foods here match your search. Try the Search tab."
+        : tab === "mine"
+          ? "You have no foods of your own yet."
+          : "Nothing logged yet.";
 
   return (
     <div className="add-food">
@@ -563,7 +581,7 @@ export function FoodBrowser<T extends string = never>({
               <SearchIcon size={18} />
               <input
                 id={searchId}
-                ref={searchInput}
+                ref={input}
                 type="search"
                 value={text}
                 placeholder="Name, brand or barcode"
@@ -571,9 +589,22 @@ export function FoodBrowser<T extends string = never>({
                 onChange={(event) => {
                   setText(event.target.value);
                   setScanned(undefined);
-                  setTab("search");
                 }}
               />
+              {text !== "" && (
+                <button
+                  type="button"
+                  className="search-input__clear"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setText("");
+                    setScanned(undefined);
+                    input.current?.focus();
+                  }}
+                >
+                  <CloseIcon size={18} />
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -641,7 +672,7 @@ export function FoodBrowser<T extends string = never>({
             )}
           </>
         ) : (
-          panel?.(tab as T)
+          panel?.(tab as T, filter)
         )}
       </main>
       {scanning && (
@@ -657,7 +688,7 @@ export function FoodBrowser<T extends string = never>({
             setScanning(false);
             scanButton.current?.focus();
           }}
-          onType={() => searchInput.current?.focus()}
+          onType={() => input.current?.focus()}
         />
       )}
     </div>

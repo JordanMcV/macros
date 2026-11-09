@@ -1400,6 +1400,31 @@ select.input {
   background: transparent;
 }
 
+/* The browser's own clear button is hidden; .search-input__clear replaces it. */
+.search-input input::-webkit-search-cancel-button {
+  appearance: none;
+  display: none;
+}
+
+.search-input__clear {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.search-input__clear:hover {
+  color: var(--color-text);
+}
+
 /* The tabs size to their labels. On a narrow screen the row scrolls sideways, and part of the next
    tab stays in view, so the user can see that more tabs follow. */
 .tabs {

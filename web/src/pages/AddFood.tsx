@@ -166,7 +166,15 @@ export function AddFoodPage({
       tabs={TABS}
       initialTab={tab}
       foodId={foodId}
-      panel={() => <SavedMealsPanel date={date} meal={meal} selectedId={savedMealId} onLogged={backToDay} />}
+      panel={(_, filter) => (
+        <SavedMealsPanel
+          date={date}
+          meal={meal}
+          filter={filter}
+          selectedId={savedMealId}
+          onLogged={backToDay}
+        />
+      )}
       renderSelected={({ food, last, barcodeMatch }) => (
         <SelectedFood food={food} last={last} barcodeMatch={barcodeMatch}>
           {(choice) => <LogFood food={food} choice={choice} date={date} meal={meal} onLogged={backToDay} />}

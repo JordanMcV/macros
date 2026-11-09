@@ -177,6 +177,25 @@ describe("saved meals in Add food", () => {
     expect(screen.getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/foods?tab=saved");
   });
 
+  it("filters saved meals by name and food names with the search text", async () => {
+    routes({ "GET /api/saved-meals": savedMealList([BREAKFAST, YOGURT_BOWL, WRAP]) });
+    const { user } = renderApp(`${ADD_LUNCH}&tab=saved`);
+
+    await screen.findByText("3 saved meals. Totals use current food data.");
+    await user.type(screen.getByLabelText("Search foods"), "chicken");
+    expect(screen.getByRole("tab", { name: "Saved meals" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("1 saved meal. Totals use current food data.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Chicken salad wrap/ })).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Search foods"));
+    await user.type(screen.getByLabelText("Search foods"), "oats");
+    expect(screen.getByText("2 saved meals. Totals use current food data.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search foods"), " pizza");
+    expect(screen.getByText("No saved meals match your search.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No saved meals yet" })).not.toBeInTheDocument();
+  });
+
   it("logs a saved meal to the diary meal the user chose, and undoes the whole log", async () => {
     // The diary as the server holds it: the log adds the entries, the undo removes them.
     const entries = loggedEntries(BREAKFAST, "dinner");
