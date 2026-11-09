@@ -20,6 +20,8 @@ export const OFF_FIELDS = [
   "brands",
   "countries_tags",
   "nutriments",
+  // Not returned by the product API on 2026-11-09 (schema 1002), but schema 1004 moves values here.
+  "nutrition",
   "serving_size",
   "serving_quantity",
   "serving_quantity_unit",

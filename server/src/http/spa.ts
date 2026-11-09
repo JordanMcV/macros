@@ -32,7 +32,8 @@ export const SPA_PATTERNS = [`/diary/${ISO_DATE_SEGMENT}`, `/diary/${ISO_DATE_SE
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
+  // The barcode scanner compiles its WebAssembly decoder; this allows that and no other eval.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data:",
@@ -78,6 +79,7 @@ const CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
   ".json": "application/json",
   ".map": "application/json",
+  ".wasm": "application/wasm",
 };
 
 // no-store: a miss must not be cached under a content-hashed name. Tests also use it to tell this
