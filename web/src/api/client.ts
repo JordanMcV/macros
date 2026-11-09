@@ -1,8 +1,5 @@
 import type {
   Account,
-  AdminInviteList,
-  AdminUserList,
-  AuditPage,
   ConsentRequest,
   ExportFormat,
   GrantList,
@@ -64,20 +61,5 @@ export const api = {
     const disposition = response.headers.get("content-disposition") ?? "";
     const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1];
     return { blob: await response.blob(), filename };
-  },
-
-  adminUsers: () => request<AdminUserList>("GET", "/api/admin/users"),
-  adminInvites: () => request<AdminInviteList>("GET", "/api/admin/invites"),
-  createInvite: (name: string) => request<IssuedLink>("POST", "/api/admin/invites", { name }),
-  createRecoveryLink: (userId: string, reason: string) =>
-    request<IssuedLink>("POST", `/api/admin/users/${enc(userId)}/recovery-links`, { reason }),
-  disableUser: (userId: string) =>
-    request<{ disabled: true }>("POST", `/api/admin/users/${enc(userId)}/disable`, {}),
-  enableUser: (userId: string) =>
-    request<{ enabled: true }>("POST", `/api/admin/users/${enc(userId)}/enable`, {}),
-  audit: (limit: number, before?: string) => {
-    const query = new URLSearchParams({ limit: String(limit) });
-    if (before) query.set("before", before);
-    return request<AuditPage>("GET", `/api/admin/audit?${query}`);
   },
 };

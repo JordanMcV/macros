@@ -2,12 +2,10 @@ import { readFile, realpath } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { log } from "../log.ts";
-import type { Listener } from "./edge.ts";
 
 // Plan step 1.11: the SPA (web/, built by Vite) is served by this process. Only an explicit list of
-// paths returns index.html; everything else keeps the JSON 404. The diary pages (M4) are on both
-// listeners.
-const SHARED_PAGES = [
+// paths returns index.html; everything else keeps the JSON 404.
+export const SPA_PATHS = [
   "/",
   "/sign-in",
   "/consent",
@@ -20,11 +18,6 @@ const SHARED_PAGES = [
   "/goals",
   "/reports",
 ];
-
-export const SPA_PATHS: Record<Listener, readonly string[]> = {
-  public: SHARED_PAGES,
-  admin: [...SHARED_PAGES, "/admin", "/admin/invites", "/admin/audit"],
-};
 
 // Pages with a date segment. The pattern takes the YYYY-MM-DD shape only; the SPA checks the date.
 const ISO_DATE_SEGMENT = ":date{[0-9]{4}-[0-9]{2}-[0-9]{2}}";
@@ -111,8 +104,8 @@ async function readOrUndefined(path: string): Promise<Buffer | undefined> {
   }
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: mounts on either listener app, whatever its Env.
-export function mountSpa(app: Hono<any>, listener: Listener, distDir: string) {
+// biome-ignore lint/suspicious/noExplicitAny: mounts on the app whatever its Env.
+export function mountSpa(app: Hono<any>, distDir: string) {
   const root = normalize(distDir);
   const assets = join(root, "assets");
 
@@ -124,7 +117,7 @@ export function mountSpa(app: Hono<any>, listener: Listener, distDir: string) {
     }
     return c.body(new Uint8Array(index), 200, HTML_HEADERS);
   };
-  for (const path of [...SPA_PATHS[listener], ...SPA_PATTERNS]) app.get(path, serveIndex);
+  for (const path of [...SPA_PATHS, ...SPA_PATTERNS]) app.get(path, serveIndex);
   // The allowlist lets /diary/ through as a prefix; anything the patterns miss stops here.
   app.get("/diary/*", notFound);
 

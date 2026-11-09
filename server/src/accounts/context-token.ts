@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export type LinkKind = "bootstrap" | "invite" | "device" | "recovery" | "step-up";
+export type LinkKind = "invite" | "device" | "recovery" | "step-up";
 
 // SDD 9.1: a short-lived context token signed by the server. It names the action, the target user,
 // and the link id. Single use comes from consuming the link, not from the token.

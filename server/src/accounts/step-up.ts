@@ -88,7 +88,7 @@ export async function withStepUp<T>(
     verification = await verifyAuthenticationResponse({
       response: parsed,
       expectedChallenge: challenge,
-      expectedOrigin: [deps.config.PUBLIC_ORIGIN, deps.config.ADMIN_ORIGIN],
+      expectedOrigin: deps.config.PUBLIC_ORIGIN,
       expectedRPID: deps.config.RP_ID,
       requireUserVerification: true,
       credential: {

@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { accountRoutes } from "./accounts/account.ts";
-import { adminRoutes } from "./accounts/admin.ts";
 import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
@@ -19,13 +18,12 @@ import {
   concurrencyLimit,
   type EdgeEnv,
   fetchMetadataGuard,
-  type Listener,
   PER_IP_RULES,
   rateLimit,
   requireJson,
   routeAllowlist,
 } from "./http/edge.ts";
-import { logClientIp, onError, readyz, requestLog } from "./http/observability.ts";
+import { logClientIp, onError, requestLog } from "./http/observability.ts";
 import { FixedWindowCounter } from "./http/rate.ts";
 import { htmlSecurityHeaders, mountSpa } from "./http/spa.ts";
 import type { GateDeps } from "./mcp/gate.ts";
@@ -35,7 +33,7 @@ export interface AppDeps extends GateDeps {
   edge: Edge;
 }
 
-// SDD 8.3. Everything else is absent on the public listener, whatever a later route mounts.
+// SDD 8.3. Everything else is absent, whatever a later route mounts.
 export const PUBLIC_ROUTES = [
   "/healthz",
   "/.well-known/",
@@ -91,7 +89,7 @@ export const PUBLIC_ROUTES = [
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_IN_FLIGHT = 64;
 
-// Middleware instances shared by both listeners, so the caps count the whole process.
+// Middleware instances created once per process, so the caps count the whole process.
 export function createEdge(maxInFlight = MAX_IN_FLIGHT) {
   return {
     concurrency: concurrencyLimit(maxInFlight),
@@ -110,16 +108,16 @@ function withClientIp(request: Request, ip: string | undefined): Request {
   return new Request(request, { headers });
 }
 
-function baseApp(listener: Listener, deps: AppDeps) {
+export function createPublicApp(deps: AppDeps) {
   const app = new Hono<EdgeEnv>();
   app.onError(onError);
-  app.use(requestLog(listener));
+  app.use(requestLog);
   app.use(htmlSecurityHeaders);
   app.use(deps.edge.concurrency);
   app.use(clientIp(deps.config.TRUSTED_PROXY_IP));
   app.use(logClientIp);
-  if (listener === "public") app.use(routeAllowlist(PUBLIC_ROUTES));
-  app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN, deps.config.ADMIN_ORIGIN]));
+  app.use(routeAllowlist(PUBLIC_ROUTES));
+  app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN]));
   app.use(deps.edge.perIp);
   // After the cheap refusals, so an unwanted request never gets its body buffered.
   app.use(
@@ -128,12 +126,7 @@ function baseApp(listener: Listener, deps: AppDeps) {
   // The app's own write routes take JSON only. OAuth token and revoke are form-encoded and are not under /api.
   app.on(["POST", "PUT", "PATCH", "DELETE"], "/api/*", requireJson);
   app.get("/healthz", (c) => c.json({ status: "ok" }));
-  return app;
-}
-
-// Routes both listeners serve; the public allowlist decides what is reachable there.
-function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
-  app.route("/", registrationRoutes(deps, listener));
+  app.route("/", registrationRoutes(deps));
   app.route("/", consentRoutes(deps));
   app.route("/", accountRoutes(deps));
   app.route("/", stepUpRoutes(deps));
@@ -144,7 +137,7 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
   app.route("/", reportRoutes(deps));
   app.route("/", healthRoutes(deps));
   app.route("/", healthClaimRoutes(deps));
-  mountSpa(app, listener, deps.config.WEB_DIST_DIR);
+  mountSpa(app, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));
   app.on(["GET", "POST"], "*", (c) =>
@@ -154,18 +147,5 @@ function mountShared(app: Hono<EdgeEnv>, deps: AppDeps, listener: Listener) {
       ),
     ),
   );
-}
-
-export function createPublicApp(deps: AppDeps) {
-  const app = baseApp("public", deps);
-  mountShared(app, deps, "public");
-  return app;
-}
-
-export function createAdminApp(deps: AppDeps) {
-  const app = baseApp("admin", deps);
-  app.get("/readyz", readyz(deps.db));
-  if (deps.config.ADMIN_ENABLED) app.route("/", adminRoutes(deps));
-  mountShared(app, deps, "admin");
   return app;
 }

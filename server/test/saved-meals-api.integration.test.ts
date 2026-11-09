@@ -213,12 +213,6 @@ describe.skipIf(!testDatabaseKind)(`saved meals HTTP API (${testDatabaseKind})`,
     expect(row).toMatchObject({ version: 1, deletedAt: null });
   });
 
-  it("serves the same routes on the admin listener", async () => {
-    const { browser } = await signedIn(stack.admin());
-    const meal = await createMeal(browser);
-    expect((await browser.json(`/api/saved-meals/${meal.saved_meal_id}`)).status).toBe(200);
-  });
-
   // SDD 10.6: every route, tried against the other user's saved meal and custom food.
   it("never reads, references, or writes another user's saved meal or custom food", async () => {
     const alice = await signedIn();

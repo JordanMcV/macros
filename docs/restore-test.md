@@ -14,7 +14,7 @@ that nothing authenticated against the old database survives the restore.
 3. It runs the migrations with the production image (`macros:local`, or `MACROS_IMAGE`), as the
    `migrate` service does on a deploy.
 4. It runs the checks in `deploy/restore/checks.sql`:
-   - Users are present, and at least one is an admin.
+   - Users are present.
    - Every user has a passkey, and every profile has a Better Auth user.
    - JWKS signing keys are present.
    - The audit trail is present.

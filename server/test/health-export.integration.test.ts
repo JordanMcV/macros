@@ -411,30 +411,15 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect((await again.json("/api/account/health-tokens")).body).toEqual({ health_tokens: [] });
     });
 
-    it.each(["host", "admin"] as const)(
-      "ends every token at a suspension by the %s, and enabling does not revive it",
-      async (by) => {
-        const { userId } = await member();
-        const { token, row } = await issueToken(userId);
-        const admin = await seedUser(database.db, { role: "admin", name: "Admin" });
-        const actor =
-          by === "host"
-            ? ("host" as const)
-            : {
-                id: admin.userId,
-                sessionId: "s",
-                displayName: "Admin",
-                timeZone: "Europe/London",
-                role: "admin" as const,
-                authEpoch: 0,
-              };
-        expect(await disableUser(database.db, actor, userId)).toBe("disabled");
-        expect((await claim(stack.publicApp, token)).status).toBe(401);
-        expect((await tokenRow(row.id))?.revokedAt).toBeInstanceOf(Date);
-        expect(await enableUser(database.db, actor, userId)).toBe("enabled");
-        expect((await claim(stack.publicApp, token)).status).toBe(401);
-      },
-    );
+    it("ends every token at a suspension, and enabling does not revive it", async () => {
+      const { userId } = await member();
+      const { token, row } = await issueToken(userId);
+      expect(await disableUser(database.db, userId)).toBe("disabled");
+      expect((await claim(stack.publicApp, token)).status).toBe(401);
+      expect((await tokenRow(row.id))?.revokedAt).toBeInstanceOf(Date);
+      expect(await enableUser(database.db, userId)).toBe("enabled");
+      expect((await claim(stack.publicApp, token)).status).toBe(401);
+    });
 
     it("returns only the token owner's days", async () => {
       const alice = await member();
@@ -477,13 +462,6 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       const { token } = await issueToken(userId);
       expect((await claim(stack.publicApp, token, {})).body.day.date).toBe("2026-03-04");
       expect((await claim(stack.publicApp, token, { test: false })).body.day.date).toBe("2026-03-05");
-    });
-
-    it("is reachable on both listeners", async () => {
-      const { userId } = await member();
-      const { token } = await issueToken(userId);
-      expect((await claim(stack.publicApp, token)).status).toBe(200);
-      expect((await claim(stack.adminApp, token)).status).toBe(200);
     });
   });
 

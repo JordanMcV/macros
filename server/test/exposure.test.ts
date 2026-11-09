@@ -13,15 +13,12 @@ describe("the Serve configs", () => {
   it.each([
     ["serve-tailnet.json", "http://server"],
     ["option-b-tailnet.json", "http://127.0.0.1"],
-  ])("%s serves both listeners on the tailnet and has no AllowFunnel anywhere", (name, target) => {
+  ])("%s serves the one listener on 443 on the tailnet and has no AllowFunnel anywhere", (name, target) => {
     const text = readFileSync(join(deploy, "tailscale", name), "utf8");
     expect(text).not.toMatch(/funnel/i);
     expect(config(name)).toEqual({
-      TCP: { "443": { HTTPS: true }, "8443": { HTTPS: true } },
-      Web: {
-        "${TS_CERT_DOMAIN}:443": { Handlers: { "/": { Proxy: `${target}:3001` } } },
-        "${TS_CERT_DOMAIN}:8443": { Handlers: { "/": { Proxy: `${target}:3000` } } },
-      },
+      TCP: { "443": { HTTPS: true } },
+      Web: { "${TS_CERT_DOMAIN}:443": { Handlers: { "/": { Proxy: `${target}:3001` } } } },
     });
   });
 
@@ -154,7 +151,6 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     TZ: "Europe/Dublin",
     ALERT_WEBHOOK_URL: "https://hooks.example/config-check",
     PUBLIC_ORIGIN: "https://macros.example.ts.net",
-    ADMIN_ORIGIN: "https://macros.example.ts.net:8443",
     RP_ID: "macros.example.ts.net",
     BETTER_AUTH_SECRET: "config-check-config-check-config-check",
     TS_AUTHKEY: "config-check",
@@ -221,13 +217,5 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     for (const name of ["server", "worker", "migrate"]) {
       expect(services[name]?.environment?.ALERT_WEBHOOK_URL, name).toBe("");
     }
-  });
-
-  it("deploys without ADMIN_ENABLED, which the server then reads as off, and passes a set value through", () => {
-    for (const files of [["compose.yaml"], ["compose.yaml", "compose.option-b.yaml"]]) {
-      expect(resolved(files).services.server?.environment?.ADMIN_ENABLED, files.join()).toBe("");
-    }
-    const on = resolved(["compose.yaml"], undefined, [], { ADMIN_ENABLED: "true" });
-    expect(on.services.server?.environment?.ADMIN_ENABLED).toBe("true");
   });
 });

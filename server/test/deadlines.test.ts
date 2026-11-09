@@ -2,11 +2,12 @@ import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAdminApp, createEdge } from "../src/app.ts";
+import { createEdge, createPublicApp } from "../src/app.ts";
 import { createAuth } from "../src/auth/auth.ts";
 import { createDb } from "../src/db/client.ts";
+import { TestBrowser } from "./browser.ts";
 import { startTestDatabase, testDatabaseKind } from "./database.ts";
-import { testConfig } from "./env.ts";
+import { testConfig, testEnv } from "./env.ts";
 
 describe("database deadlines", () => {
   // Accepts TCP connections and never answers, like a stalled Postgres.
@@ -31,7 +32,7 @@ describe("database deadlines", () => {
     try {
       const { pool, db } = createDb(url, { connectionTimeoutMillis: 200 });
       const config = testConfig();
-      const app = createAdminApp({
+      const app = createPublicApp({
         config,
         db,
         auth: createAuth(config, db),
@@ -39,9 +40,10 @@ describe("database deadlines", () => {
         jwksUrl: "http://127.0.0.1:1/jwks",
       });
       const started = performance.now();
-      const ready = app.request("/readyz");
+      // Link redemption reads the database before any session check.
+      const lookup = new TestBrowser(app, testEnv.PUBLIC_ORIGIN).json("/api/links/start", { code: "x" });
       expect((await app.request("/healthz")).status).toBe(503);
-      expect((await ready).status).toBe(503);
+      expect((await lookup).status).toBe(500);
       expect(performance.now() - started).toBeLessThan(2000);
       expect((await app.request("/healthz")).status).toBe(200);
       await pool.end();

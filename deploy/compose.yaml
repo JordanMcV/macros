@@ -1,9 +1,9 @@
 # Komodo stack "macros" on host. Option A (SDD 6, chosen in M0): the sidecar proxies :443 to
-# http://server:3001 (public listener) and :8443 to http://server:3000 (admin listener) over the
-# internal `edge` network. No application port is published on the host. compose.option-b.yaml is the
+# http://server:3001 over the internal `edge` network. Admin work uses the macros CLI in the server
+# container; there is no admin listener. No application port is published on the host. compose.option-b.yaml is the
 # fallback.
 #
-# MACROS_EXPOSURE selects the Serve config: unset or "tailnet" serves both ports on the tailnet only
+# MACROS_EXPOSURE selects the Serve config: unset or "tailnet" serves port 443 on the tailnet only
 # (serve-tailnet.json, no AllowFunnel); "funnel" also opens :443 to the internet (serve-funnel.json).
 # The sidecar's entrypoint, tailscale/start-sidecar.sh, checks the value on every start and refuses
 # any other; exposure-check runs the same check once per deploy. Rollout phases in docs/runbook.md.
@@ -52,19 +52,16 @@ services:
     environment:
       <<: *app-env
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
-      ADMIN_ORIGIN: ${ADMIN_ORIGIN:?set ADMIN_ORIGIN}
       RP_ID: ${RP_ID:?set RP_ID}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       TRUSTED_PROXY_IP: 10.213.7.2
       CIMD_CLIENT_IDS: ${CIMD_CLIENT_IDS:-}
       MCP_LEGACY: ${MCP_LEGACY:-reject}
-      # Empty keeps the admin API off; the macros CLI in this container does the same actions.
-      ADMIN_ENABLED: ${ADMIN_ENABLED:-}
     networks:
       default: {}
       edge: {}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/healthz"]
       interval: 15s
       timeout: 5s
       retries: 3

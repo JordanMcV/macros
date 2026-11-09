@@ -4,7 +4,6 @@ import { parseConfig } from "./config.ts";
 const validEnv = {
   DATABASE_URL: "postgres://macros:abc123@postgres:5432/macros",
   PUBLIC_ORIGIN: "https://macros.test",
-  ADMIN_ORIGIN: "https://macros.test:8443",
   RP_ID: "macros.test",
   BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret-00",
   ALERT_WEBHOOK_URL: "https://hooks.example/macros",
@@ -62,17 +61,10 @@ describe("config", () => {
     },
   );
 
-  it("leaves the admin API off unless ADMIN_ENABLED is true", () => {
-    for (const value of [undefined, "", "false"]) {
-      const result = parse({ ADMIN_ENABLED: value });
-      expect(result.success && result.data.ADMIN_ENABLED, String(value)).toBe(false);
-    }
-    const on = parse({ ADMIN_ENABLED: "true" });
-    expect(on.success && on.data.ADMIN_ENABLED).toBe(true);
-  });
-
-  it.each(["TRUE", "1", "yes", "on", " true"])("refuses ADMIN_ENABLED=%j", (value) => {
-    expect(parse({ ADMIN_ENABLED: value }).success).toBe(false);
+  it("ignores the retired ADMIN_ORIGIN and ADMIN_ENABLED, so an old environment still starts", () => {
+    const result = parse({ ADMIN_ORIGIN: "https://macros.test:8443", ADMIN_ENABLED: "true" });
+    expect(result.success && Object.keys(result.data)).not.toContain("ADMIN_ENABLED");
+    expect(result.success && Object.keys(result.data)).not.toContain("ADMIN_ORIGIN");
   });
 
   it("canonicalizes origins", () => {
@@ -98,38 +90,30 @@ describe("config", () => {
     },
   );
 
-  it("requires the RP ID to equal the public host, and both origins to share it", () => {
+  it("requires the RP ID to equal the public host", () => {
     expect(parse({ RP_ID: "other.test" }).success).toBe(false);
     expect(parse({ RP_ID: "test" }).success).toBe(false);
     expect(parse({ RP_ID: "Macros.Test" }).success).toBe(false);
-    const tailnet = {
-      PUBLIC_ORIGIN: "https://macros.example.ts.net",
-      ADMIN_ORIGIN: "https://macros.example.ts.net:8443",
-    };
+    const tailnet = { PUBLIC_ORIGIN: "https://macros.example.ts.net" };
     expect(parse({ ...tailnet, RP_ID: "macros.example.ts.net" }).success).toBe(true);
     expect(parse({ ...tailnet, RP_ID: "ts.net" }).success).toBe(false);
     expect(parse({ ...tailnet, RP_ID: "net" }).success).toBe(false);
-    expect(parse({ ADMIN_ORIGIN: "https://admin.macros.test" }).success).toBe(false);
   });
 
   it("requires https unless the host is local", () => {
-    expect(
-      parse({ PUBLIC_ORIGIN: "http://macros.test", ADMIN_ORIGIN: "http://macros.test:8443" }).success,
-    ).toBe(false);
+    expect(parse({ PUBLIC_ORIGIN: "http://macros.test" }).success).toBe(false);
     const local = parse({
       PUBLIC_ORIGIN: "http://localhost:3001",
-      ADMIN_ORIGIN: "http://localhost:3000",
       RP_ID: "localhost",
     });
     expect(local.success).toBe(true);
     const loopback = parse({
       PUBLIC_ORIGIN: "http://127.0.0.1:3001",
-      ADMIN_ORIGIN: "http://127.0.0.1:3000",
       RP_ID: "127.0.0.1",
     });
     expect(loopback.success).toBe(true);
     // WebAuthn has no IPv6 RP ID, so only check that the origin itself is accepted.
-    const ipv6 = parse({ PUBLIC_ORIGIN: "http://[::1]:3001", ADMIN_ORIGIN: "http://[::1]:3000" });
+    const ipv6 = parse({ PUBLIC_ORIGIN: "http://[::1]:3001" });
     expect(ipv6.success ? [] : ipv6.error.issues.map((issue) => issue.path[0])).not.toContain(
       "PUBLIC_ORIGIN",
     );

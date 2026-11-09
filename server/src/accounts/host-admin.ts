@@ -33,7 +33,7 @@ export const HOST_ADMIN_USAGE = [
 
 const USAGE_ERROR = 64;
 
-// The admin actions of the web admin pages, with shell access on the host as the authority (SDD 9.1).
+// The admin actions, with shell access on the host as the authority (SDD 9.1).
 // Returns the exit code: 0 on success, 1 when the action fails, 64 for a usage error.
 export async function hostAdminCommand(args: readonly string[], io: HostAdminIo): Promise<number> {
   const [command, ...rest] = args;
@@ -65,7 +65,7 @@ async function invite(rawName: string, io: HostAdminIo) {
     io.err("The display name must have 1 to 100 characters.");
     return USAGE_ERROR;
   }
-  const link = await createInvite(io.db, io.config, "host", name.data);
+  const link = await createInvite(io.db, io.config, name.data);
   log.info("[Accounts] Host invite issued", { link_id: link.id });
   io.out(`Invite for ${name.data}, valid until ${link.expiresAt.toISOString()}:`);
   io.out(link.url);
@@ -111,9 +111,7 @@ async function setDisabled(action: "disable" | "enable", query: string, io: Host
   if (!target) return 1;
   const name = target.displayName;
   const result =
-    action === "disable"
-      ? await disableUser(io.db, "host", target.userId)
-      : await enableUser(io.db, "host", target.userId);
+    action === "disable" ? await disableUser(io.db, target.userId) : await enableUser(io.db, target.userId);
   switch (result) {
     case "disabled":
     case "enabled":
@@ -128,9 +126,6 @@ async function setDisabled(action: "disable" | "enable", query: string, io: Host
     case "already_enabled":
       io.out(`${name} is already ${action}d.`);
       return 0;
-    case "last_admin":
-      io.err(`${name} is the last active admin. macros keeps at least one active admin.`);
-      return 1;
     case "not_found":
       io.err(`The user ${target.userId} no longer exists.`);
       return 1;

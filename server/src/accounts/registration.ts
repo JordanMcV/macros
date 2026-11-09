@@ -16,13 +16,12 @@ import { UNIQUE_VIOLATION } from "../db/errors.ts";
 import { retryOnConflict } from "../db/retry.ts";
 import { accountLinks, passkey, session, user, userProfiles } from "../db/schema.ts";
 import { revokeAllHealthTokens } from "../health/tokens.ts";
-import { type Listener, requireJson } from "../http/edge.ts";
+import { requireJson } from "../http/edge.ts";
 import { describeError, errorCodeOf, log } from "../log.ts";
 import { type ContextToken, signContextToken, verifyContextToken } from "./context-token.ts";
 import { type AccountLinkKind, consumeLink, findOpenLink, hashCode } from "./links.ts";
 
 const CEREMONY_LIFETIME_MS = 10 * 60 * 1000;
-export const BOOTSTRAP_LOCK = 0x6d616372;
 
 class RedemptionError extends Error {
   readonly status: 400 | 404 | 409;
@@ -34,8 +33,8 @@ class RedemptionError extends Error {
   }
 }
 
-const isLinkKind = (act: string): act is AccountLinkKind =>
-  ["bootstrap", "invite", "device", "recovery"].includes(act);
+// The database still allows the retired "bootstrap" kind; this refuses such a row.
+const isLinkKind = (act: string): act is AccountLinkKind => ["invite", "device", "recovery"].includes(act);
 
 interface Deps {
   config: Config;
@@ -44,14 +43,13 @@ interface Deps {
 
 // SDD 9.1: one ceremony for every link kind. start mints a signed context token, options checks it
 // without consuming anything, and verify consumes the link and writes the credential in one
-// transaction. Bootstrap links work only on the tailnet listener.
-export function registrationRoutes(deps: Deps, listener: Listener) {
+// transaction.
+export function registrationRoutes(deps: Deps) {
   const { config, db } = deps;
   const app = new Hono();
-  const allowedKind = (kind: string) => kind !== "bootstrap" || listener === "admin";
   const readToken = (value: unknown) => {
     const token = verifyContextToken(config.BETTER_AUTH_SECRET, value);
-    return token && isLinkKind(token.act) && allowedKind(token.act) ? token : null;
+    return token && isLinkKind(token.act) ? token : null;
   };
 
   app.post("/api/links/start", requireJson, async (c) => {
@@ -59,7 +57,7 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
       .object({ code: z.string().min(1).max(100) })
       .safeParse(await c.req.json().catch(() => null));
     const link = body.success ? await findOpenLink(db, { codeHash: hashCode(body.data.code) }) : undefined;
-    if (!link || !allowedKind(link.kind)) return c.json({ error: "invalid_link" }, 404);
+    if (!link || !isLinkKind(link.kind)) return c.json({ error: "invalid_link" }, 404);
     const subject = link.targetUserId ?? randomUUID();
     const token = signContextToken(config.BETTER_AUTH_SECRET, {
       act: link.kind,
@@ -113,7 +111,7 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
       verification = await verifyRegistrationResponse({
         response: body.response,
         expectedChallenge: token.chl,
-        expectedOrigin: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
+        expectedOrigin: config.PUBLIC_ORIGIN,
         expectedRPID: config.RP_ID,
         requireUserVerification: true,
       });
@@ -131,15 +129,6 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
       await retryOnConflict(() =>
         db.transaction(async (tx) => {
           const kind = token.act as AccountLinkKind;
-          if (kind === "bootstrap") {
-            await tx.execute(sql`select pg_advisory_xact_lock(${BOOTSTRAP_LOCK})`);
-            const [admin] = await tx
-              .select()
-              .from(userProfiles)
-              .where(eq(userProfiles.role, "admin"))
-              .limit(1);
-            if (admin) throw new RedemptionError(409, "bootstrap_closed");
-          }
           // An existing account's profile row is locked before its link or passkeys are touched.
           const profile =
             kind === "device" || kind === "recovery" ? await lockProfile(tx, token.sub) : undefined;
@@ -189,7 +178,6 @@ export function registrationRoutes(deps: Deps, listener: Listener) {
 }
 
 const AUDIT_KIND = {
-  bootstrap: "account.bootstrapped",
   invite: "account.invite_redeemed",
   device: "account.device_link_redeemed",
   recovery: "account.recovered",
@@ -200,7 +188,6 @@ type Link = typeof accountLinks.$inferSelect;
 type Profile = typeof userProfiles.$inferSelect;
 
 async function subjectName(db: Db, link: Link): Promise<string> {
-  if (link.kind === "bootstrap") return "Administrator";
   if (link.inviteeName) return link.inviteeName;
   if (!link.targetUserId) return "New user";
   const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, link.targetUserId));
@@ -215,14 +202,14 @@ async function issuerName(db: Db, link: Link): Promise<string | null> {
 }
 
 async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link, profile?: Profile) {
-  if (link.kind === "bootstrap" || link.kind === "invite") {
-    const name = link.kind === "bootstrap" ? "Administrator" : (link.inviteeName ?? "New user");
+  if (link.kind === "invite") {
+    const name = link.inviteeName ?? "New user";
     await tx.insert(user).values({ id: token.sub, name, email: `${token.sub}@users.macros.invalid` });
     await tx.insert(userProfiles).values({
       userId: token.sub,
       displayName: name,
       timeZone: config.TZ,
-      role: link.kind === "bootstrap" ? "admin" : "member",
+      role: "member",
     });
     return;
   }

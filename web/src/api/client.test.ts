@@ -98,10 +98,4 @@ describe("api client", () => {
     expect(result.filename).toBe("macros-2026-10-28.csv");
     await expect(result.blob.text()).resolves.toBe("a,b\n");
   });
-
-  it("builds the audit query", async () => {
-    const fetch = mockFetch({ "GET /api/admin/audit": json({ events: [], nextBefore: null }) });
-    await api.audit(50, "cursor 1");
-    expect(fetch.calls[0]?.url).toBe("/api/admin/audit?limit=50&before=cursor+1");
-  });
 });

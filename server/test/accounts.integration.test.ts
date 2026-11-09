@@ -1,7 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ensureBootstrap } from "../src/accounts/bootstrap.ts";
+import { createInvite, disableUser, enableUser } from "../src/accounts/admin.ts";
+import { type ContextToken, signContextToken } from "../src/accounts/context-token.ts";
 import { hostRecoveryLink } from "../src/accounts/host-recovery.ts";
+import { hashCode } from "../src/accounts/links.ts";
 import { accountLinks, auditEvents, oauthGrants, passkey, session, userProfiles } from "../src/db/schema.ts";
 import type { SoftAuthenticator } from "./authenticator.ts";
 import type { TestBrowser } from "./browser.ts";
@@ -22,8 +24,6 @@ import { type Stack, startStack } from "./stack.ts";
 describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, () => {
   let database: TestDatabase;
   let stack: Stack;
-  let admin: TestBrowser;
-  let adminId: string;
 
   beforeAll(async () => {
     database = await startTestDatabase();
@@ -40,73 +40,35 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
   const userIdOf = async (browser: TestBrowser) =>
     (await browser.json("/api/account")).body?.user_id as string;
 
-  async function signedInBrowser(authenticator: SoftAuthenticator, onAdmin = false) {
-    const browser = onAdmin ? stack.admin() : stack.browser();
+  const invite = async (name: string) => (await createInvite(database.db, testConfig(), name)).url;
+
+  async function signedInBrowser(authenticator: SoftAuthenticator) {
+    const browser = stack.browser();
     expect((await signIn(browser, authenticator)).status).toBe(200);
     return browser;
   }
 
-  describe("bootstrap", () => {
-    let bootstrapUrl: string;
-
-    it("issues a link on the tailnet origin while no admin exists", async () => {
-      bootstrapUrl = (await ensureBootstrap(database.db, testConfig())) ?? "";
-      expect(bootstrapUrl.startsWith(`${testEnv.ADMIN_ORIGIN}/link#code=`)).toBe(true);
-    });
-
-    it("refuses the bootstrap link on the public listener", async () => {
-      expect((await redeemLink(stack.browser(), bootstrapUrl)).status).toBe(404);
-    });
-
-    it("expires the previous link on the next start", async () => {
-      const previous = bootstrapUrl;
-      bootstrapUrl = (await ensureBootstrap(database.db, testConfig())) ?? "";
-      expect((await redeemLink(stack.admin(), previous)).status).toBe(404);
-    });
-
-    it("creates the first admin on the tailnet listener, then closes for good", async () => {
-      const redeemed = await redeemLink(stack.admin(), bootstrapUrl);
-      expect(redeemed.status, JSON.stringify(redeemed.body)).toBe(200);
-      admin = await signedInBrowser(redeemed.authenticator, true);
-      adminId = await userIdOf(admin);
-      expect((await profileOf(adminId))?.role).toBe("admin");
-      expect(await ensureBootstrap(database.db, testConfig())).toBeNull();
-    });
-
-    it("refuses a second bootstrap redemption once an admin exists", async () => {
-      // A link issued while no admin existed, redeemed after one does.
+  describe("retired bootstrap links", () => {
+    it("refuses a leftover bootstrap row at start, and a context token signed for it", async () => {
+      const code = "leftover-bootstrap-code";
       const [link] = await database.db
         .insert(accountLinks)
-        .values({ kind: "bootstrap", codeHash: "x".repeat(64), expiresAt: new Date(Date.now() + 60_000) })
+        .values({ kind: "bootstrap", codeHash: hashCode(code), expiresAt: new Date(Date.now() + 60_000) })
         .returning();
-      expect(link).toBeTruthy();
-      const { signContextToken } = await import("../src/accounts/context-token.ts");
+      expect(await stack.browser().json("/api/links/start", { code })).toEqual({
+        status: 404,
+        body: { error: "invalid_link" },
+      });
       const token = signContextToken(testEnv.BETTER_AUTH_SECRET, {
-        act: "bootstrap",
+        act: "bootstrap" as ContextToken["act"],
         sub: crypto.randomUUID(),
         lnk: link?.id ?? "",
         exp: Date.now() + 60_000,
       });
-      const options = await stack.admin().json("/api/links/options", { token });
-      const verify = await stack.admin().json("/api/links/verify", {
-        token: options.body.token,
-        response: newAuthenticator().create(options.body.options),
+      expect(await stack.browser().json("/api/links/options", { token })).toEqual({
+        status: 400,
+        body: { error: "invalid_token" },
       });
-      expect(verify).toMatchObject({ status: 409, body: { error: "bootstrap_closed" } });
-    });
-  });
-
-  describe("admin API", () => {
-    it("needs a session, and the admin role", async () => {
-      expect((await stack.admin().json("/api/admin/users")).status).toBe(401);
-      const member = await seedUser(database.db);
-      const memberBrowser = await signedInBrowser(member.authenticator, true);
-      expect((await memberBrowser.json("/api/admin/users")).status).toBe(403);
-      expect((await admin.json("/api/admin/users")).status).toBe(200);
-    });
-
-    it("does not exist on the public listener", async () => {
-      expect((await stack.browser().json("/api/admin/invites", { name: "Kim" })).status).toBe(404);
     });
   });
 
@@ -115,9 +77,7 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
     let member: SoftAuthenticator;
 
     it("creates a member: options do not consume, verify consumes once", async () => {
-      const issued = await admin.json("/api/admin/invites", { name: "Kim" });
-      expect(issued.status).toBe(201);
-      inviteUrl = issued.body.url;
+      inviteUrl = await invite("Kim");
       const browser = stack.browser();
       const code = new URL(inviteUrl).hash.replace("#code=", "");
       const started = await browser.json("/api/links/start", { code });
@@ -141,9 +101,9 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
     });
 
     it("refuses an already registered credential and rolls everything back", async () => {
-      const issued = await admin.json("/api/admin/invites", { name: "Dup" });
+      const url = await invite("Dup");
       const before = (await database.db.select().from(userProfiles)).length;
-      const result = await redeemLink(stack.browser(), issued.body.url, member);
+      const result = await redeemLink(stack.browser(), url, member);
       expect(result).toMatchObject({ status: 409, body: { error: "credential_exists" } });
       expect((await database.db.select().from(userProfiles)).length).toBe(before);
       const open = await database.db
@@ -154,19 +114,20 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
     });
 
     it("refuses an expired invite and a tampered token", async () => {
-      const issued = await admin.json("/api/admin/invites", { name: "Lee" });
+      const url = await invite("Lee");
       await database.db
         .update(accountLinks)
         .set({ expiresAt: new Date(Date.now() - 1000) })
         .where(eq(accountLinks.inviteeName, "Lee"));
-      expect((await redeemLink(stack.browser(), issued.body.url)).status).toBe(404);
+      expect((await redeemLink(stack.browser(), url)).status).toBe(404);
 
-      const fresh = await admin.json("/api/admin/invites", { name: "Max" });
+      const { userId: victim } = await seedUser(database.db);
+      const fresh = await invite("Max");
       const started = await stack
         .browser()
-        .json("/api/links/start", { code: new URL(fresh.body.url).hash.replace("#code=", "") });
+        .json("/api/links/start", { code: new URL(fresh).hash.replace("#code=", "") });
       const [payload, signature] = String(started.body.token).split(".");
-      const forged = { ...JSON.parse(Buffer.from(payload ?? "", "base64url").toString()), sub: adminId };
+      const forged = { ...JSON.parse(Buffer.from(payload ?? "", "base64url").toString()), sub: victim };
       const token = `${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${signature}`;
       expect((await stack.browser().json("/api/links/options", { token })).status).toBe(400);
     });
@@ -192,11 +153,6 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
   });
 
   describe("recovery", () => {
-    it("needs a reason", async () => {
-      const { userId } = await seedUser(database.db);
-      expect((await admin.json(`/api/admin/users/${userId}/recovery-links`, {})).status).toBe(400);
-    });
-
     it("resets the account in one transaction: passkeys, sessions, grants, and device links", async () => {
       const { userId, authenticator } = await seedUser(database.db, { name: "Rae" });
       const browser = await signedInBrowser(authenticator);
@@ -206,9 +162,9 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
         step_up: await stepUp(browser, authenticator, "device_link.create"),
       });
 
-      const issued = await admin.json(`/api/admin/users/${userId}/recovery-links`, { reason: "lost phone" });
-      expect(issued.status).toBe(201);
-      const recovered = await redeemLink(stack.browser(), issued.body.url);
+      const issued = await hostRecoveryLink(database.db, testConfig(), userId);
+      if (!issued.ok) throw new Error("no recovery link");
+      const recovered = await redeemLink(stack.browser(), issued.url);
       expect(recovered.status, JSON.stringify(recovered.body)).toBe(200);
 
       const keys = await passkeysOf(userId);
@@ -249,15 +205,14 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
   });
 
   describe("suspension", () => {
-    it("ends sessions and refuses sign-in until re-enabled; an admin cannot disable themselves", async () => {
+    it("ends sessions and refuses sign-in until re-enabled", async () => {
       const { userId, authenticator } = await seedUser(database.db);
       const browser = await signedInBrowser(authenticator);
-      expect((await admin.json(`/api/admin/users/${userId}/disable`, {})).status).toBe(200);
+      expect(await disableUser(database.db, userId)).toBe("disabled");
       expect((await browser.json("/api/account")).status).toBe(401);
       expect((await signIn(stack.browser(), authenticator)).status).not.toBe(200);
-      expect((await admin.json(`/api/admin/users/${userId}/enable`, {})).status).toBe(200);
+      expect(await enableUser(database.db, userId)).toBe("enabled");
       expect((await signIn(stack.browser(), authenticator)).status).toBe(200);
-      expect((await admin.json(`/api/admin/users/${adminId}/disable`, {})).status).toBe(409);
     });
   });
 });

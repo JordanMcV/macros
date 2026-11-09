@@ -10,7 +10,6 @@ export const DEFAULT_CIMD_CLIENT_IDS = [
 ];
 
 export const PUBLIC_PORT = 3001;
-export const ADMIN_PORT = 3000;
 
 // Zod runs refinements even after a format check fails, so parse defensively.
 const tryUrl = (value: string) => (URL.canParse(value) ? new URL(value) : null);
@@ -83,7 +82,6 @@ const configSchema = z
   .object({
     DATABASE_URL: databaseUrl,
     PUBLIC_ORIGIN: origin,
-    ADMIN_ORIGIN: origin,
     RP_ID: z.string().regex(/^[a-z0-9.-]+$/, "must be a lowercase host name"),
     BETTER_AUTH_SECRET: z.string().min(32),
     ALERT_WEBHOOK_URL: alertWebhookUrl,
@@ -105,12 +103,6 @@ const configSchema = z
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
     OFF_USER_AGENT_CONTACT: offUserAgentContact,
-    // The admin API on the admin listener. Off unless "true"; the macros CLI does the same actions
-    // from the host. Any value other than "true", "false", or empty stops the start.
-    ADMIN_ENABLED: z
-      .enum(["true", "false", ""])
-      .optional()
-      .transform((value) => value === "true"),
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()
@@ -118,18 +110,10 @@ const configSchema = z
       .default(fileURLToPath(new URL("../../web/dist", import.meta.url))),
   })
   .superRefine((config, ctx) => {
-    // SDD 8.5: both listeners share one host, and the RP ID is exactly that host. A suffix match
-    // would accept "ts.net" or "net" without a public suffix list.
-    const publicHost = tryUrl(config.PUBLIC_ORIGIN)?.hostname;
-    if (config.RP_ID !== publicHost) {
+    // SDD 8.5: the RP ID is exactly the host of PUBLIC_ORIGIN. A suffix match would accept "ts.net"
+    // or "net" without a public suffix list.
+    if (config.RP_ID !== tryUrl(config.PUBLIC_ORIGIN)?.hostname) {
       ctx.addIssue({ code: "custom", path: ["RP_ID"], message: "must equal the host of PUBLIC_ORIGIN" });
-    }
-    if (tryUrl(config.ADMIN_ORIGIN)?.hostname !== publicHost) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["ADMIN_ORIGIN"],
-        message: "must have the same host as PUBLIC_ORIGIN",
-      });
     }
   });
 

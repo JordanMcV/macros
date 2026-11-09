@@ -1,7 +1,8 @@
 # web
 
-The React SPA: sign-in, consent, invite, device link and recovery redemption, account, and admin
-pages. It uses Vite, TanStack Router, and TanStack Query.
+The React SPA: sign-in, consent, invite, device link and recovery redemption, and account pages.
+It uses Vite, TanStack Router, and TanStack Query. Admin work runs on the host through the `macros`
+CLI, not in the browser.
 
 - `corepack pnpm --filter @macros/web dev` starts the dev server. Set `MACROS_API` to a running
   macros server, for example `MACROS_API=http://localhost:3001`, to proxy the API to it.
@@ -17,7 +18,7 @@ Passkey ceremonies use the browser's WebAuthn JSON helpers (`parseRequestOptions
 ## End-to-end tests
 
 `corepack pnpm --filter @macros/web e2e` builds the SPA and runs the Playwright suite in `e2e/`
-(plan step 1.12, UI part). `e2e/server.ts` starts the real server, both listeners on `localhost`,
+(plan step 1.12, UI part). `e2e/server.ts` starts the real server on `localhost`,
 with Postgres 17 in Testcontainers when Docker runs and PGlite otherwise. Each simulated device has
 its own CDP virtual authenticator. Playwright is pinned to 1.63.0, which uses Chromium revision 1243;
 run `npx playwright install chromium` once if that revision is not installed.

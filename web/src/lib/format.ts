@@ -1,24 +1,9 @@
 const DAY_MS = 86_400_000;
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
-const shortFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
 
 // "26 October 2026"
 export const formatDate = (iso: string) => dateFormat.format(new Date(iso));
-
-// "28 Oct 09:14"
-export function formatShortDateTime(iso: string) {
-  const parts = Object.fromEntries(
-    shortFormat.formatToParts(new Date(iso)).map((part) => [part.type, part.value]),
-  );
-  return `${parts.day} ${parts.month} ${parts.hour}:${parts.minute}`;
-}
 
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 

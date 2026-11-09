@@ -3,11 +3,10 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { accountLinks } from "../db/schema.ts";
 
-export type AccountLinkKind = "bootstrap" | "invite" | "device" | "recovery";
+export type AccountLinkKind = "invite" | "device" | "recovery";
 
 // SDD 9.1: at least 60 bits, single use, 10 minutes for device and recovery links, 7 days for invites.
 export const LINK_LIFETIME_MS: Record<AccountLinkKind, number> = {
-  bootstrap: 24 * 60 * 60 * 1000,
   invite: 7 * 24 * 60 * 60 * 1000,
   device: 10 * 60 * 1000,
   recovery: 10 * 60 * 1000,
@@ -17,8 +16,6 @@ export const hashCode = (code: string) => createHash("sha256").update(code).dige
 
 type Executor = Pick<Db, "insert">;
 
-// `origin` is the listener the link is redeemed on: ADMIN_ORIGIN for bootstrap (tailnet only),
-// PUBLIC_ORIGIN for every other kind.
 export async function issueLink(
   executor: Executor,
   origin: string,

@@ -12,8 +12,8 @@ import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { createCredential } from "../lib/webauthn.ts";
 
-// Every link kind shares the invite design. Device, recovery, and bootstrap links have no design of
-// their own; they reuse this layout with their own copy.
+// Every link kind shares the invite design. Device and recovery links have no design of their own;
+// they reuse this layout with their own copy.
 interface Copy {
   title: string;
   lead: (link: LinkStartResponse) => string;
@@ -53,14 +53,6 @@ const COPY: Record<LinkKind, Copy> = {
       "Your new passkey replaces all your old passkeys. macros signs you out everywhere and disconnects your apps. Your diary stays.",
     footer: "This link works once. If it has expired, ask the admin for a new one.",
     invalid: "This recovery link has expired or was already used. Ask the admin for a new one.",
-  },
-  bootstrap: {
-    title: "Set up macros",
-    lead: () => "Create the passkey for the first admin account. You then invite the rest of the household.",
-    nameLabel: "Account",
-    expiryLabel: "Link expires",
-    footer: "This link works once, and only on the tailnet address.",
-    invalid: "This setup link has expired or was already used. Restart the server to get a new one.",
   },
 };
 
@@ -144,9 +136,7 @@ export function RedeemPage() {
     );
   }
 
-  const linkGone =
-    isApiError(redeem.error, 409) &&
-    (redeem.error.code === "invalid_link" || redeem.error.code === "bootstrap_closed");
+  const linkGone = isApiError(redeem.error, 409) && redeem.error.code === "invalid_link";
 
   return (
     <Layout>

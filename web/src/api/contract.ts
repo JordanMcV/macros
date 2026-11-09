@@ -21,9 +21,9 @@ export interface ConsentRequest {
   provider: string | null;
 }
 
-// --- Link redemption: bootstrap, invite, device link, recovery (server/src/accounts/registration.ts) ---
+// --- Link redemption: invite, device link, recovery (server/src/accounts/registration.ts) ---
 
-export type LinkKind = "bootstrap" | "invite" | "device" | "recovery";
+export type LinkKind = "invite" | "device" | "recovery";
 
 // POST /api/links/start { code }. Consumes nothing. 404 invalid_link.
 export interface LinkStartResponse {
@@ -43,7 +43,7 @@ export interface LinkOptionsResponse {
 }
 
 // POST /api/links/verify { token, response } -> { ok, kind }.
-// 400 invalid_token or verification_failed. 409 invalid_link, credential_exists, or bootstrap_closed.
+// 400 invalid_token or verification_failed. 409 invalid_link or credential_exists.
 export interface LinkVerifyResponse {
   ok: true;
   kind: LinkKind;
@@ -117,82 +117,3 @@ export interface IssuedLink {
 // filename="macros-export-<date>.<format>". Action "export", no target. 400 invalid_request for
 // another format.
 export type ExportFormat = "json" | "csv";
-
-// --- Admin (server/src/accounts/admin.ts; admin listener only, admin role, else 403 forbidden) ---
-
-export interface AdminUser {
-  user_id: string;
-  display_name: string;
-  role: Role;
-  disabled_at: IsoDateTime | null;
-  created_at: IsoDateTime;
-  passkeys: number;
-  // Active grants.
-  connected_apps: number;
-  // From the audit trail. Null when the user never signed in.
-  last_sign_in_at: IsoDateTime | null;
-  // True while an unused, unexpired recovery link exists for the user.
-  recovery_pending: boolean;
-}
-
-// GET /api/admin/users
-export interface AdminUserList {
-  users: AdminUser[];
-}
-
-// POST /api/admin/invites { name } -> 201 IssuedLink. 400 invalid_request.
-// POST /api/admin/users/:id/recovery-links { reason } -> 201 IssuedLink. The reason has 3 to 500
-// characters, or 400 invalid_request. 404 not_found.
-// POST /api/admin/users/:id/disable {} -> { disabled: true }. 409 cannot_disable_self. 404 not_found.
-// POST /api/admin/users/:id/enable {} -> { enabled: true }. 404 not_found.
-
-export type InviteStatus = "open" | "used" | "expired";
-
-export interface AdminInvite {
-  id: string;
-  name: string;
-  // Null when the issuer's profile is gone.
-  issuer_name: string | null;
-  created_at: IsoDateTime;
-  expires_at: IsoDateTime;
-  status: InviteStatus;
-}
-
-// GET /api/admin/invites. The last 30 days, newest first.
-export interface AdminInviteList {
-  invites: AdminInvite[];
-}
-
-// The kinds in server/src/audit.ts.
-export type AuditKind =
-  | "oauth.grant_created"
-  | "oauth.grant_revoked"
-  | "account.bootstrapped"
-  | "account.invite_issued"
-  | "account.invite_redeemed"
-  | "account.device_link_issued"
-  | "account.device_link_redeemed"
-  | "account.recovery_issued"
-  | "account.recovered"
-  | "account.passkey_removed"
-  | "account.step_up"
-  | "account.disabled"
-  | "account.enabled"
-  | "auth.sign_in";
-
-export interface AuditEvent {
-  id: string;
-  user_id: string | null;
-  actor_id: string | null;
-  // Unknown kinds render as their raw value, so the server can add kinds first.
-  kind: AuditKind | (string & {});
-  meta: Record<string, unknown>;
-  at: IsoDateTime;
-}
-
-// GET /api/admin/audit?limit=<1..200>&before=<cursor>. Newest first. next_before is the cursor for
-// the next page, or null on the last one. 400 invalid_request for a malformed cursor.
-export interface AuditPage {
-  events: AuditEvent[];
-  next_before: string | null;
-}

@@ -3,7 +3,7 @@
 WITH checks(name, ok, detail) AS (
   SELECT 'users present', count(*) > 0, count(*)::text || ' profiles' FROM user_profiles
   UNION ALL
-  SELECT 'an admin exists', count(*) > 0, count(*)::text || ' admins' FROM user_profiles WHERE role = 'admin'
+  SELECT 'a user exists', count(*) > 0, count(*)::text || ' users' FROM user_profiles
   UNION ALL
   SELECT 'every user has a passkey', count(*) = 0, count(*)::text || ' without one'
     FROM user_profiles p WHERE NOT EXISTS (SELECT 1 FROM passkey k WHERE k.user_id = p.user_id)

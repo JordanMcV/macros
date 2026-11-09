@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { unitDeps } from "../../test/deps.ts";
-import { createAdminApp, createPublicApp } from "../app.ts";
+import { createPublicApp } from "../app.ts";
 import { SPA_PATHS } from "./spa.ts";
 
 const deps = unitDeps();
 const publicApp = createPublicApp(deps);
-const adminApp = createAdminApp(deps);
 
 describe("serving the web shell", () => {
-  it.each(SPA_PATHS.public)("public %s returns index.html with the security headers", async (path) => {
+  it.each(SPA_PATHS)("%s returns index.html with the security headers", async (path) => {
     const res = await publicApp.request(path);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("macros fixture");
@@ -22,24 +21,18 @@ describe("serving the web shell", () => {
   });
 
   it.each(["/admin", "/admin/invites", "/admin/audit"])(
-    "admin page %s exists on the admin listener only",
+    "the retired admin page %s is absent",
     async (path) => {
-      expect((await adminApp.request(path)).status).toBe(200);
       expect((await publicApp.request(path)).status).toBe(404);
     },
   );
 
-  it.each(["/diary/2026-10-26", "/diary/2026-10-26/add"])(
-    "%s returns index.html on both listeners",
-    async (path) => {
-      for (const app of [publicApp, adminApp]) {
-        const res = await app.request(path);
-        expect(res.status).toBe(200);
-        expect(await res.text()).toContain("macros fixture");
-        expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-      }
-    },
-  );
+  it.each(["/diary/2026-10-26", "/diary/2026-10-26/add"])("%s returns index.html", async (path) => {
+    const res = await publicApp.request(path);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("macros fixture");
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  });
 
   it.each([
     "/anything",
@@ -132,12 +125,10 @@ describe("asset path handling", () => {
 });
 
 describe("HTML security headers", () => {
-  it("serves /error as an SPA page on both listeners", async () => {
-    for (const app of [publicApp, adminApp]) {
-      const res = await app.request("/error?error=invalid_request");
-      expect(res.status).toBe(200);
-      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-    }
+  it("serves /error as an SPA page", async () => {
+    const res = await publicApp.request("/error?error=invalid_request");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
   it("adds the headers to any HTML response that lacks them", async () => {

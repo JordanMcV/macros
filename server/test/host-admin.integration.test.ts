@@ -1,7 +1,6 @@
 import { localDate } from "@macros/shared";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { disableUser, enableUser } from "../src/accounts/admin.ts";
 import { hostAdminCommand } from "../src/accounts/host-admin.ts";
 import {
   accountLinks,
@@ -16,18 +15,13 @@ import { testConfig } from "./env.ts";
 import { authorize, exchangeCode, fixtureMetadataFetch, redeemLink, seedUser, signIn } from "./flows.ts";
 import { type Stack, startStack } from "./stack.ts";
 
-// The deployed default: the admin API is off, and the host commands are the only admin tool.
-const ADMIN_OFF = { ADMIN_ENABLED: "false" };
-
 describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabaseKind})`, () => {
   let database: TestDatabase;
   let stack: Stack;
 
   beforeAll(async () => {
     database = await startTestDatabase();
-    stack = await startStack(database.db, ADMIN_OFF, {
-      fetchClientMetadataResource: fixtureMetadataFetch().fetch,
-    });
+    stack = await startStack(database.db, {}, { fetchClientMetadataResource: fixtureMetadataFetch().fetch });
   }, 120_000);
   afterAll(async () => {
     await stack?.close();
@@ -39,7 +33,7 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
     const err: string[] = [];
     const code = await hostAdminCommand(args, {
       db: database.db,
-      config: testConfig(ADMIN_OFF),
+      config: testConfig(),
       out: (line) => out.push(line),
       err: (line) => err.push(line),
     });
@@ -49,34 +43,6 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
     (await database.db.select().from(userProfiles).where(eq(userProfiles.userId, userId)))[0];
   const auditOf = (userId: string) =>
     database.db.select().from(auditEvents).where(eq(auditEvents.userId, userId));
-
-  describe("the last-admin guard", () => {
-    it("refuses to disable the only active admin, and allows it while another admin is active", async () => {
-      const first = await seedUser(database.db, { name: "Owner", role: "admin" });
-      expect(await run("user", "disable", "Owner")).toMatchObject({
-        code: 1,
-        err: ["Owner is the last active admin. macros keeps at least one active admin."],
-      });
-      expect((await profileOf(first.userId))?.disabledAt).toBeNull();
-      expect(await auditOf(first.userId)).toHaveLength(0);
-
-      const second = await seedUser(database.db, { name: "Second", role: "admin" });
-      expect((await run("user", "disable", first.userId)).code).toBe(0);
-      expect((await run("user", "disable", second.userId)).code).toBe(1);
-      expect((await profileOf(second.userId))?.disabledAt).toBeNull();
-      expect((await run("user", "enable", first.userId)).code).toBe(0);
-    });
-  });
-
-  it("runs with the admin API off, where a signed-in admin gets 404", async () => {
-    const { authenticator } = await seedUser(database.db, { name: "Signed In", role: "admin" });
-    const admin = stack.admin();
-    expect((await signIn(admin, authenticator)).status).toBe(200);
-    expect((await admin.json("/api/account")).status).toBe(200);
-    expect((await admin.json("/api/admin/users")).status).toBe(404);
-    expect((await admin.json("/api/admin/invites", { name: "Web" })).status).toBe(404);
-    expect((await run("user", "list")).code).toBe(0);
-  });
 
   describe("macros invite", () => {
     it("prints a link that creates the member, with no issuer and a host audit event", async () => {
@@ -116,6 +82,7 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
 
   describe("macros user", () => {
     it("lists each user's id, role, status, and display name", async () => {
+      await seedUser(database.db, { name: "Owner", role: "admin" });
       const { userId } = await seedUser(database.db, { name: "Listed" });
       await database.db
         .update(userProfiles)
@@ -315,8 +282,8 @@ describe.skipIf(!testDatabaseKind)(`macros invite and macros user (${testDatabas
 });
 
 // Real contention needs two connections, which PGlite does not have, so this runs on Postgres only.
-// A transaction holds both admin rows while two host commands start on other connections. Both wait,
-// and the release lets them race.
+// A transaction holds the user's profile row while two host commands start on other connections. Both
+// wait, and the release lets them race.
 describe.skipIf(testDatabaseKind !== "postgres")("host commands under contention (postgres)", () => {
   let database: TestDatabase;
 
@@ -360,34 +327,12 @@ describe.skipIf(testDatabaseKind !== "postgres")("host commands under contention
     return Promise.all(results);
   }
 
-  const activeAdmins = async () =>
-    (
-      await database.db
-        .select()
-        .from(userProfiles)
-        .where(and(eq(userProfiles.role, "admin"), isNull(userProfiles.disabledAt)))
-    ).length;
-
-  it("lets exactly one of two simultaneous disables of the only two admins succeed", async () => {
-    const first = await seedUser(database.db, { name: "First", role: "admin" });
-    const second = await seedUser(database.db, { name: "Second", role: "admin" });
-    const results = await race(
-      [first.userId, second.userId],
-      [
-        () => disableUser(database.db, "host", first.userId),
-        () => disableUser(database.db, "host", second.userId),
-      ],
-    );
-    expect([...results].sort()).toEqual(["disabled", "last_admin"]);
-    expect(await activeAdmins()).toBe(1);
-  });
-
   it("creates at most 3 live Health export tokens when two creates race", async () => {
     const { userId } = await seedUser(database.db, { name: "Racer" });
     const create = (label: string) =>
       hostAdminCommand(["health-token", "create", userId, label], {
         db: database.db,
-        config: testConfig(ADMIN_OFF),
+        config: testConfig(),
         out: () => {},
         err: () => {},
       });
@@ -400,24 +345,5 @@ describe.skipIf(testDatabaseKind !== "postgres")("host commands under contention
       .from(healthTokens)
       .where(and(eq(healthTokens.userId, userId), isNull(healthTokens.revokedAt)));
     expect(live).toBe(3);
-  });
-
-  it("keeps an active admin when one admin is enabled while the other is disabled", async () => {
-    const [disabled, active] = await database.db
-      .select()
-      .from(userProfiles)
-      .where(eq(userProfiles.role, "admin"))
-      .orderBy(sql`${userProfiles.disabledAt} is null`);
-    if (!disabled?.disabledAt || !active || active.disabledAt) throw new Error("expected one disabled admin");
-    const [enabled, disabledResult] = await race(
-      [disabled.userId, active.userId],
-      [
-        () => enableUser(database.db, "host", disabled.userId),
-        () => disableUser(database.db, "host", active.userId),
-      ],
-    );
-    expect(enabled).toBe("enabled");
-    expect(["disabled", "last_admin"]).toContain(disabledResult);
-    expect(await activeAdmins()).toBe(disabledResult === "disabled" ? 1 : 2);
   });
 });

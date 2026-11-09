@@ -205,7 +205,7 @@ describe.skipIf(!testDatabaseKind)(`MCP food and summary tools (${testDatabaseKi
     expect(offFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("draws lookups on both listeners and MCP from one shared request budget", async () => {
+  it("draws HTTP and MCP lookups from one shared request budget", async () => {
     const missFetch = vi.fn(async () => new Response("{}", { status: 404 }));
     const barcodeLookup = createBarcodeLookup({
       db: database.db,
@@ -225,9 +225,7 @@ describe.skipIf(!testDatabaseKind)(`MCP food and summary tools (${testDatabaseKi
         const res = await browser.json(`/api/foods/search?barcode=${next++}`);
         expect(res.body.foods).toEqual([]);
       };
-      for (let index = 0; index < 4; index += 1) await searchOn(shared.browser());
-      expect(missFetch).toHaveBeenCalledTimes(4);
-      for (let index = 0; index < 4; index += 1) await searchOn(shared.admin());
+      for (let index = 0; index < 8; index += 1) await searchOn(shared.browser());
       expect(missFetch).toHaveBeenCalledTimes(8);
       for (let index = 0; index < 4; index += 1) {
         const { call } = await connect(undefined, shared);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 // Seeds the diary suite's world, the way the server's integration fixtures do: a member whose
 // passkey private key the spec loads into its virtual authenticator (CDP WebAuthn.addCredential),
-// and a few synced foods to search. The bootstrap admin stays free for identity.spec.ts.
+// and a few synced foods to search. identity.spec.ts registers its own user from the seeded invite.
 
 const serverDir = new URL("../../server/", import.meta.url);
 const sharedIndex = new URL("../../shared/src/index.ts", import.meta.url);

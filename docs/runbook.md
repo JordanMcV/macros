@@ -146,8 +146,7 @@ start. Nothing new is exposed. Correct the value and redeploy.
 
 ## Manage users
 
-Plan step 3.14. The admin API and the web admin pages are off unless `ADMIN_ENABLED=true`. With
-the API off, every `/api/admin/` path answers 404 on both listeners. Do the admin actions with the
+macros has no admin web pages, no admin API, and no admin listener. Do every admin action with the
 `macros` command in the server container. Shell access on host is the authority for these commands,
 so they need no sign-in. The audit log records each action with no actor and `via: "host"`.
 
@@ -164,9 +163,8 @@ ssh host 'docker exec macros-server-1 macros recovery-link "Display Name"'
 - `user list` prints the user id, the role, `active` or `disabled`, and the display name of each
   user.
 - `invite` prints a single-use invite link and its expiry time. The link works for 7 days. Send it
-  to the new user directly. The new user gets the member role.
-- `user disable` ends the user's sessions, disconnects their apps, and refuses their sign-in. It
-  refuses to disable the last active admin.
+  to the new user directly. On a new installation, use `invite` to create the first user too.
+- `user disable` ends the user's sessions, disconnects their apps, and refuses their sign-in.
 - `user enable` lets the user sign in again. The user must reconnect their apps.
 - `recovery-link` prints a recovery link that works for 10 minutes. It removes the user's passkeys
   when the user redeems it.
@@ -175,15 +173,8 @@ Name the user by user id, or by display name in any case. If the name matches no
 users, the command lists the matches, changes nothing, and exits with code 1. Then use the user
 id. A usage error exits with code 64.
 
-### Turn on the web admin pages for a short time
-
-1. Set `ADMIN_ENABLED=true` in the Komodo stack Environment.
-2. Redeploy. The server logs `[Admin] Admin routes are on` at start-up.
-3. Open `https://macros.example.ts.net:8443/admin` on the tailnet and sign in as an admin.
-4. When you finish, remove `ADMIN_ENABLED` from the Komodo stack Environment, or set it to `false`.
-5. Redeploy. The server logs `[Admin] Admin routes are off` at start-up.
-
-Any value other than empty, `true`, or `false` stops the server at start-up.
+The server ignores `ADMIN_ORIGIN` and `ADMIN_ENABLED`. Remove them from the Komodo stack
+Environment.
 
 ## Import the CoFID labelling dataset
 
@@ -292,8 +283,7 @@ Before you release the export, do the checks in "Checks on each iPhone" below on
 
 ### Network
 
-The URL is `https://macros.example.ts.net/api/health-export/claim`. The tailnet listener on
-port 8443 also serves it. Until Funnel is on (phase P4), the iPhone reaches it only while Tailscale
+The URL is `https://macros.example.ts.net/api/health-export/claim`. Until Funnel is on (phase P4), the iPhone reaches it only while Tailscale
 is connected. If the automation runs while Tailscale is off, the request fails before it reaches the
 server, and no day changes.
 

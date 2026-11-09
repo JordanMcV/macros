@@ -4,7 +4,6 @@ import { log } from "../log.ts";
 import { normalizeIp } from "../net/ip.ts";
 import { FixedWindowCounter } from "./rate.ts";
 
-export type Listener = "public" | "admin";
 export type EdgeEnv = { Variables: { clientIp: string | undefined } };
 
 // Header that carries the derived client IP to Better Auth. The edge always overwrites it.

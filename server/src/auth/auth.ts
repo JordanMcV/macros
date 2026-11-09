@@ -78,7 +78,7 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
     // The issuer, /jwks, and /.well-known/* sit at the origin root (SDD 8.3).
     basePath: "/",
     secret: config.BETTER_AUTH_SECRET,
-    trustedOrigins: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
+    trustedOrigins: [config.PUBLIC_ORIGIN],
     database: drizzleAdapter(db, { provider: "pg", schema }),
     disabledPaths: overrides.disabledPaths ?? DISABLED_PATHS,
     // Only users with a profile that is not suspended get a session. Recovery and suspension delete
@@ -125,7 +125,7 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
       passkey({
         rpID: config.RP_ID,
         rpName: "macros",
-        origin: [config.PUBLIC_ORIGIN, config.ADMIN_ORIGIN],
+        origin: config.PUBLIC_ORIGIN,
       }),
       mcp({
         resource: mcpResource(config),

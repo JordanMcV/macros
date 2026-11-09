@@ -82,13 +82,6 @@ describe("link redemption", () => {
     expect(screen.getByText(/replaces all your old passkeys/)).toBeInTheDocument();
   });
 
-  it("shows the bootstrap variant", async () => {
-    redeemRoutes({ ...INVITE, kind: "bootstrap", name: "Administrator", issuer_name: null });
-    renderApp("/link#code=bootstrap-code");
-
-    expect(await screen.findByRole("heading", { name: "Set up macros" })).toBeInTheDocument();
-  });
-
   it("lets the user retry after closing the passkey prompt", async () => {
     const webauthn = mockWebAuthn();
     webauthn.create.mockImplementationOnce(webauthn.cancel);

@@ -7,7 +7,6 @@ import { createAuth } from "./auth.ts";
 const config = parseConfig({
   DATABASE_URL: "postgres://unused@localhost/unused",
   PUBLIC_ORIGIN: "https://macros.invalid",
-  ADMIN_ORIGIN: "https://macros.invalid:8443",
   RP_ID: "macros.invalid",
   BETTER_AUTH_SECRET: "schema-generation-only-secret-000000",
   ALERT_WEBHOOK_URL: "https://hooks.invalid/x",

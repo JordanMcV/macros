@@ -14,7 +14,7 @@ describe("onError", () => {
     try {
       const app = new Hono<EdgeEnv>();
       app.onError(onError);
-      app.use(requestLog("public"));
+      app.use(requestLog);
       app.get("/boom", () => {
         throw new Error(
           'Failed query: insert into "account_links" ("code_hash") values ($1) params: 9f86d081',

@@ -186,7 +186,7 @@ export function jwtClaims(token: string): Record<string, any> {
   return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
 }
 
-// Redeems any account link (bootstrap, invite, device, recovery) with a new software authenticator.
+// Redeems any account link (invite, device, recovery) with a new software authenticator.
 export async function redeemLink(browser: TestBrowser, url: string, authenticator = newAuthenticator()) {
   const code = new URL(url).hash.replace("#code=", "");
   const started = await browser.json("/api/links/start", { code });

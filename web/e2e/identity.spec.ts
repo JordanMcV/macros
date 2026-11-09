@@ -9,7 +9,7 @@ import { E2E, launcherStateFile } from "./env.ts";
 // and one database, and each builds on the one before.
 
 interface LauncherState {
-  bootstrapLink?: string;
+  inviteLink?: string;
   database?: string;
   skip?: string;
 }
@@ -66,55 +66,20 @@ async function signIn(page: Page) {
 
 const issuedLink = (page: Page) => page.locator(".issued-link code").innerText();
 
-let admin: Device;
 let member: Device;
 let secondDevice: Device;
 
 test.afterAll(async () => {
-  for (const device of [admin, member, secondDevice]) await device?.context.close();
+  for (const device of [member, secondDevice]) await device?.context.close();
 });
 
-test("bootstraps the first admin on the admin listener", async ({ browser }) => {
-  expect(state.bootstrapLink).toMatch(new RegExp(`^${E2E.adminOrigin}/link#code=`));
-  admin = await newDevice(browser);
-  const { page } = admin;
-
-  await page.goto(state.bootstrapLink as string);
-  await expect(page.getByRole("heading", { name: "Set up macros" })).toBeVisible();
-  expect(page.url()).toBe(`${E2E.adminOrigin}/link`);
-  await createPasskey(page);
-  await page.getByRole("link", { name: "Sign in" }).click();
-  await signIn(page);
-
-  await expectSignedInAs(page, E2E.adminOrigin, "Administrator");
-  await page.goto(`${E2E.adminOrigin}/admin`);
-  await expect(page.getByRole("row", { name: /Administrator\s+Admin/ })).toBeVisible();
-  // Names in the activity list come from the audit rows' user ids.
-  await expect(page.getByText("Administrator set up macros")).toBeVisible();
-});
-
-test("keeps the admin pages and API off the public listener", async () => {
-  const { request } = admin.context;
-  for (const path of ["/admin", "/admin/invites", "/admin/audit", "/api/admin/users"]) {
-    const response = await request.get(`${E2E.publicOrigin}${path}`);
-    expect(response.status(), path).toBe(404);
-  }
-  expect((await request.get(`${E2E.adminOrigin}/api/admin/users`)).status()).toBe(200);
-});
-
-test("invites a member, who redeems the invite and signs in", async ({ browser }) => {
-  const { page } = admin;
-  await page.goto(`${E2E.adminOrigin}/admin`);
-  await page.getByRole("button", { name: "Create invite" }).click();
-  await page.getByLabel("Name *").fill("Sam");
-  await page.getByRole("button", { name: "Create invite" }).click();
-  const inviteLink = await issuedLink(page);
-  expect(inviteLink).toMatch(new RegExp(`^${E2E.publicOrigin}/link#code=`));
-
+test("redeems a host invite and signs in", async ({ browser }) => {
+  expect(state.inviteLink).toMatch(new RegExp(`^${E2E.publicOrigin}/link#code=`));
   member = await newDevice(browser);
-  await member.page.goto(inviteLink);
+  await member.page.goto(state.inviteLink as string);
   await expect(member.page.getByRole("heading", { name: "Join the household diary" })).toBeVisible();
-  await expect(member.page.getByText("Administrator invited you.")).toBeVisible();
+  // A host invite has no issuer.
+  await expect(member.page.getByText("Your household admin invited you.")).toBeVisible();
   await createPasskey(member.page);
   await member.page.getByRole("link", { name: "Sign in" }).click();
   await signIn(member.page);

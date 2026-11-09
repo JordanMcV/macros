@@ -21,7 +21,6 @@ import { parseSearch, stringifySearch } from "./lib/search.ts";
 import { ToastProvider } from "./lib/writes.tsx";
 import { AccountPage } from "./pages/Account.tsx";
 import { AddFoodPage } from "./pages/AddFood.tsx";
-import { AdminAuditPage, AdminInvitesPage, AdminUsersPage } from "./pages/Admin.tsx";
 import { ConsentPage } from "./pages/Consent.tsx";
 import { DiaryPage } from "./pages/Diary.tsx";
 import { ErrorPage } from "./pages/Error.tsx";
@@ -138,7 +137,7 @@ const errorRoute = createRoute({
   },
 });
 
-// Invite, device link, recovery, and bootstrap links all open here; the server says which kind.
+// Invite, device link, and recovery links all open here; the server says which kind.
 const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/link",
@@ -285,28 +284,6 @@ const reportsRoute = createRoute({
   },
 });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
-  beforeLoad: ({ context, location }) => requireSession(context, location.href),
-});
-
-const adminUsersRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: "/",
-  component: AdminUsersPage,
-});
-const adminInvitesRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: "/invites",
-  component: AdminInvitesPage,
-});
-const adminAuditRoute = createRoute({
-  getParentRoute: () => adminRoute,
-  path: "/audit",
-  component: AdminAuditPage,
-});
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
   signInRoute,
@@ -323,7 +300,6 @@ const routeTree = rootRoute.addChildren([
   editSavedMealRoute,
   goalsRoute,
   reportsRoute,
-  adminRoute.addChildren([adminUsersRoute, adminInvitesRoute, adminAuditRoute]),
 ]);
 
 // The app's routes answer 401 "unauthenticated" when the session ends, for example after a

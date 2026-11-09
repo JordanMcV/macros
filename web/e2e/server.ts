@@ -1,4 +1,4 @@
-// Starts the real macros server (both listeners, the built SPA) for the Playwright suite. It runs
+// Starts the real macros server (the public listener, the built SPA) for the Playwright suite. It runs
 // the server's own app factories in this process, the way the server's integration suites do, with
 // Postgres 17 in Testcontainers when Docker runs and PGlite otherwise. CIMD fetches are served from
 // the vendor documents saved in server/test/fixtures/cimd, so no request leaves the machine.
@@ -26,7 +26,7 @@ async function fixtureMetadataFetch(input: RequestInfo | URL) {
   return new Response(body, { headers: { "content-type": "application/json" } });
 }
 
-function writeState(state: { bootstrapLink?: string; database?: string; skip?: string; diary?: DiarySeed }) {
+function writeState(state: { inviteLink?: string; database?: string; skip?: string; diary?: DiarySeed }) {
   writeFileSync(launcherStateFile(), JSON.stringify(state));
 }
 
@@ -77,9 +77,9 @@ async function start() {
   cleanups.push(() => database.close());
 
   const { parseConfig } = await import(new URL("src/config.ts", serverDir).href);
-  const { createAdminApp, createEdge, createPublicApp } = await import(new URL("src/app.ts", serverDir).href);
+  const { createEdge, createPublicApp } = await import(new URL("src/app.ts", serverDir).href);
   const { createAuth } = await import(new URL("src/auth/auth.ts", serverDir).href);
-  const { ensureBootstrap } = await import(new URL("src/accounts/bootstrap.ts", serverDir).href);
+  const { createInvite } = await import(new URL("src/accounts/admin.ts", serverDir).href);
   // @hono/node-server is a server dependency, so resolve it from there.
   const fromServer = createRequire(new URL("package.json", serverDir));
   const { serve } = await import(pathToFileURL(fromServer.resolve("@hono/node-server")).href);
@@ -87,7 +87,6 @@ async function start() {
   const parsed = parseConfig({
     DATABASE_URL: "postgres://unused:unused@127.0.0.1:1/unused",
     PUBLIC_ORIGIN: E2E.publicOrigin,
-    ADMIN_ORIGIN: E2E.adminOrigin,
     RP_ID: "localhost",
     BETTER_AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-0000",
     ALERT_WEBHOOK_URL: "https://hooks.example/macros",
@@ -106,12 +105,12 @@ async function start() {
     jwksUrl: `${E2E.publicOrigin}/jwks`,
   };
 
-  const bootstrapLink = await ensureBootstrap(database.db, config);
+  // The first user, as `macros invite Sam` creates it on the host.
+  const invite = await createInvite(database.db, config, "Sam");
   const diary = await seedDiary(database.db);
-  writeState({ bootstrapLink, database: database.kind, diary });
-  await listening(serve({ fetch: createAdminApp(deps).fetch, hostname: "localhost", port: E2E.adminPort }));
+  writeState({ inviteLink: invite.url, database: database.kind, diary });
   await listening(serve({ fetch: createPublicApp(deps).fetch, hostname: "localhost", port: E2E.publicPort }));
-  console.log(`[E2E] macros on ${E2E.publicOrigin} and ${E2E.adminOrigin}, database ${database.kind}`);
+  console.log(`[E2E] macros on ${E2E.publicOrigin}, database ${database.kind}`);
 }
 
 process.on("SIGTERM", () => stop(0));

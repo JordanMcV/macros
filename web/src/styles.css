@@ -631,83 +631,7 @@ select.input {
   align-self: flex-start;
 }
 
-/* Admin */
-
-.admin {
-  min-height: 100dvh;
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-header__inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 14px 24px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 24px;
-}
-
-.admin-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.admin-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.admin-nav a {
-  min-height: var(--target-min);
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: 14px;
-  text-decoration: none;
-}
-
-.admin-nav a:hover {
-  background: var(--color-neutral-soft);
-  color: var(--color-text);
-}
-
-.admin-nav a[aria-current="page"] {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-strong);
-  font-weight: 600;
-}
-
-.admin-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.admin-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.table-wrap {
-  position: relative;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow-x: auto;
-}
+/* Tables, row menus, and panels */
 
 .table {
   width: 100%;
@@ -740,34 +664,6 @@ select.input {
 
 .table .num {
   text-align: right;
-}
-
-.table .actions {
-  padding: 4px 16px;
-  text-align: right;
-  position: relative;
-}
-
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.status__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-primary);
-}
-
-.status__dot--pending {
-  background: transparent;
-  border: 2px solid var(--color-warning);
-}
-
-.status__dot--off {
-  background: var(--color-text-muted);
 }
 
 /* Beside the button and within the row, so the table's scroll container never clips it. */
@@ -807,12 +703,6 @@ select.input {
   background: var(--color-bg);
 }
 
-.panels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-}
-
 .panel {
   flex: 1 1 360px;
   min-width: 0;
@@ -846,28 +736,6 @@ select.input {
 
 .button-row--center {
   align-items: center;
-}
-
-.activity {
-  list-style: none;
-  padding: 0;
-}
-
-.activity li {
-  display: flex;
-  gap: 12px;
-  padding: 8px 0;
-  font-size: 14px;
-}
-
-.activity li + li {
-  border-top: 1px solid var(--color-divider);
-}
-
-.activity time {
-  width: 92px;
-  flex-shrink: 0;
-  color: var(--color-text-muted);
 }
 
 /* Signed-in shell */
@@ -2031,14 +1899,6 @@ select.input {
 
 .list > li + li {
   border-top: 1px solid var(--color-divider);
-}
-
-@media (max-width: 480px) {
-  .admin-header__inner,
-  .admin-main {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
 }
 
 /* Saved meals */

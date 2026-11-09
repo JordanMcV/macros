@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAdminApp } from "../src/app.ts";
+import { createInvite } from "../src/accounts/admin.ts";
 import { DISABLED_PATHS } from "../src/auth/auth.ts";
 import { accountLinks, oauthGrants, passkey, session, verification } from "../src/db/schema.ts";
 import { TestBrowser } from "./browser.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { depsFor } from "./deps.ts";
-import { testEnv } from "./env.ts";
+import { testConfig, testEnv } from "./env.ts";
 import {
   authorize,
   exchangeCode,
@@ -40,12 +40,19 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
 
   async function adminSession() {
     const { userId, authenticator } = await seedUser(database.db, { role: "admin" });
-    const browser = stack.admin();
+    const browser = stack.browser();
     expect((await signIn(browser, authenticator)).status).toBe(200);
     return { userId, authenticator, browser };
   }
 
-  describe("disabled Better Auth paths answer 404 on both listeners", () => {
+  // Better Auth's own handler, without the app's route allowlist in front of it.
+  const authOnly = (auth: Stack["deps"]["auth"]) =>
+    new TestBrowser(
+      { request: (path, init) => auth.handler(new Request(new URL(path, testEnv.PUBLIC_ORIGIN), init)) },
+      testEnv.PUBLIC_ORIGIN,
+    );
+
+  describe("disabled Better Auth paths answer 404 at the listener and in Better Auth", () => {
     const methodOf = (path: string) => {
       const endpoints = Object.values(
         stack.deps.auth.api as Record<string, { path?: string; options?: { method?: unknown } }>,
@@ -62,38 +69,41 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
         headers: { "content-type": "application/json" },
         body: method === "GET" ? undefined : "{}",
       };
-      const control = new TestBrowser(
-        createAdminApp(depsFor(database.db, {}, { disabledPaths: [] })),
-        testEnv.ADMIN_ORIGIN,
-      );
-      for (const [name, value] of admin.cookies) control.cookies.set(name, value);
+      const control = authOnly(depsFor(database.db, {}, { disabledPaths: [] }).auth);
+      const handler = authOnly(stack.deps.auth);
+      for (const [name, value] of admin.cookies) {
+        control.cookies.set(name, value);
+        handler.cookies.set(name, value);
+      }
       expect((await control.fetch(path, init)).status, "control reaches the handler").not.toBe(404);
+      expect((await handler.fetch(path, init)).status).toBe(404);
       expect((await admin.fetch(path, init)).status).toBe(404);
-      const publicBrowser = stack.browser();
-      for (const [name, value] of admin.cookies) publicBrowser.cookies.set(name, value);
-      expect((await publicBrowser.fetch(path, init)).status).toBe(404);
     });
   });
 
-  describe("admin routes are absent on the public listener", () => {
-    it("every /api/admin route answers 404 on public, even with an admin session", async () => {
+  describe("the removed admin surface is absent", () => {
+    it("answers 404 for the old admin API, page, and readiness probe, even with an admin-role session", async () => {
       const { browser: admin } = await adminSession();
-      const routes = stack.adminApp.routes.filter(
-        (route) => route.path.startsWith("/api/admin/") && route.method !== "ALL",
-      );
-      expect(routes.length).toBeGreaterThan(4);
-      const publicBrowser = stack.browser();
-      for (const [name, value] of admin.cookies) publicBrowser.cookies.set(name, value);
-      for (const route of routes) {
-        const path = route.path.replace(":id", crypto.randomUUID());
-        const init =
-          route.method === "GET"
-            ? {}
-            : { method: route.method, headers: { "content-type": "application/json" }, body: "{}" };
-        expect((await publicBrowser.fetch(path, init)).status, `${route.method} ${path}`).toBe(404);
+      for (const path of [
+        "/api/admin/users",
+        "/api/admin/invites",
+        "/api/admin/audit",
+        "/admin",
+        "/readyz",
+      ]) {
+        expect((await admin.fetch(path)).status, `GET ${path}`).toBe(404);
       }
-      for (const path of ["/readyz", "/metrics", "/list-sessions", "/admin"]) {
-        expect((await publicBrowser.fetch(path)).status, path).toBe(404);
+      const id = crypto.randomUUID();
+      for (const path of [
+        "/api/admin/invites",
+        `/api/admin/users/${id}/disable`,
+        `/api/admin/users/${id}/enable`,
+        `/api/admin/users/${id}/recovery-links`,
+      ]) {
+        expect((await admin.json(path, {})).status, `POST ${path}`).toBe(404);
+      }
+      for (const path of ["/metrics", "/list-sessions"]) {
+        expect((await admin.fetch(path)).status, path).toBe(404);
       }
     });
   });
@@ -124,16 +134,15 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
     });
 
     it("a reused or expired account link is refused", async () => {
-      const { browser: admin } = await adminSession();
-      const used = await admin.json("/api/admin/invites", { name: "Once" });
-      expect((await redeemLink(stack.browser(), used.body.url)).status).toBe(200);
-      expect((await redeemLink(stack.browser(), used.body.url)).status).toBe(404);
-      const stale = await admin.json("/api/admin/invites", { name: "Stale" });
+      const used = await createInvite(database.db, testConfig(), "Once");
+      expect((await redeemLink(stack.browser(), used.url)).status).toBe(200);
+      expect((await redeemLink(stack.browser(), used.url)).status).toBe(404);
+      const stale = await createInvite(database.db, testConfig(), "Stale");
       await database.db
         .update(accountLinks)
         .set({ expiresAt: new Date(Date.now() - 1000) })
         .where(eq(accountLinks.inviteeName, "Stale"));
-      expect((await redeemLink(stack.browser(), stale.body.url)).status).toBe(404);
+      expect((await redeemLink(stack.browser(), stale.url)).status).toBe(404);
     });
 
     it("a refresh token reused after the grant is revoked is refused", async () => {
@@ -288,9 +297,9 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
       for (const sentinel of sentinels) expect(text, `${sentinel} in ${where}`).not.toContain(sentinel);
     };
 
-    it("anonymous, member, successful, and refused requests on both listeners", async () => {
+    it("anonymous, member, successful, and refused requests", async () => {
       const { authenticator } = await seedUser(database.db);
-      const member = stack.admin();
+      const member = stack.browser();
       expect((await signIn(member, authenticator)).status).toBe(200);
 
       const { lines, bodies } = await captured(async () => {
@@ -300,25 +309,18 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
           expect(res.status, `${label}: ${body}`).toBe(status);
           bodies.push(body);
         };
-        // Anonymous: refused on both listeners.
-        for (const [app, path] of [
-          [stack.publicApp, "/api/account"],
-          [stack.adminApp, "/api/account"],
-          [stack.adminApp, "/api/admin/users"],
-        ] as const) {
-          await check(await app.request(path, { headers: serveIdentity }), 401, `anonymous ${path}`);
-        }
+        // Anonymous: refused.
+        await check(
+          await stack.publicApp.request("/api/account", { headers: serveIdentity }),
+          401,
+          "anonymous /api/account",
+        );
         // Member: a successful read shows the member's own identity, not the header's.
         const account = await member.fetch("/api/account", { headers: serveIdentity });
         await check(account, 200, "member /api/account");
-        // Member: refused on an admin route, and on a cross-site write (which logs a warning).
+        // Member: refused on a cross-site write (which logs a warning).
         await check(
-          await member.fetch("/api/admin/users", { headers: serveIdentity }),
-          403,
-          "member admin route",
-        );
-        await check(
-          await stack.adminApp.request("/api/account/step-up", {
+          await stack.publicApp.request("/api/account/step-up", {
             method: "POST",
             headers: {
               ...serveIdentity,
@@ -334,7 +336,7 @@ describe.skipIf(!testDatabaseKind)(`bypass tests (${testDatabaseKind})`, () => {
         return bodies;
       });
 
-      expect(JSON.parse(bodies[3] ?? "{}")).toMatchObject({ display_name: "Sam", role: "member" });
+      expect(JSON.parse(bodies[1] ?? "{}")).toMatchObject({ display_name: "Sam", role: "member" });
       expect(lines.length).toBeGreaterThan(0);
       expectNoSentinel(lines.join("\n"), "the logs");
       expectNoSentinel(bodies.join("\n"), "a response body");
