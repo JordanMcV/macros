@@ -179,6 +179,38 @@ describe("add food", () => {
     expect(fetch.find("GET", "/api/foods/frequent")).toHaveLength(1);
   });
 
+  it("filters the other tabs by the search text, and clears it", async () => {
+    addRoutes({
+      "GET /api/foods/recent": json({
+        foods: [BREAD, MILK].map((listed) => ({
+          food: listed,
+          last_quantity: { grams: 100 },
+          last_logged_at: NOW.toISOString(),
+        })),
+      }),
+      "GET /api/foods/mine": json({ foods: [THICK] }),
+    });
+    const { user } = renderApp(ADD_LUNCH);
+
+    await user.click(await screen.findByRole("tab", { name: "Recent" }));
+    expect(await screen.findByRole("button", { name: /Semi-skimmed milk/ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Search foods"), "milk");
+    expect(screen.getByRole("tab", { name: "Recent" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Semi-skimmed milk/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Wholemeal bread/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "My foods" }));
+    expect(
+      await screen.findByText("No foods here match your search. Try the Search tab."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByLabelText("Search foods")).toHaveValue("");
+    expect(screen.getByLabelText("Search foods")).toHaveFocus();
+    expect(screen.getByRole("button", { name: /Wholemeal bread, thick sliced/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+  });
+
   it("quick adds from the add page", async () => {
     const fetch = addRoutes({ "POST /api/diary/quick-add": writeResult(DAY, uid("op-quick")) });
     const { user, router } = renderApp(ADD_LUNCH);

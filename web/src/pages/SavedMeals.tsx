@@ -22,6 +22,7 @@ import {
   type Choice,
   FOOD_TABS,
   FoodBrowser,
+  matchesSearch,
   NutrientGrid,
   SelectedFood,
   ServingFields,
@@ -301,20 +302,28 @@ function SelectedSavedMeal({
 export function SavedMealsPanel({
   date,
   meal,
+  filter = "",
   selectedId: initialId,
   onLogged,
 }: {
   date: string;
   meal: Meal;
+  // Search text: a saved meal matches on its name or the names of its foods.
+  filter?: string;
   selectedId?: string;
   onLogged: () => void;
 }) {
   const savedMeals = useQuery(queries.savedMeals);
   const [selectedId, setSelectedId] = useState(initialId);
-  const list = savedMeals.data ?? [];
+  const all = savedMeals.data ?? [];
+  const list = filter
+    ? all.filter((savedMeal) =>
+        matchesSearch(filter, [savedMeal.name, ...savedMeal.items.map((item) => item.food_label)]),
+      )
+    : all;
   return (
     <>
-      {list.length > 0 && (
+      {all.length > 0 && (
         <div className="button-pair">
           <Link to="/foods/saved-meals/new" search={{ date, meal }} className="btn btn--small">
             <PlusIcon size={18} />
@@ -327,7 +336,7 @@ export function SavedMealsPanel({
       )}
       {savedMeals.isPending && <Loading />}
       {savedMeals.isError && <ErrorMessage>{savedMealError(savedMeals.error)}</ErrorMessage>}
-      {savedMeals.isSuccess && list.length === 0 && (
+      {savedMeals.isSuccess && all.length === 0 && (
         <section aria-labelledby="saved-empty" className="card card--padded">
           <h2 id="saved-empty">No saved meals yet</h2>
           <p className="text-14 muted">
@@ -343,6 +352,11 @@ export function SavedMealsPanel({
             Saved meals".
           </p>
         </section>
+      )}
+      {all.length > 0 && list.length === 0 && (
+        <p className="small muted" role="status">
+          No saved meals match your search.
+        </p>
       )}
       {list.length > 0 && (
         <>
