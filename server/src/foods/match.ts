@@ -70,6 +70,7 @@ export interface MatchFlags {
   brand_match: boolean;
   variant_match: boolean;
   pack_size_match: boolean;
+  generic_match: boolean;
 }
 
 export function queryTerms(query: string): QueryTerms {
@@ -81,10 +82,10 @@ export function queryTerms(query: string): QueryTerms {
 // Brand: every word of the candidate's brand is in the query. Variant: every variant phrase in the
 // query is a variant phrase of the candidate. Pack size: a size in the query equals one in the
 // candidate's name or brand, in grams or millilitres ("1.5 l" equals "1500 ml", never "5 l"), with the
-// same count when the query states one. Ranges match nothing.
+// same count when the query states one. Ranges match nothing. Generic: see genericMatch.
 export function matchFlags(
   terms: QueryTerms,
-  candidate: { searchText: string; name: string; brand: string | null },
+  candidate: { searchText: string; name: string; brand: string | null; source: string },
 ): MatchFlags {
   const candidateVariants = variantPhrases(candidate.searchText.split(" ").filter(Boolean));
   const brandTokens = candidate.brand ? normaliseSearchText(candidate.brand).split(" ").filter(Boolean) : [];
@@ -99,7 +100,51 @@ export function matchFlags(
         (size) => size.size === wanted.size && (wanted.count === null || size.count === wanted.count),
       ),
     ),
+    generic_match: genericMatch(terms, candidate),
   };
+}
+
+// A generic food the query names: a CoFID food, or the user's own custom food, where every query word
+// is in its name and every word of its head (the name before the first comma, "Onions" in "Onions,
+// raw") is in the query, plurals folded. So "onion" names "Onions, raw", "Onions, baked", and a custom
+// "Onion", but "onion rings" names none of them, and "onion" does not name "Onion bhajis, retail".
+function genericMatch(terms: QueryTerms, candidate: { name: string; source: string }): boolean {
+  if ((candidate.source !== "cofid" && candidate.source !== "custom") || terms.tokens.size === 0) {
+    return false;
+  }
+  const words = (text: string) => normaliseSearchText(text).split(" ").filter(Boolean).map(stem);
+  const query = new Set([...terms.tokens].map(stem));
+  const name = new Set(words(candidate.name));
+  const head = words(candidate.name.split(",")[0] ?? "");
+  return (
+    head.length > 0 && [...query].every((word) => name.has(word)) && head.every((word) => query.has(word))
+  );
+}
+
+// A rough English plural fold. Both sides go through it, so it only needs to bring a singular and its
+// plural to the same stem, not to a real word: "chilli" and "chillies", "berry" and "berries", and
+// "cookie" and "cookies" all end in "i"; "tomatoes" and "peaches" lose "es"; "onions" loses "s".
+// Words ending in "ss", "us", or "is" keep their "s" ("glass", "hummus", "couscous").
+function stem(word: string): string {
+  if (word.length <= 3) {
+    return word;
+  }
+  if (word.endsWith("ies")) {
+    return word.slice(0, -2);
+  }
+  if (word.endsWith("ie")) {
+    return word.slice(0, -1);
+  }
+  if (/[^aeiou]y$/.test(word)) {
+    return `${word.slice(0, -1)}i`;
+  }
+  if (/(?:oes|ches|shes|xes|sses)$/.test(word)) {
+    return word.slice(0, -2);
+  }
+  if (word.endsWith("s") && !/(?:ss|us|is)$/.test(word)) {
+    return word.slice(0, -1);
+  }
+  return word;
 }
 
 function variantPhrases(tokens: readonly string[]): Set<string> {

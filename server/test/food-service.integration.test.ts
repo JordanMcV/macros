@@ -58,6 +58,8 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     france: "",
     milkLitre: "",
     milkJug: "",
+    onionEmpty: "",
+    onionRaw: "",
   };
 
   const synced = (name: string, extra: Partial<typeof foods.$inferInsert> = {}) => ({
@@ -105,6 +107,20 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       synced("Greek Style Yogurt Old", { retiredAt: new Date(), barcode: "5000000000001" }),
     );
     ids.france = await insert(synced("Greek Style Yogurt France", { inScope: false }));
+    // The production case: an exact-name OFF onion with no label values, and enough close OFF names
+    // to push CoFID's raw onions out of the trigram candidates.
+    ids.onionEmpty = await insert(
+      synced("Onion", { inScope: true, energyKcal: null, proteinG: null, barcode: "2000000000015" }),
+    );
+    ids.onionRaw = await insert(
+      synced("Onions, raw", { source: "cofid", sourceId: "13-001", inScope: true, energyKcal: 36 }),
+    );
+    for (let index = 0; index < 55; index += 1) {
+      await insert(synced(`Onion ${index}`, { inScope: true }));
+      await insert(
+        synced(`Onion bhajis, recipe ${index}`, { source: "cofid", sourceId: `13-1${index}`, inScope: true }),
+      );
+    }
     const [slice] = await db
       .insert(foodServings)
       .values({ foodId: ids.bread, label: "1 slice (40 g)", amount: 1, unit: "item", grams: 40 })
@@ -221,6 +237,21 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
           items: [{ food_id: france?.id ?? "", grams: 100 }],
         }),
       ).toMatchObject({ ok: true });
+    });
+
+    it("puts the CoFID food first for a generic query, even when closer OFF names fill the candidates", async () => {
+      const closest = await dataFor(database.db, alice).foods.search("onion", 50);
+      expect(closest.map((food) => food.id)).not.toContain(ids.onionRaw);
+      const result = validFoods(ok(await a.search({ query: "onion", limit: 20 })));
+      expect(result.foods[0]?.food_id).toBe(ids.onionRaw);
+    });
+
+    it("leaves a synced food with no energy out of text search, but finds it by barcode", async () => {
+      const result = ok(await a.search({ query: "onion", limit: 20 }));
+      expect(result.foods.map((food) => food.food_id)).not.toContain(ids.onionEmpty);
+      expect(ok(await a.search({ barcode: "2000000000015" })).foods.map((food) => food.food_id)).toEqual([
+        ids.onionEmpty,
+      ]);
     });
 
     it("finds foods by exact barcode", async () => {

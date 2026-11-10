@@ -31,6 +31,23 @@ export type ServingInput = Pick<
 export const SEARCH_LIMIT_MAX = 100;
 // Longer queries are refused; the search service answers invalid_request before calling search().
 export const SEARCH_QUERY_MAX = 200;
+// pg_trgm's default word_similarity_threshold.
+const COFID_WORD_SIMILARITY_MIN = 0.6;
+
+function searchInput(query: string, limit: number): string {
+  if (!Number.isFinite(limit)) {
+    throw new RangeError(`Search limit must be a finite number, got ${limit}`);
+  }
+  const normalised = normaliseSearchText(query);
+  if (normalised.length > SEARCH_QUERY_MAX) {
+    throw new RangeError(`Search query is longer than ${SEARCH_QUERY_MAX} characters after normalisation`);
+  }
+  return normalised;
+}
+
+function clampLimit(limit: number): number {
+  return Math.min(Math.max(1, Math.trunc(limit)), SEARCH_LIMIT_MAX);
+}
 
 export function foodsFor(executor: Executor, scope: UserScope) {
   return {
@@ -54,15 +71,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
     // Trigram candidates for re-ranking (SDD 11.6 step 2). The query is normalised like search_text.
     // The limit is truncated and clamped to 1..100; a non-finite limit or an over-long query throws.
     async search(query: string, limit: number): Promise<Array<Food & { similarity: number }>> {
-      if (!Number.isFinite(limit)) {
-        throw new RangeError(`Search limit must be a finite number, got ${limit}`);
-      }
-      const normalised = normaliseSearchText(query);
-      if (normalised.length > SEARCH_QUERY_MAX) {
-        throw new RangeError(
-          `Search query is longer than ${SEARCH_QUERY_MAX} characters after normalisation`,
-        );
-      }
+      const normalised = searchInput(query, limit);
       if (normalised === "") {
         return [];
       }
@@ -72,7 +81,38 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .from(foods)
         .where(and(sql`${foods.searchText} % ${normalised}`, foodSearchable(scope)))
         .orderBy(desc(similarity), asc(foods.id))
-        .limit(Math.min(Math.max(1, Math.trunc(limit)), SEARCH_LIMIT_MAX));
+        .limit(clampLimit(limit));
+      return rows.map((row) => ({ ...row.food, similarity: Number(row.similarity) }));
+    },
+
+    // CoFID candidates, fetched apart from search() so that many close OFF names cannot push a generic
+    // food out of the candidates. Word similarity finds "onion" in "onions raw" and "yogurt" in a long
+    // CoFID name, where whole-text similarity falls below the threshold. `similarity` is the same
+    // whole-text score search() returns, so the re-ranker treats both sets alike. Ordering by it keeps
+    // short names led by the query ("Onions, raw") ahead of longer ones that only contain it ("Onion
+    // bhajis, retail", "Soup, onion"), which all have full word similarity. The function form,
+    // not the `<%` operator, keeps the planner on the partial source index (a few thousand CoFID rows)
+    // instead of the trigram index, which would first match every close OFF name.
+    async searchCofid(query: string, limit: number): Promise<Array<Food & { similarity: number }>> {
+      const normalised = searchInput(query, limit);
+      if (normalised === "") {
+        return [];
+      }
+      const similarity = sql<number>`similarity(${foods.searchText}, ${normalised})`;
+      const wordSimilarity = sql<number>`word_similarity(${normalised}, ${foods.searchText})`;
+      const rows = await executor
+        .select({ food: foods, similarity })
+        .from(foods)
+        .where(
+          and(
+            eq(foods.kind, "synced"),
+            eq(foods.source, "cofid"),
+            sql`${wordSimilarity} >= ${COFID_WORD_SIMILARITY_MIN}`,
+            foodSearchable(scope),
+          ),
+        )
+        .orderBy(desc(similarity), desc(wordSimilarity), asc(foods.id))
+        .limit(clampLimit(limit));
       return rows.map((row) => ({ ...row.food, similarity: Number(row.similarity) }));
     },
 

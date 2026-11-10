@@ -6,6 +6,9 @@ export interface Relevance {
   brand_match: boolean;
   variant_match: boolean;
   pack_size_match: boolean;
+  // A CoFID food or the user's custom food that the query names (server/src/foods/match.ts). Counts
+  // only for a generic query.
+  generic_match: boolean;
 }
 
 export interface RankSignals {
@@ -73,11 +76,14 @@ export function boostScore(signals: RankSignals, generic: boolean): number {
 }
 
 // Re-ranks candidates already filtered for visibility, scope, and retirement (SDD 11.6): by tier,
-// then by similarity plus bounded boosts, then by input order.
+// then, for a generic query, the generic foods the query names, then by similarity plus bounded boosts,
+// then by input order. So for "onion", "Onions, raw" outranks closer product names such as "Onion" with
+// no label values or "Onion rings". History stays a bounded boost and never joins the named group.
 export function rankCandidates<T extends RankCandidate>(
   candidates: readonly T[],
   query: { generic: boolean },
 ): Ranked<T>[] {
+  const preferred = ({ candidate }: Ranked<T>) => query.generic && candidate.relevance.generic_match;
   return candidates
     .map((candidate, index) => {
       const relevance = clamp(candidate.relevance.similarity, 0, 1);
@@ -87,7 +93,13 @@ export function rankCandidates<T extends RankCandidate>(
         ranked: { candidate, tier: tierOf(candidate.relevance), relevance, boost, score: relevance + boost },
       };
     })
-    .sort((a, b) => b.ranked.tier - a.ranked.tier || b.ranked.score - a.ranked.score || a.index - b.index)
+    .sort(
+      (a, b) =>
+        b.ranked.tier - a.ranked.tier ||
+        Number(preferred(b.ranked)) - Number(preferred(a.ranked)) ||
+        b.ranked.score - a.ranked.score ||
+        a.index - b.index,
+    )
     .map(({ ranked }) => ranked);
 }
 

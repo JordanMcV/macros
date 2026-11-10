@@ -139,6 +139,36 @@ describe("normaliseOff on delta records", () => {
     expect(result.nutrient_meta).toEqual({});
   });
 
+  it("decodes HTML character references in the name, brand, and serving label", () => {
+    const result = food(
+      normaliseOff({
+        ...deltaBread,
+        product_name_en: null,
+        product_name: "Cheese &amp; Onion &#8211; &quot;Big&quot; &#x27;Bag&#X27;",
+        brands: "M&amp;S, Other",
+        serving_size: "1 bag &lt;25 g&gt;",
+        serving_quantity: 25,
+        serving_quantity_unit: "g",
+      }),
+    );
+    expect(result.name).toBe("Cheese & Onion \u2013 \"Big\" 'Bag'");
+    expect(result.brand).toBe("M&S");
+    expect(result.search_text).toBe("cheese onion big bag m s");
+    expect(result.servings[0]?.label).toBe("1 bag <25 g>");
+  });
+
+  it("decodes references once, and leaves control, surrogate, and unknown references as written", () => {
+    const name = (product_name: string) =>
+      food(normaliseOff({ ...deltaBread, product_name_en: null, product_name })).name;
+    expect(name("Fish &amp;amp; Chips")).toBe("Fish &amp; Chips");
+    expect(name("Bread &#1; &#xD800; &#1114112; &copy;")).toBe("Bread &#1; &#xD800; &#1114112; &copy;");
+    expect(name("Bread&nbsp;&nbsp;Roll")).toBe("Bread Roll");
+  });
+
+  it("decodes the brands list before taking the first brand", () => {
+    expect(food(normaliseOff({ ...deltaBread, brands: "Acme&#44; Other" })).brand).toBe("Acme");
+  });
+
   it("reads numbers given as strings", () => {
     expect(food(normaliseOff(deltaCrisps)).source_revision).toBe(offRevision(1792650000, 9));
   });
@@ -153,7 +183,7 @@ describe("normaliseOff on product schema 1004 (nutrition sets)", () => {
   it("reads label values from the aggregated set and derives the rest", () => {
     const result = food(normaliseOff(deltaOatsSchema1004));
     expect(result).toMatchObject({
-      normaliser_version: 2,
+      normaliser_version: OFF_NORMALISER_VERSION,
       basis: "mass",
       preparation: "as_sold",
       nutrients: {

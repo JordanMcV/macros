@@ -50,6 +50,7 @@ export type FrequentFood = RecentFood & { times_logged: number };
 
 // Trigram candidates fetched before re-ranking; the result is cut to the request's limit after.
 export const SEARCH_CANDIDATES = 50;
+export const COFID_CANDIDATES = 50;
 export const SEARCH_DEFAULT_LIMIT = 10;
 export const LIST_LIMIT_MAX = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,6 +81,15 @@ export function foodService(deps: FoodServiceDeps) {
     return outcome === "stored" ? data.foods.findByBarcode(barcode) : local;
   }
 
+  // Trigram candidates plus CoFID candidates, without repeats.
+  async function textCandidates(query: string): Promise<Array<Food & { similarity: number }>> {
+    // In sequence: the executor may be a transaction on one connection.
+    const closest = await data.foods.search(query, SEARCH_CANDIDATES);
+    const cofid = await data.foods.searchCofid(query, COFID_CANDIDATES);
+    const seen = new Set(closest.map((food) => food.id));
+    return [...closest, ...cofid.filter((food) => !seen.has(food.id))];
+  }
+
   return {
     // Text or barcode search (SDD 11.6): visibility and scope in the repository, trigram candidates,
     // then the tiered re-ranker with the user's history.
@@ -95,7 +105,7 @@ export function foodService(deps: FoodServiceDeps) {
       const candidates: Array<Food & { similarity: number }> =
         barcode !== undefined
           ? (await findBarcode(barcode)).map((food) => ({ ...food, similarity: 1 }))
-          : await data.foods.search(query ?? "", SEARCH_CANDIDATES);
+          : await textCandidates(query ?? "");
       const history = await data.history.forFoods(candidates.map((food) => food.id));
       const terms = queryTerms(query ?? "");
       const now = deps.now();
@@ -105,7 +115,7 @@ export function foodService(deps: FoodServiceDeps) {
           exact_barcode: barcode !== undefined,
           similarity: food.similarity,
           ...(barcode !== undefined
-            ? { brand_match: false, variant_match: false, pack_size_match: false }
+            ? { brand_match: false, variant_match: false, pack_size_match: false, generic_match: false }
             : matchFlags(terms, food)),
         },
         signals: signalsFor(food, history.get(food.id), now),

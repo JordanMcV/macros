@@ -2,10 +2,11 @@ import { normaliseSearchText } from "@macros/shared";
 import { describe, expect, it } from "vitest";
 import { matchFlags, queryTerms } from "./match.ts";
 
-const candidate = (name: string, brand: string | null = null) => ({
+const candidate = (name: string, brand: string | null = null, source = "off") => ({
   searchText: normaliseSearchText([name, brand ?? ""].join(" ")),
   name,
   brand,
+  source,
 });
 
 describe("matchFlags", () => {
@@ -116,5 +117,39 @@ describe("matchFlags", () => {
     ).toBe(true);
     const long = `${"Very long product description ".repeat(10)}100g`;
     expect(matchFlags(queryTerms("100 g"), candidate(long, "Brand 100g")).pack_size_match).toBe(true);
+  });
+});
+
+describe("generic_match", () => {
+  const generic = (query: string, name: string, source = "cofid") =>
+    matchFlags(queryTerms(query), candidate(name, null, source)).generic_match;
+
+  it("matches a CoFID food whose head the query names, with plurals folded", () => {
+    expect(generic("onion", "Onions, raw")).toBe(true);
+    expect(generic("onions", "Onions, baked")).toBe(true);
+    expect(generic("tomato", "Tomatoes, cherry, raw")).toBe(true);
+    expect(generic("greek yogurt", "Yogurt, Greek style, plain")).toBe(true);
+    expect(generic("raspberry", "Raspberries, raw")).toBe(true);
+    expect(generic("peach", "Peaches, raw")).toBe(true);
+  });
+
+  it("needs every query word in the name and every head word in the query", () => {
+    expect(generic("onion rings", "Onions, raw")).toBe(false);
+    expect(generic("onion", "Onion bhajis, retail")).toBe(false);
+    expect(generic("red onion", "Onions, raw")).toBe(false);
+  });
+
+  it("folds -ies, -ie, and -y plurals to one stem, and keeps -ss, -us, and -is words whole", () => {
+    expect(generic("chilli", "Chillies, raw")).toBe(true);
+    expect(generic("cookie", "Cookies, chocolate chip")).toBe(true);
+    expect(generic("berry", "Berries, mixed, frozen")).toBe(true);
+    expect(generic("hummus", "Hummus")).toBe(true);
+    expect(generic("couscous", "Couscous, plain, cooked")).toBe(true);
+  });
+
+  it("matches CoFID foods and the user's custom foods, never OFF products", () => {
+    expect(generic("onion", "Onions, raw", "off")).toBe(false);
+    expect(generic("onion", "Onion", "custom")).toBe(true);
+    expect(generic("onion", "Onion soup", "custom")).toBe(false);
   });
 });

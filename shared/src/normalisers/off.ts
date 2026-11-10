@@ -12,7 +12,7 @@ import {
   reject,
 } from "./food.ts";
 
-export const OFF_NORMALISER_VERSION = 2;
+export const OFF_NORMALISER_VERSION = 3;
 
 // Field names follow the Open Food Facts product schema
 // (https://openfoodfacts.github.io/documentation/docs/Product-Opener/schemas/schemas/product/) and
@@ -26,6 +26,8 @@ export const OFF_NORMALISER_VERSION = 2;
 // of `nutriments`: `input_sets` as entered, per source, preparation and basis, and `aggregated_set`,
 // which OFF reduces to per 100 g or 100 ml in g, kJ and kcal, naming the input set each value came
 // from. Version 2 reads `aggregated_set` when it has label values, and `nutriments` otherwise.
+// Version 3 decodes HTML character references in names, brands, and serving labels ("Cheese &amp;
+// Onion"), which some OFF records carry.
 // Raw records are untrusted, so every field is read defensively.
 export interface OffLocalisedText {
   lang?: string | null;
@@ -219,7 +221,9 @@ export function normaliseOff(product: OffProduct): NormaliseResult {
     barcode: code,
     name,
     brand:
-      typeof product.brands === "string" ? cleanText(product.brands.slice(0, 400).split(",")[0], 100) : null,
+      typeof product.brands === "string"
+        ? cleanText(decodeReferences(product.brands.slice(0, 400)).split(",")[0], 100)
+        : null,
     basis: foodBasis,
     preparation,
     in_scope: Array.isArray(product.countries_tags)
@@ -279,12 +283,44 @@ function declare(
 
 function productName(product: OffProduct): string | null {
   if (Array.isArray(product.product_name)) {
-    const names = product.product_name.filter((entry) => cleanText(entry?.text) !== null);
+    const names = product.product_name.filter((entry) => offText(entry?.text) !== null);
     const pick =
       names.find((entry) => entry.lang === "en") ?? names.find((entry) => entry.lang === "main") ?? names[0];
-    return cleanText(pick?.text);
+    return offText(pick?.text);
   }
-  return cleanText(product.product_name_en) ?? cleanText(product.product_name);
+  return offText(product.product_name_en) ?? offText(product.product_name);
+}
+
+const NAMED_REFERENCES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+const CHARACTER_REFERENCE = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos|nbsp));/gi;
+
+// Display text with HTML character references decoded.
+function offText(value: unknown, max = 200): string | null {
+  return typeof value === "string" ? cleanText(decodeReferences(value.slice(0, max * 8)), max) : null;
+}
+
+// Decodes HTML character references once. A numeric reference to a control character, a surrogate, or
+// no character at all stays as written, so it cannot smuggle in what cleanText and finishFood refuse.
+function decodeReferences(text: string): string {
+  return text.replace(CHARACTER_REFERENCE, (reference, decimal, hex, named) => {
+    if (named !== undefined) {
+      return NAMED_REFERENCES[named.toLowerCase()] ?? reference;
+    }
+    const point = decimal !== undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
+    const valid =
+      point >= 0x20 &&
+      point <= 0x10ffff &&
+      !(point >= 0x7f && point <= 0x9f) &&
+      !(point >= 0xd800 && point <= 0xdfff);
+    return valid ? String.fromCodePoint(point) : reference;
+  });
 }
 
 // Units OFF uses in `aggregated_set`, to the unit `<field>_100g` would use: g for masses, kJ or kcal
@@ -481,7 +517,7 @@ function servings(
     return drop("unitless_volume", `serving_quantity ${quantity} has no unit on a volume-basis food`);
   }
   const unit = stated ?? "g";
-  const label = cleanText(product.serving_size, SERVING_LABEL_MAX) ?? `${quantity} ${unit}`;
+  const label = offText(product.serving_size, SERVING_LABEL_MAX) ?? `${quantity} ${unit}`;
   // A label that only restates the quantity ("330 ml") counts in that unit; any other label is an item.
   const plain = label.split(" ").join("").toLowerCase() === `${quantity}${unit}`;
   const serving: NormalisedServing = {

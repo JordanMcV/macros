@@ -20,6 +20,7 @@ const noRelevance: Relevance = {
   brand_match: false,
   variant_match: false,
   pack_size_match: false,
+  generic_match: false,
 };
 const noSignals: RankSignals = {
   times_logged: 0,
@@ -150,6 +151,30 @@ describe("rankCandidates", () => {
         }
       }
     }
+  });
+
+  it("puts a CoFID food the query names above closer product names, for a generic query only", () => {
+    const empty = food("Onion", { similarity: 1 }, { uk_ie: true });
+    const rings = food("Onion rings", { similarity: 0.5 }, { uk_ie: true, completeness: 1 });
+    const raw = food(
+      "Onions, raw",
+      { similarity: 0.42, generic_match: true },
+      { cofid: true, completeness: 1 },
+    );
+    expect(names([empty, rings, raw], true)).toEqual(["Onions, raw", "Onion", "Onion rings"]);
+    expect(names([empty, rings, raw], false)).toEqual(["Onion", "Onion rings", "Onions, raw"]);
+  });
+
+  it("keeps history a bounded boost: a weak logged match does not outrank a named generic food", () => {
+    const raw = food("Onions, raw", { similarity: 0.42, generic_match: true }, { cofid: true });
+    const rings = food("Onion rings", { similarity: 0.5 }, { times_logged: 1, days_since_logged: 89 });
+    expect(names([rings, raw], true)).toEqual(["Onions, raw", "Onion rings"]);
+  });
+
+  it("never lifts a named CoFID food above an explicit match", () => {
+    const raw = food("Yogurt, Greek style, plain", { similarity: 0.5, generic_match: true }, { cofid: true });
+    const variant = food("Greek Yogurt Unsweetened", { similarity: 0.4, variant_match: true });
+    expect(names([raw, variant], true)).toEqual(["Greek Yogurt Unsweetened", "Yogurt, Greek style, plain"]);
   });
 });
 

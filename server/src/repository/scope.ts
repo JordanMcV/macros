@@ -66,7 +66,13 @@ export function foodVisible(scope: UserScope): SQL {
   return and(foodAccessible(scope), isNull(foods.retiredAt)) as SQL;
 }
 
-// A food that text search may return: visible and in scope (SDD 11.6 step 1).
+// A food that text search may return: visible and in scope (SDD 11.6 step 1). A synced food without
+// an energy value is left out: OFF holds many label-less products, such as loose fruit and vegetables,
+// that would otherwise crowd out usable ones. Its exact barcode still finds it.
 export function foodSearchable(scope: UserScope): SQL {
-  return and(foodVisible(scope), sql`${foods.inScope}`) as SQL;
+  return and(
+    foodVisible(scope),
+    sql`${foods.inScope}`,
+    or(sql`${foods.kind} = 'custom'`, sql`${foods.energyKcal} is not null`),
+  ) as SQL;
 }
