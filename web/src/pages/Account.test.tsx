@@ -71,6 +71,19 @@ describe("account page", () => {
     expect(apps.getByText("Read only")).toBeInTheDocument();
   });
 
+  it("credits the food data sources with their licence links", async () => {
+    accountRoutes();
+    renderApp("/account");
+
+    const sources = within(await screen.findByRole("region", { name: "Data sources" }));
+    expect(sources.getByRole("link", { name: "CC BY-NC-SA 4.0 licence" })).toHaveAttribute(
+      "href",
+      "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+    );
+    expect(sources.getByRole("link", { name: "Open Database License" })).toBeInTheDocument();
+    expect(sources.getByText(/Quadram Institute Bioscience/)).toBeInTheDocument();
+  });
+
   it("shows the time zone and last use when the server sends them", async () => {
     accountRoutes({
       "GET /api/account": json({

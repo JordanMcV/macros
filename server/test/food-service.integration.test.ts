@@ -194,18 +194,11 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       expect(result.foods[0]?.quality_notes).toContain("7 of 9 nutrients unknown");
     });
 
-    it("credits CoFID foods with the dataset, the licence link, and the changes made", async () => {
+    it("leaves the CoFID credit out of each food's quality notes", async () => {
       const result = validFoods(ok(await a.search({ query: "greek style yogurt plain", limit: 20 })));
       const cofid = result.foods.find((food) => food.food_id === ids.cofid);
       expect(cofid?.source).toBe("cofid");
-      expect(cofid?.quality_notes).toEqual(
-        expect.arrayContaining([
-          "Generic food: UK CoFID Labelling dataset rev-1, Quadram Institute Bioscience",
-          "Licence CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/",
-          "Changed by macros: starch left out; missing kcal or kJ derived; trace as 0",
-          "Changed by macros: whitespace in names tidied; values rounded for display",
-        ]),
-      );
+      expect(cofid?.quality_notes.join(" ")).not.toMatch(/CoFID|Licence|Changed by macros/);
     });
 
     it("hides retired and out-of-scope foods and respects the limit", async () => {

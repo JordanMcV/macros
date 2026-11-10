@@ -181,7 +181,7 @@ export function servingText(serving: Food["servings"][number]) {
 
 export const SOURCE_LABEL: Record<Food["source"], string> = {
   off: "Open Food Facts",
-  cofid: "CoFID",
+  cofid: "CoFID generic food",
   custom: "Your food",
 };
 

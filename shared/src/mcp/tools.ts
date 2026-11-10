@@ -125,10 +125,15 @@ const logItem = z.union([
   byServing.extend(foodReference),
 ]);
 
+// The credit and licence notices for the food data, given once here and on the web Account page
+// instead of on every result. CC BY-NC-SA 4.0 section 3(a)(2) allows any reasonable manner.
+const SOURCES =
+  "Source cofid is the UK CoFID Labelling dataset 2021, Quadram Institute Bioscience, licence CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/); macros left out starch, derived missing kcal or kJ, counted trace as 0, and tidied whitespace in names. Source off is Open Food Facts, licence ODbL (https://opendatacommons.org/licenses/odbl/1-0/).";
+
 export const searchFoods = {
   name: "search_foods",
   title: "Search foods",
-  description: `Search foods by text or barcode. Results include food ids, servings with ids, the basis (per 100 g or per 100 ml), nutrients, quality notes, and whether the user logged the food before. ${SEARCH_FIRST} ${UNTRUSTED}`,
+  description: `Search foods by text or barcode. Results include food ids, servings with ids, the basis (per 100 g or per 100 ml), nutrients, quality notes, and whether the user logged the food before. ${SOURCES} ${SEARCH_FIRST} ${UNTRUSTED}`,
   scope: "macros:read",
   annotations: read(true),
   inputSchema: z

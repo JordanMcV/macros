@@ -301,6 +301,34 @@ function ExportSection() {
   );
 }
 
+function DataSourcesSection() {
+  return (
+    <section aria-labelledby="sources-title" className="card card--padded">
+      <h2 id="sources-title">Data sources</h2>
+      <p className="muted text-14">
+        Generic foods marked CoFID come from the UK Composition of Foods Integrated Dataset (CoFID) Labelling
+        dataset 2021, Quadram Institute Bioscience, under the{" "}
+        <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">
+          CC BY-NC-SA 4.0 licence
+        </a>
+        . macros changed the data: starch is left out, missing kcal or kJ values are derived, trace values
+        count as 0, whitespace in names is tidied, and values are rounded for display.
+      </p>
+      <p className="muted text-14">
+        Packaged foods marked Open Food Facts come from{" "}
+        <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">
+          Open Food Facts
+        </a>
+        , under the{" "}
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
+          Open Database License
+        </a>
+        .
+      </p>
+    </section>
+  );
+}
+
 export function AccountPage() {
   usePageTitle("Account");
   const account = useQuery(queries.account);
@@ -335,6 +363,7 @@ export function AccountPage() {
         <ConnectedAppsSection />
         <GoalsSection />
         <ExportSection />
+        <DataSourcesSection />
         <button
           type="button"
           className="btn btn--medium btn--transparent"
