@@ -570,7 +570,7 @@ describe("day view", () => {
 
     const summary = await screen.findByRole("region", { name: "Day summary" });
     expect(within(summary).getByText("Over by")).toBeInTheDocument();
-    expect(within(summary).getByText("kcal, at least")).toBeInTheDocument();
+    expect(summary).toHaveTextContent("Over byat least 100kcal");
     expect(within(summary).getByText("− at least 2,300")).toBeInTheDocument();
   });
 

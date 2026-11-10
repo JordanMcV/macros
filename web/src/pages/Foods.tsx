@@ -38,16 +38,13 @@ function MyFoodsList() {
             <li key={food.food_id} className="food-item">
               <span className="food-row__text">
                 <span className="food-row__name">{food.name}</span>
-                <span className="small muted">{foodMeta(food)}</span>
+                <span className="small muted">
+                  {foodMeta(food)}
+                  {food.per_100.energy_kcal !== null && ` · 100 ${food.basis === "mass" ? "g" : "ml"}`}
+                </span>
               </span>
               {food.per_100.energy_kcal !== null && (
-                <span className="food-row__kcal">
-                  {formatKcal(food.per_100.energy_kcal)}
-                  <span className="small muted">
-                    <span className="visually-hidden"> kcal</span> per 100{" "}
-                    {food.basis === "mass" ? "g" : "ml"}
-                  </span>
-                </span>
+                <span className="food-row__kcal">{formatKcal(food.per_100.energy_kcal)} kcal</span>
               )}
             </li>
           ))}

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Report, ReportDay } from "../api/diary-contract.ts";
 import { AppShell } from "../components/AppShell.tsx";
-import { AlertIcon } from "../components/icons.tsx";
+import { AlertIcon, InfoIcon } from "../components/icons.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
 import {
   addDays,
@@ -19,7 +20,7 @@ import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 
-export const PERIODS = [7, 30, 90] as const;
+export const PERIODS = [7, 90] as const;
 export type Period = (typeof PERIODS)[number];
 
 const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
@@ -29,49 +30,152 @@ const dayEnergy = (day: ReportDay) => {
   return total.kind === "unknown" ? null : total.value;
 };
 
-// The status each bar shows, in words as well as colour.
-function barStatus(day: ReportDay, today: string) {
-  if (!day.logged) return { className: "chart-bar chart-bar--empty", text: "not logged" };
-  if (day.date === today && !day.completed)
-    return { className: "chart-bar chart-bar--today", text: "so far" };
+type DayKind = "within" | "over" | "empty" | "unknown" | "neutral" | "today";
+
+// The status of a day, in words as well as the kind that picks its colour.
+function dayStatus(day: ReportDay, today: string): { kind: DayKind; text: string } {
+  if (!day.logged) return { kind: "empty", text: "not logged" };
+  if (day.date === today && !day.completed) return { kind: "today", text: "so far" };
   switch (day.adherence) {
     case "over":
-      return { className: "chart-bar chart-bar--over", text: "over goal" };
+      return { kind: "over", text: "over goal" };
     case "within":
-      return { className: "chart-bar", text: "at or under goal" };
+      return { kind: "within", text: "at or under goal" };
     case "indeterminate":
-      return { className: "chart-bar chart-bar--unknown", text: "some energy unknown" };
+      return { kind: "unknown", text: "some energy unknown" };
     default:
-      return { className: "chart-bar chart-bar--neutral", text: "no goal" };
+      return { kind: "neutral", text: "no goal" };
   }
 }
 
-function EnergyChart({ report, today, period }: { report: Report; today: string; period: Period }) {
+const GRID_LEGEND: { kind: DayKind; label: string }[] = [
+  { kind: "within", label: "At or under goal" },
+  { kind: "over", label: "Over goal" },
+  { kind: "empty", label: "Not logged" },
+  { kind: "unknown", label: "Some energy unknown" },
+  { kind: "neutral", label: "No goal set" },
+  { kind: "today", label: "Today, not complete" },
+];
+
+const weekdayIndex = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const monthOf = (date: string) => monthFormat.format(new Date(`${date}T00:00:00Z`));
+const dayMonthFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+// Monday-first weeks for the grid. Days before the period pad the first week and stay hidden.
+// A week that holds the first day of a month is labelled with that month; the first week, with the
+// period's month when no month starts in it.
+function weeksOf(days: ReportDay[]) {
+  const first = days[0];
+  if (!first) return [];
+  const lead = weekdayIndex(first.date);
+  const cells = [
+    ...Array.from({ length: lead }, (_, index) => ({ date: addDays(first.date, index - lead), day: null })),
+    ...days.map((day) => ({ date: day.date, day })),
+  ];
+  const weeks = [];
+  for (let start = 0; start < cells.length; start += 7) {
+    const week = cells.slice(start, start + 7);
+    const monthStart = week.find((cell) => cell.day && cell.date.endsWith("-01"));
+    const label = monthStart?.date ?? (start === 0 ? first.date : undefined);
+    weeks.push({ key: week[0]?.date ?? "", month: label ? monthOf(label) : "", cells: week });
+  }
+  return weeks;
+}
+
+// The goal of the last day, and the day it started when it changed or began within the period.
+function currentGoal(days: ReportDay[]) {
+  const goals = days.map((day) => day.goal?.energy_kcal ?? null);
+  const latest = goals.at(-1) ?? null;
+  if (latest === null) return null;
+  let since = goals.length - 1;
+  while (since > 0 && goals[since - 1] === latest) since--;
+  return { value: latest, since: since === 0 ? null : days[since]?.date };
+}
+
+function LegendToggle() {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const container = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <div ref={container} className="legend-toggle">
+      <button
+        type="button"
+        className="btn btn--icon btn--transparent legend-toggle__button"
+        aria-label="What the colours mean"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+      >
+        <InfoIcon size={18} />
+      </button>
+      <ul id={panelId} className="legend-toggle__panel" hidden={!open}>
+        {GRID_LEGEND.map(({ kind, label }) => (
+          <li key={kind}>
+            <span className={`heatmap__day heatmap__day--${kind} legend-toggle__swatch`} aria-hidden="true" />
+            {label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CalendarGrid({ report, today }: { report: Report; today: string }) {
+  return (
+    <figure
+      className="heatmap"
+      aria-label={`Daily energy for ${report.days.length} days, one square per day. The table below lists each day.`}
+      role="img"
+    >
+      {weeksOf(report.days).map((week) => (
+        <div key={week.key} className="heatmap__week">
+          <span className="heatmap__month">{week.month}</span>
+          {week.cells.map(({ date, day }) => {
+            if (!day) return <span key={date} className="heatmap__day heatmap__day--pad" />;
+            const status = dayStatus(day, today);
+            return (
+              <span
+                key={date}
+                className={`heatmap__day heatmap__day--${status.kind}`}
+                title={`${formatShortDay(date)}: ${status.text}`}
+              />
+            );
+          })}
+        </div>
+      ))}
+    </figure>
+  );
+}
+
+function BarChart({ report, today }: { report: Report; today: string }) {
   const goals = report.days.map((day) => day.goal?.energy_kcal ?? null);
   const top =
     Math.max(1, ...report.days.map((day) => dayEnergy(day) ?? 0), ...goals.map((goal) => goal ?? 0)) * 1.1;
   const sharedGoal = goals.every((goal) => goal === goals[0]) ? goals[0] : undefined;
-  const label = (day: ReportDay) =>
-    period === 7
-      ? formatWeekday(day.date)
-      : day.date.endsWith("-01") || formatWeekday(day.date) === "Mon"
-        ? String(Number(day.date.slice(8)))
-        : "";
 
   return (
-    <section aria-labelledby="energy-title" className="card card--padded">
-      <div className="panel__head">
-        <h2 id="energy-title">Energy against goal</h2>
-        {sharedGoal !== undefined && sharedGoal !== null && (
-          <span className="legend-item">
-            <span className="legend-goal" aria-hidden="true" />
-            Goal {formatKcal(sharedGoal)}
-          </span>
-        )}
-      </div>
+    <>
       <figure
         className="chart"
-        aria-label={`Daily energy for ${period} days. The table below lists each day.`}
+        aria-label={`Daily energy for ${report.days.length} days. The table below lists each day.`}
         role="img"
       >
         {sharedGoal !== undefined && sharedGoal !== null && (
@@ -79,10 +183,10 @@ function EnergyChart({ report, today, period }: { report: Report; today: string;
             <div className="chart__goal" style={{ bottom: `${(sharedGoal / top) * 100}%` }} />
           </div>
         )}
-        <div className={`chart__bars chart__bars--${period}`}>
+        <div className="chart__bars">
           {report.days.map((day) => {
             const energy = dayEnergy(day) ?? 0;
-            const status = barStatus(day, today);
+            const status = dayStatus(day, today);
             const goal = day.goal?.energy_kcal ?? null;
             return (
               <div key={day.date} className="chart__column">
@@ -91,14 +195,14 @@ function EnergyChart({ report, today, period }: { report: Report; today: string;
                     <div className="chart__tick" style={{ bottom: `${(goal / top) * 100}%` }} />
                   )}
                   <div
-                    className={status.className}
+                    className={`chart-bar chart-bar--${status.kind}`}
                     style={{ height: day.logged ? `${Math.max(1, (energy / top) * 100)}%` : "70%" }}
                   >
-                    {!day.logged && period === 7 && <span className="chart-bar__text">Not logged</span>}
+                    {!day.logged && <span className="chart-bar__text">Not logged</span>}
                   </div>
                 </div>
                 <span className={day.date === today ? "chart__label chart__label--today" : "chart__label"}>
-                  {label(day)}
+                  {formatWeekday(day.date)}
                 </span>
               </div>
             );
@@ -123,6 +227,40 @@ function EnergyChart({ report, today, period }: { report: Report; today: string;
           Today, not complete
         </span>
       </div>
+    </>
+  );
+}
+
+function EnergyChart({ report, today, period }: { report: Report; today: string; period: Period }) {
+  const goals = report.days.map((day) => day.goal?.energy_kcal ?? null);
+  const sharedGoal = goals.every((goal) => goal === goals[0]) ? goals[0] : undefined;
+  const goal = currentGoal(report.days);
+
+  return (
+    <section aria-labelledby="energy-title" className="card card--padded">
+      <div className="panel__head energy-head">
+        <div className="energy-head__title">
+          <h2 id="energy-title">Energy against goal</h2>
+          {period === 90 && <LegendToggle />}
+        </div>
+        {period === 7 && sharedGoal !== undefined && sharedGoal !== null && (
+          <span className="legend-item">
+            <span className="legend-goal" aria-hidden="true" />
+            Goal {formatKcal(sharedGoal)}
+          </span>
+        )}
+        {period === 90 && goal && (
+          <span className="legend-item">
+            Goal {formatKcal(goal.value)} kcal
+            {goal.since ? ` from ${dayMonthFormat.format(new Date(`${goal.since}T00:00:00Z`))}` : ""}
+          </span>
+        )}
+      </div>
+      {period === 7 ? (
+        <BarChart report={report} today={today} />
+      ) : (
+        <CalendarGrid report={report} today={today} />
+      )}
       <details className="chart-table">
         <summary>Daily values</summary>
         <table className="table table--compact">
@@ -156,7 +294,7 @@ function EnergyChart({ report, today, period }: { report: Report; today: string;
                     {day.goal?.energy_kcal == null ? "–" : formatKcal(day.goal.energy_kcal)}
                   </td>
                   <td>
-                    {barStatus(day, today).text}
+                    {dayStatus(day, today).text}
                     {day.completed ? ", complete" : ""}
                   </td>
                 </tr>
@@ -238,14 +376,11 @@ function MacroSplit({ report }: { report: Report }) {
 function Notes({ report }: { report: Report }) {
   const { stats } = report;
   const notes: string[] = [];
-  if (stats.logged_days > 0) {
-    notes.push(`Averages use the ${stats.logged_days} logged ${stats.logged_days === 1 ? "day" : "days"}.`);
-  }
   for (const key of ["energy_kcal", ...MACROS] as const) {
     const days = stats.averages?.[key].days_with_unknown ?? 0;
     if (days > 0) {
       notes.push(
-        `${NUTRIENT_LABEL[key]} is unknown for some entries on ${days} ${days === 1 ? "day" : "days"}, so the ${NUTRIENT_LABEL[key].toLowerCase()} average is a minimum.`,
+        `${NUTRIENT_LABEL[key]} is unknown for some entries on ${days} ${days === 1 ? "day" : "days"}.`,
       );
     }
   }
@@ -262,9 +397,7 @@ function Notes({ report }: { report: Report }) {
         .join(" and ")}.`,
     );
   }
-  if (notes.length <= 1 && stats.adherence.days_indeterminate === 0) {
-    return notes.length ? <p className="small muted">{notes[0]}</p> : null;
-  }
+  if (notes.length === 0) return null;
   return (
     <p className="notice notice--warning notice--small">
       <AlertIcon size={16} />
@@ -284,21 +417,19 @@ function ReportView({ report, today, period }: { report: Report; today: string; 
         <div className="stat">
           <span className="small muted">Average energy</span>
           <span className="stat__value">
-            {average ? `${average.days_with_unknown > 0 ? "≥ " : ""}${formatKcal(average.value)}` : "–"}
-          </span>
-          <span className="small muted">
-            {average && average.days_with_unknown > 0
-              ? "kcal per logged day, at least"
-              : "kcal per logged day"}
+            {average ? (
+              <>
+                {formatKcal(average.value)} <span className="stat__unit">kcal</span>
+              </>
+            ) : (
+              "–"
+            )}
           </span>
         </div>
         <div className="stat">
           <span className="small muted">At or under goal</span>
           <span className="stat__value">
             {adherence.days_with_goal ? `${adherence.days_within_goal} of ${determinate}` : "–"}
-          </span>
-          <span className="small muted">
-            {adherence.days_with_goal ? "logged days with a known total" : "no goal in this period"}
           </span>
         </div>
         <div className="stat stat--wide">

@@ -12,7 +12,7 @@ describe("my foods", () => {
     renderApp("/foods");
 
     expect(await screen.findByText("Granny's brown bread")).toBeInTheDocument();
-    expect(screen.getByText("Your food")).toBeInTheDocument();
+    expect(screen.getByText("Your food · 100 g")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create a food" })).toHaveAttribute("href", "/foods/new");
   });
 });

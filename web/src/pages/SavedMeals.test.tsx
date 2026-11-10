@@ -167,13 +167,14 @@ describe("saved meals in Add food", () => {
     expect(await screen.findByText("3 saved meals. Totals use current food data.")).toBeInTheDocument();
     const breakfast = screen.getByRole("button", { name: /Weekday breakfast/ });
     expect(breakfast).toHaveTextContent("2 items · P 15 g · C 62 g · F 6 g");
-    expect(breakfast).toHaveTextContent("379kcal");
+    expect(breakfast).toHaveTextContent("379 kcal");
     expect(screen.getByRole("button", { name: /Yogurt bowl/ })).toHaveTextContent(
       "P at least 7 g · C 36 g · F 14 gProtein unknown for 1 item",
     );
     const wrap = screen.getByRole("button", { name: /Chicken salad wrap/ });
     expect(wrap).toHaveTextContent("Cannot log: 1 item unavailable");
-    expect(wrap).toHaveTextContent("at least192kcal");
+    expect(wrap).toHaveTextContent("192 kcal");
+    expect(wrap).not.toHaveTextContent("at least192");
     expect(screen.getByRole("link", { name: "Manage" })).toHaveAttribute("href", "/foods?tab=saved");
   });
 

@@ -236,11 +236,13 @@ function Summary({ day }: { day: Day }) {
         <div className="summary__energy">
           <div className="summary__remaining">
             <span className="small muted">{energy.remaining < 0 ? "Over by" : "Remaining"}</span>
-            <span className={energy.remaining < 0 ? "summary__big summary__big--over" : "summary__big"}>
-              {energy.unknown_entries > 0 && <span className="visually-hidden">{bound} </span>}
-              {formatKcal(Math.abs(energy.remaining))}
+            <span className="summary__value">
+              <span className={energy.remaining < 0 ? "summary__big summary__big--over" : "summary__big"}>
+                {energy.unknown_entries > 0 && <span className="visually-hidden">{bound} </span>}
+                {formatKcal(Math.abs(energy.remaining))}
+              </span>
+              <span className="summary__unit">kcal</span>
             </span>
-            <span className="small muted">{energy.unknown_entries > 0 ? `kcal, ${bound}` : "kcal"}</span>
           </div>
           <dl className="summary__sum">
             <dt>Goal</dt>

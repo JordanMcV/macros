@@ -92,21 +92,18 @@ export function preview(food: FoodUnits & Pick<Food, "per_100">, quantity: Quant
   return { nutrients: scaleNutrients(food.per_100, resolved.value.amount) };
 }
 
-// "120 per slice" or "245 per 100 g", for a result row.
+// The energy a result row shows, and the amount it is for: the first serving, else 100 g or ml.
 function rowEnergy(food: Food) {
   const serving = food.servings[0];
   const per = serving ? preview(food, { serving_id: serving.serving_id, count: 1 }) : null;
   const energy = per && "nutrients" in per && per.nutrients ? per.nutrients.energy_kcal : null;
   if (serving && energy !== null && energy !== undefined) {
-    return {
-      value: formatKcal(roundNutrient("energy_kcal", energy)),
-      per: `per ${serving.label.replace(/^1 /, "")}`,
-    };
+    return { value: formatKcal(roundNutrient("energy_kcal", energy)), amount: servingText(serving) };
   }
   const per100 = food.per_100.energy_kcal;
   return per100 === null
     ? null
-    : { value: formatKcal(per100), per: food.basis === "mass" ? "per 100 g" : "per 100 ml" };
+    : { value: formatKcal(per100), amount: food.basis === "mass" ? "100 g" : "100 ml" };
 }
 
 const amountValid = (amount: string) => amount.trim() !== "" && Number(amount) > 0;
@@ -376,7 +373,7 @@ function FoodList({
               <span className="food-row__text">
                 <span className="food-row__name">{food.name}</span>
                 <span className="small muted">
-                  {[foodMeta(food), firstServing ? servingText(firstServing) : null]
+                  {[foodMeta(food), energy?.amount ?? (firstServing ? servingText(firstServing) : null)]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -387,14 +384,7 @@ function FoodList({
                   </span>
                 )}
               </span>
-              {energy && (
-                <span className="food-row__kcal">
-                  {energy.value}
-                  <span className="small muted">
-                    <span className="visually-hidden"> kcal</span> {energy.per}
-                  </span>
-                </span>
-              )}
+              {energy && <span className="food-row__kcal">{energy.value} kcal</span>}
             </button>
           </li>
         );

@@ -61,6 +61,13 @@ export const AlertIcon = (props: IconProps) => (
   </Stroke>
 );
 
+export const InfoIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8h.01" />
+  </Stroke>
+);
+
 export const CheckIcon = (props: IconProps) => (
   <Stroke {...props}>
     <circle cx="12" cy="12" r="9" />

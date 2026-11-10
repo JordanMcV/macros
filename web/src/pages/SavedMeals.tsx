@@ -84,11 +84,7 @@ function useInvalidateSavedMeals() {
 function EnergyCell({ savedMeal }: { savedMeal: SavedMeal }) {
   const energy = energyOf(savedMeal.totals);
   return (
-    <span className="food-row__kcal">
-      {energy.atLeast && <span className="small muted">at least</span>}
-      {energy.value}
-      <span className="small muted">kcal</span>
-    </span>
+    <span className="food-row__kcal">{energy.value === "unknown" ? "unknown" : `${energy.value} kcal`}</span>
   );
 }
 
@@ -1023,7 +1019,7 @@ function SavedMealEditor({
 
           <section aria-label="Totals" className="card card--padded">
             <NutrientGrid totals={totals} />
-            <span className="small muted">Totals use current food data.{note ? ` ${note}` : ""}</span>
+            {note && <span className="small muted">{note}</span>}
             {showConflict && <ConflictNotice onReload={onReload} />}
             <button
               type="submit"
