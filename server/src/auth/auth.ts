@@ -132,8 +132,19 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         await pruneVerifications(ctx, db);
       }),
     },
-    // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+    advanced: {
+      // The edge derives the client IP (SDD 8.4) and overwrites this header before Better Auth runs.
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // __Host- cookie names cannot be set with a Domain attribute, so a sibling host under the same
+      // parent domain cannot plant a session or challenge cookie. Browsers accept them over https only.
+      ...(config.PUBLIC_ORIGIN.startsWith("https://")
+        ? {
+            useSecureCookies: false,
+            cookiePrefix: "__Host-macros",
+            defaultCookieAttributes: { secure: true },
+          }
+        : {}),
+    },
     logger: { log: betterAuthLog },
     // Errors that are not API errors go to our onError, which logs class and code only. Otherwise
     // better-call prints them raw, SQL parameters included, and answers an empty 500.
@@ -161,6 +172,9 @@ export function authOptions(config: Config, db: Db, overrides: AuthOverrides = {
         scopes: [...MCP_SCOPES, "offline_access"],
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: 900,
+        // A code approved before the user revokes the connection can still make a grant until it
+        // expires. Clients exchange at once, so keep that window short.
+        codeExpiresIn: 60,
         allowDynamicClientRegistration: false,
         extensions: [grantBinding(db, overrides.grantPause)],
         ...(overrides.refreshTokenReuseInterval !== undefined

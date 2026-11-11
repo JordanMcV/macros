@@ -32,7 +32,9 @@ export function SignInPage({ search, next }: { search: string; next?: string }) 
   const signIn = useMutation({
     mutationFn: async () => {
       const options = await api.signInOptions();
-      const response = await getAssertion(options);
+      // The server refuses an assertion without user verification. Better Auth's options say
+      // "preferred", which lets an authenticator skip the PIN or biometric.
+      const response = await getAssertion({ ...options, userVerification: "required" });
       return api.signIn(response, oauthQuery);
     },
     onSuccess: async (result) => {

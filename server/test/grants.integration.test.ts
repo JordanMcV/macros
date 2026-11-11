@@ -1,10 +1,10 @@
 import { quickAdd } from "@macros/shared";
-import { eq } from "drizzle-orm";
+import { desc, eq, like } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MAX_EXCHANGE_MS, setExchangeClock } from "../src/auth/exchange-clock.ts";
 import type { GrantPause } from "../src/auth/grants.ts";
 import { isGrantActive, revokeGrant } from "../src/auth/grants.ts";
-import { jwks } from "../src/db/auth-schema.ts";
+import { jwks, verification } from "../src/db/auth-schema.ts";
 import { auditEvents, oauthCodeReplays, oauthGrants, operations, userProfiles } from "../src/db/schema.ts";
 import { log } from "../src/log.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -84,6 +84,20 @@ describe.skipIf(!testDatabaseKind)(`grant binding and the MCP gate (${testDataba
     (await database.db.select().from(oauthGrants).where(eq(oauthGrants.id, gid)))[0];
   const suspend = (userId: string, at: Date | null) =>
     database.db.update(userProfiles).set({ disabledAt: at }).where(eq(userProfiles.userId, userId));
+
+  // A code approved before a revocation can still make a grant until it expires.
+  it("issues authorization codes that expire after 60 seconds", async () => {
+    const browser = stack.browser();
+    const { authenticator } = await seedUser(database.db);
+    await authorize(browser, authenticator);
+    const [row] = await database.db
+      .select()
+      .from(verification)
+      .where(like(verification.value, '%"type":"authorization_code"%'))
+      .orderBy(desc(verification.createdAt))
+      .limit(1);
+    expect(row!.expiresAt.getTime() - row!.createdAt.getTime()).toBe(60_000);
+  });
 
   it("keeps one gid across two refreshes, and the gate accepts it", async () => {
     const { browser, tokens, gid } = await connectedUser();

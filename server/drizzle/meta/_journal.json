@@ -141,6 +141,20 @@
       "when": 1793620773755,
       "tag": "0019_health_export",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794405077278,
+      "tag": "0020_forget_stored_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794405077560,
+      "tag": "0021_verification_expires_at_idx",
+      "breakpoints": true
     }
   ]
 }

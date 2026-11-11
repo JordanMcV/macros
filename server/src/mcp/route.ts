@@ -15,7 +15,12 @@ interface CallerExtra {
 function buildServer(deps: GateDeps, authInfo: AuthInfo | undefined) {
   const caller = (authInfo?.extra as CallerExtra | undefined)?.caller;
   if (!caller) throw new Error("MCP request without a verified caller");
-  const server = new McpServer({ name: "macros", version: "0.2.0" });
+  // The tool list never changes, and without listChanged false the SDK keeps a subscriptions/listen
+  // stream open, holding a shared subscription slot, after its grant is revoked.
+  const server = new McpServer(
+    { name: "macros", version: "0.2.0" },
+    { capabilities: { tools: { listChanged: false } } },
+  );
   registerDiaryTools(server, deps.db, caller, { barcodeLookup: deps.barcodeLookup });
   return server;
 }

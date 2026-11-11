@@ -47,6 +47,12 @@ describe.skipIf(!testDatabaseKind)(`migrations on a populated database (${testDa
     await database.db.execute(sql`
       insert into account_links (kind, code_hash, target_user_id, expires_at)
       values ('device', 'hash-1', 'u1', now() + interval '10 minutes')`);
+    await database.db.execute(sql`
+      insert into oauth_client (id, client_id, redirect_uris)
+      values ('oc1', 'https://claude.ai/oauth/claude-code-client-metadata', '{http://localhost/callback}')`);
+    await database.db.execute(sql`
+      insert into oauth_consent (id, client_id, user_id, scopes, created_at, updated_at)
+      values ('consent-1', 'https://claude.ai/oauth/claude-code-client-metadata', 'u1', '{macros:read}', now(), now())`);
     await database.migrateFrom(migrationsFolder);
   }, 120_000);
   afterAll(async () => {
@@ -70,6 +76,21 @@ describe.skipIf(!testDatabaseKind)(`migrations on a populated database (${testDa
       { id: "s1", auth_epoch: 0 },
     ]);
     expect(await rows(database, sql`select count(*)::int as n from step_up_challenges`)).toEqual([{ n: 0 }]);
+  });
+
+  // A stored consent row makes Better Auth skip the consent page, and forgetConsent deletes rows
+  // only as users approve again.
+  it("deletes the consent rows stored before forgetConsent", async () => {
+    expect(await rows(database, sql`select count(*)::int as n from oauth_consent`)).toEqual([{ n: 0 }]);
+  });
+
+  it("indexes verification.expires_at for the expired-row delete", async () => {
+    expect(
+      await rows(
+        database,
+        sql`select indexname from pg_indexes where indexname = 'verification_expires_at_idx'`,
+      ),
+    ).toEqual([{ indexname: "verification_expires_at_idx" }]);
   });
 
   it("ends with the constraints of a fresh database", async () => {

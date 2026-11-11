@@ -42,7 +42,10 @@ describe("sign-in page", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/consent?x=1&sig=abc"));
     expect(webauthn.get).toHaveBeenCalledWith({
-      publicKey: { parsed: "request", options: { challenge: "c1", rpId: "macros.test" } },
+      publicKey: {
+        parsed: "request",
+        options: { challenge: "c1", rpId: "macros.test", userVerification: "required" },
+      },
     });
     const [verify] = fetch.find("POST", "/passkey/verify-authentication");
     expect(verify?.body).toEqual({

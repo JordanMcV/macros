@@ -28,6 +28,36 @@ describe.skipIf(!testDatabaseKind)(`passkey sign-in (${testDatabaseKind})`, () =
     expect((await signIn(stack.browser(), authenticator)).status).toBe(200);
   });
 
+  // __Host- names cannot carry a Domain attribute, so a sibling host cannot plant one.
+  it("sets __Host- cookies only: Secure, Path=/, no Domain", async () => {
+    const { authenticator } = await seedUser(database.db);
+    const browser = stack.browser();
+    const optionsRes = await browser.fetch("/passkey/generate-authenticate-options");
+    const signInRes = await browser.fetch("/passkey/verify-authentication", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ response: authenticator.get(await optionsRes.json()) }),
+    });
+    expect(signInRes.status).toBe(200);
+    const lines = [...optionsRes.headers.getSetCookie(), ...signInRes.headers.getSetCookie()];
+    expect(lines.map((line) => line.split("=")[0])).toEqual(
+      expect.arrayContaining(["__Host-macros.better-auth-passkey", "__Host-macros.session_token"]),
+    );
+    for (const line of lines) {
+      expect(line.startsWith("__Host-")).toBe(true);
+      expect(line).toMatch(/;\s*Secure/i);
+      expect(line).toMatch(/;\s*Path=\/(;|$)/i);
+      expect(line).not.toMatch(/;\s*Domain=/i);
+    }
+
+    const value = browser.cookies.get("__Host-macros.session_token");
+    expect((await (await browser.fetch("/get-session")).json())?.session).toBeDefined();
+    const legacy = await stack.browser().fetch("/get-session", {
+      headers: { cookie: `__Secure-better-auth.session_token=${value}` },
+    });
+    expect(await legacy.json()).toBeNull();
+  });
+
   it("deletes expired challenge rows when it issues new sign-in options", async () => {
     const expired = randomUUID();
     const live = randomUUID();

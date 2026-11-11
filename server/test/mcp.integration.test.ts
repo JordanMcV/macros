@@ -1,3 +1,8 @@
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  PROTOCOL_VERSION_META_KEY,
+} from "@modelcontextprotocol/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { authorize, exchangeCode, fixtureMetadataFetch, seedUser } from "./flows.ts";
@@ -97,6 +102,54 @@ describe.skipIf(!testDatabaseKind)(`MCP over Streamable HTTP (${testDatabaseKind
       expect(text, String(mode)).toContain("Unknown tool. Call tools/list to see the tools this server has.");
       expect(text).not.toMatch(/Ignore|instructions|delete_entries/);
     }
+  });
+
+  // A subscriptions/listen stream would otherwise stay open after its grant is revoked, and hold
+  // one of the SDK's shared subscription slots.
+  it("ends a subscriptions/listen stream at once with an empty honoured filter", async () => {
+    const version = (MODERN as { pin: string }).pin;
+    const controller = new AbortController();
+    const res = await fetch(stack.mcpUrl, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        authorization: `Bearer ${await token()}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": version,
+        "mcp-method": "subscriptions/listen",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "subscriptions/listen",
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            [PROTOCOL_VERSION_META_KEY]: version,
+            [CLIENT_INFO_META_KEY]: { name: "macros-test", version: "0.0.0" },
+            [CLIENT_CAPABILITIES_META_KEY]: {},
+          },
+        },
+      }),
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    let text = "";
+    let closed = false;
+    const deadline = Date.now() + 2000;
+    while (!closed && Date.now() < deadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<"open">((resolve) => setTimeout(() => resolve("open"), deadline - Date.now())),
+      ]);
+      if (next === "open") break;
+      if (next.done) closed = true;
+      else text += new TextDecoder().decode(next.value);
+    }
+    controller.abort();
+    expect(closed, text).toBe(true);
+    expect(/"notifications":(\{[^}]*\})/.exec(text)?.[1]).toBe("{}");
   });
 
   it("answers GET and DELETE on /mcp with 405", async () => {

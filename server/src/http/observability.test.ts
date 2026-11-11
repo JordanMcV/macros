@@ -71,7 +71,7 @@ describe("Better Auth errors and messages", () => {
       const sentinel = `sentinel-${crypto.randomUUID()}`;
       const signed = `${sentinel}.${await makeSignature(sentinel, testEnv.BETTER_AUTH_SECRET)}`;
       const session = await app.request("/get-session", {
-        headers: { cookie: `__Secure-better-auth.session_token=${encodeURIComponent(signed)}` },
+        headers: { cookie: `__Host-macros.session_token=${encodeURIComponent(signed)}` },
       });
       expect(session.status).toBe(500);
       const output = lines.join("\n");
