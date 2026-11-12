@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, useState } from "react";
 import type { Report, ReportDay } from "../api/diary-contract.ts";
 import { AppShell } from "../components/AppShell.tsx";
-import { AlertIcon, InfoIcon } from "../components/icons.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
 import {
   addDays,
@@ -20,19 +19,18 @@ import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 
-export const PERIODS = [7, 90] as const;
+export const PERIODS = [7, 30, 90] as const;
 export type Period = (typeof PERIODS)[number];
 
-const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
+type Macro = (typeof MACROS)[number];
 
-const dayEnergy = (day: ReportDay) => {
-  const total = day.totals.nutrients.energy_kcal;
-  return total.kind === "unknown" ? null : total.value;
-};
+const MACRO_NAME = { protein_g: "protein", carbohydrate_g: "carbs", fat_g: "fat" } as const;
+const KCAL_PER_GRAM = { protein_g: 4, carbohydrate_g: 4, fat_g: 9 } as const;
+const MACRO_SHORT = { protein_g: "P", carbohydrate_g: "C", fat_g: "F" } as const;
 
 type DayKind = "within" | "over" | "empty" | "unknown" | "neutral" | "today";
 
-// The status of a day, in words as well as the kind that picks its colour.
+// The status of a day in words, for the table of daily values.
 function dayStatus(day: ReportDay, today: string): { kind: DayKind; text: string } {
   if (!day.logged) return { kind: "empty", text: "not logged" };
   if (day.date === today && !day.completed) return { kind: "today", text: "so far" };
@@ -48,40 +46,10 @@ function dayStatus(day: ReportDay, today: string): { kind: DayKind; text: string
   }
 }
 
-const GRID_LEGEND: { kind: DayKind; label: string }[] = [
-  { kind: "within", label: "At or under goal" },
-  { kind: "over", label: "Over goal" },
-  { kind: "empty", label: "Not logged" },
-  { kind: "unknown", label: "Some energy unknown" },
-  { kind: "neutral", label: "No goal set" },
-  { kind: "today", label: "Today, not complete" },
-];
-
-const weekdayIndex = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
-const monthOf = (date: string) => monthFormat.format(new Date(`${date}T00:00:00Z`));
 const dayMonthFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-
-// Monday-first weeks for the grid. Days before the period pad the first week and stay hidden.
-// A week that holds the first day of a month is labelled with that month; the first week, with the
-// period's month when no month starts in it.
-function weeksOf(days: ReportDay[]) {
-  const first = days[0];
-  if (!first) return [];
-  const lead = weekdayIndex(first.date);
-  const cells = [
-    ...Array.from({ length: lead }, (_, index) => ({ date: addDays(first.date, index - lead), day: null })),
-    ...days.map((day) => ({ date: day.date, day })),
-  ];
-  const weeks = [];
-  for (let start = 0; start < cells.length; start += 7) {
-    const week = cells.slice(start, start + 7);
-    const monthStart = week.find((cell) => cell.day && cell.date.endsWith("-01"));
-    const label = monthStart?.date ?? (start === 0 ? first.date : undefined);
-    weeks.push({ key: week[0]?.date ?? "", month: label ? monthOf(label) : "", cells: week });
-  }
-  return weeks;
-}
+const dayMonth = (date: string) => dayMonthFormat.format(utc(date));
 
 // The goal of the last day, and the day it started when it changed or began within the period.
 function currentGoal(days: ReportDay[]) {
@@ -93,217 +61,314 @@ function currentGoal(days: ReportDay[]) {
   return { value: latest, since: since === 0 ? null : days[since]?.date };
 }
 
-function LegendToggle() {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  const container = useRef<HTMLDivElement>(null);
+// One bar of the energy chart: a day, or for 90 days the average of a 7-day group.
+export interface ChartBar {
+  key: string;
+  label: string;
+  axis: string;
+  now: boolean;
+  logged: boolean;
+  // kcal, a minimum when atLeast. Null when nothing is logged or every entry lacks energy.
+  energy: number | null;
+  atLeast: boolean;
+  // Today before the diary is complete.
+  partial: boolean;
+  // Against the goal: null without a goal, or when unknown energy leaves it open.
+  over: boolean | null;
+  goal: number | null;
+  macros: Record<Macro, number | null>;
+  unit: string;
+}
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+const energyOf = (day: ReportDay) => {
+  const total = day.totals.nutrients.energy_kcal;
+  return total.kind === "unknown" ? null : total.value;
+};
+
+const gramsOf = (day: ReportDay, key: Macro) => {
+  const total = day.totals.nutrients[key];
+  return total.kind === "unknown" ? null : total.value;
+};
+
+export function dailyBars(days: ReportDay[], today: string, period: 7 | 30): ChartBar[] {
+  return days.map((day, index) => {
+    const energy = day.logged ? energyOf(day) : null;
+    const atLeast = day.logged && day.totals.nutrients.energy_kcal.kind !== "complete";
+    return {
+      key: day.date,
+      label: day.date === today && !day.completed ? "Today, so far" : formatShortDay(day.date),
+      axis:
+        period === 7
+          ? day.date === today
+            ? "Today"
+            : formatWeekday(day.date)
+          : (days.length - 1 - index) % 7 === 0
+            ? dayMonth(day.date)
+            : "",
+      now: day.date === today,
+      logged: day.logged,
+      energy,
+      atLeast,
+      partial: day.date === today && !day.completed,
+      over: day.adherence === "over" ? true : day.adherence === "within" ? false : null,
+      goal: day.goal?.energy_kcal ?? null,
+      macros: Object.fromEntries(MACROS.map((key) => [key, day.logged ? gramsOf(day, key) : null])) as Record<
+        Macro,
+        number | null
+      >,
+      unit: "kcal",
     };
-    const onPointer = (event: PointerEvent) => {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
+  });
+}
+
+const mean = (values: (number | null)[]) => {
+  const known = values.filter((value): value is number => value !== null);
+  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
+};
+
+// 90 days as 7-day groups, counted back from today, each the average over its logged days. Today
+// counts only once its diary is complete, or when it is the only logged day of its group.
+export function weeklyBars(days: ReportDay[], today: string): ChartBar[] {
+  const bars: ChartBar[] = [];
+  for (let end = days.length - 1; end >= 0; end -= 7) {
+    const group = days.slice(Math.max(0, end - 6), end + 1);
+    const first = group[0];
+    const last = group.at(-1);
+    if (!first || !last) continue;
+    const logged = group.filter((day) => day.logged);
+    const settled = logged.filter((day) => !(day.date === today && !day.completed));
+    const pool = settled.length ? settled : logged;
+    const energy = mean(pool.map(energyOf));
+    const atLeast = pool.some((day) => day.totals.nutrients.energy_kcal.kind !== "complete");
+    const goal = mean(pool.map((day) => day.goal?.energy_kcal ?? null));
+    const over = energy === null || goal === null ? null : energy > goal ? true : atLeast ? null : false;
+    const sameMonth = first.date.slice(0, 7) === last.date.slice(0, 7);
+    const monthStart = group.find((day) => day.date.endsWith("-01"));
+    bars.push({
+      key: first.date,
+      label: `${sameMonth ? Number(first.date.slice(8)) : dayMonth(first.date)} – ${dayMonth(last.date)}`,
+      axis: monthStart ? monthFormat.format(utc(monthStart.date)) : "",
+      now: false,
+      logged: pool.length > 0,
+      energy,
+      atLeast,
+      partial: false,
+      over,
+      goal: goal === null ? null : Math.round(goal),
+      macros: Object.fromEntries(
+        MACROS.map((key) => [key, mean(pool.map((day) => gramsOf(day, key)))]),
+      ) as Record<Macro, number | null>,
+      unit: "kcal a day",
+    });
+  }
+  bars.reverse();
+  const firstBar = bars[0];
+  if (firstBar && firstBar.axis === "" && days[0]) firstBar.axis = monthFormat.format(utc(days[0].date));
+  return bars;
+}
+
+// The macro segments of a bar, top to bottom, as shares of its energy: grams times 4, 4 and 9 kcal,
+// scaled so the bar height stays the energy total. A bar without macros is one plain segment.
+export function segmentsOf(bar: ChartBar): { key: string; share: number }[] {
+  const kcal = MACROS.map((key) => (bar.macros[key] ?? 0) * KCAL_PER_GRAM[key]);
+  const sum = kcal.reduce((total, value) => total + value, 0);
+  if (sum <= 0) return [{ key: "plain", share: 1 }];
+  return [2, 1, 0]
+    .map((index) => ({ key: MACRO_NAME[MACROS[index] as Macro], share: (kcal[index] ?? 0) / sum }))
+    .filter((segment) => segment.share > 0);
+}
+
+function barValue(bar: ChartBar) {
+  if (!bar.logged) return "Not logged";
+  if (bar.energy === null) return "Energy unknown";
+  return `${bar.atLeast ? "at least " : ""}${formatKcal(bar.energy)}`;
+}
+
+function barDelta(bar: ChartBar) {
+  if (!bar.logged) return "";
+  if (bar.partial) return "Day in progress";
+  if (bar.energy === null) return "";
+  if (bar.goal === null) return "No goal";
+  const difference = formatKcal(Math.abs(Math.round(bar.energy - bar.goal)));
+  if (bar.over === true) return `${bar.atLeast ? "at least " : ""}${difference} over goal`;
+  if (bar.over === false) return `${difference} under goal`;
+  return "Some energy unknown";
+}
+
+function barMacros(bar: ChartBar) {
+  if (!bar.logged || MACROS.every((key) => bar.macros[key] === null)) return "";
+  return `${MACROS.map((key) => {
+    const grams = bar.macros[key];
+    return `${MACRO_SHORT[key]} ${grams === null ? "?" : formatNutrient(key, Math.round(grams))}`;
+  }).join(" · ")} g`;
+}
+
+const PLOT = 150;
+const CAP = 10;
+const TOP = 20;
+const AXIS = 24;
+const CHART_HEIGHT = PLOT + CAP + TOP + AXIS;
+const TIP_WIDTH = 192;
+const TIP_HEIGHT = 78;
+const STAGGER = { 7: 55, 30: 16, 90: 36 } as const;
+
+function EnergyBars({ bars, goal, period }: { bars: ChartBar[]; goal: number | null; period: Period }) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const count = bars.length;
+  const top = Math.max(1, goal ?? 0, ...bars.map((bar) => bar.energy ?? 0));
+  const scale = (kcal: number) => Math.round((kcal / top) * PLOT);
+  const capped = (bar: ChartBar) => bar.logged && (bar.atLeast || bar.energy === null);
+  const barHeight = (bar: ChartBar) =>
+    (bar.energy === null ? 0 : Math.max(2, scale(bar.energy))) + (capped(bar) ? CAP : 0);
+  const chosen = selected === null ? undefined : bars[selected];
+
+  let tip: CSSProperties | undefined;
+  if (chosen && selected !== null) {
+    const centre = ((selected + 0.5) / count) * 100;
+    const half = 50 / count;
+    const height = barHeight(chosen);
+    const above = AXIS + height + 10 + TIP_HEIGHT <= CHART_HEIGHT;
+    const x = above
+      ? `calc(${centre}% - ${TIP_WIDTH / 2}px)`
+      : centre > 50
+        ? `calc(${centre - half}% - ${TIP_WIDTH + 6}px)`
+        : `calc(${centre + half}% + 6px)`;
+    tip = {
+      left: `clamp(0px, ${x}, calc(100% - ${TIP_WIDTH}px))`,
+      bottom: above ? AXIS + height + 10 : Math.max(AXIS + height - TIP_HEIGHT, AXIS + 4),
     };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
+  }
 
   return (
-    <div ref={container} className="legend-toggle">
-      <button
-        type="button"
-        className="btn btn--icon btn--transparent legend-toggle__button"
-        aria-label="What the colours mean"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(!open)}
-      >
-        <InfoIcon size={18} />
-      </button>
-      <ul id={panelId} className="legend-toggle__panel" hidden={!open}>
-        {GRID_LEGEND.map(({ kind, label }) => (
-          <li key={kind}>
-            <span className={`heatmap__day heatmap__day--${kind} legend-toggle__swatch`} aria-hidden="true" />
-            {label}
-          </li>
-        ))}
+    <div className={`ebars ebars--${period}`} style={{ height: CHART_HEIGHT }}>
+      <div className="ebars__base" style={{ bottom: AXIS }} />
+      {goal !== null && <div className="ebars__goal" style={{ bottom: AXIS + scale(goal) }} />}
+      <ul className="ebars__columns" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+        {bars.map((bar, index) => {
+          const height = barHeight(bar);
+          const delta = barDelta(bar);
+          const macros = barMacros(bar);
+          return (
+            <li
+              key={bar.key}
+              className={
+                selected !== null && selected !== index ? "ebars__col ebars__col--dim" : "ebars__col"
+              }
+              style={{ "--delay": `${index * STAGGER[period]}ms` } as CSSProperties}
+            >
+              {period === 7 && bar.energy !== null && (
+                <span
+                  className={bar.over ? "ebars__value ebars__value--over figure" : "ebars__value figure"}
+                  style={{ bottom: AXIS + height + 4 }}
+                  aria-hidden="true"
+                >
+                  {formatKcal(bar.energy)}
+                </span>
+              )}
+              {bar.logged ? (
+                <span
+                  className={bar.partial ? "ebar ebar--partial" : "ebar"}
+                  style={{ height, bottom: AXIS }}
+                  aria-hidden="true"
+                >
+                  {capped(bar) && <span className="ebar__cap" />}
+                  {bar.energy !== null &&
+                    segmentsOf(bar).map((segment) => (
+                      <span
+                        key={segment.key}
+                        className={`ebar__seg ebar__seg--${segment.key}`}
+                        style={{ flexGrow: segment.share }}
+                      />
+                    ))}
+                </span>
+              ) : (
+                <span className="ebar ebar--empty" style={{ bottom: AXIS }} aria-hidden="true" />
+              )}
+              <span
+                className={`ebars__axis${bar.now ? " ebars__axis--now" : ""}${period === 30 && index === count - 1 ? " ebars__axis--end" : ""}`}
+                aria-hidden="true"
+              >
+                {bar.axis}
+              </span>
+              <button
+                type="button"
+                className="ebars__hit"
+                aria-label={[
+                  `${bar.label}: ${barValue(bar)}${bar.energy === null ? "" : ` ${bar.unit}`}`,
+                  delta,
+                  macros,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                aria-pressed={selected === index}
+                onClick={() => setSelected(selected === index ? null : index)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setSelected(null);
+                }}
+              />
+            </li>
+          );
+        })}
       </ul>
+      {chosen && tip && (
+        <div key={selected} className="ebars__tip" style={tip} aria-hidden="true">
+          <span className="ebars__tip-date">{chosen.label}</span>
+          <span className="ebars__tip-value">
+            <span className="figure">{barValue(chosen)}</span>
+            {chosen.energy !== null && <span className="ebars__tip-unit"> {chosen.unit}</span>}
+          </span>
+          {barDelta(chosen) && <span className="ebars__tip-delta">{barDelta(chosen)}</span>}
+          {barMacros(chosen) && <span className="ebars__tip-macros figure">{barMacros(chosen)}</span>}
+        </div>
+      )}
     </div>
   );
 }
 
-function CalendarGrid({ report, today }: { report: Report; today: string }) {
+function DailyTable({ report, today }: { report: Report; today: string }) {
   return (
-    <figure
-      className="heatmap"
-      aria-label={`Daily energy for ${report.days.length} days, one square per day. The table below lists each day.`}
-      role="img"
-    >
-      {weeksOf(report.days).map((week) => (
-        <div key={week.key} className="heatmap__week">
-          <span className="heatmap__month">{week.month}</span>
-          {week.cells.map(({ date, day }) => {
-            if (!day) return <span key={date} className="heatmap__day heatmap__day--pad" />;
-            const status = dayStatus(day, today);
-            return (
-              <span
-                key={date}
-                className={`heatmap__day heatmap__day--${status.kind}`}
-                title={`${formatShortDay(date)}: ${status.text}`}
-              />
-            );
-          })}
-        </div>
-      ))}
-    </figure>
-  );
-}
-
-function BarChart({ report, today }: { report: Report; today: string }) {
-  const goals = report.days.map((day) => day.goal?.energy_kcal ?? null);
-  const top =
-    Math.max(1, ...report.days.map((day) => dayEnergy(day) ?? 0), ...goals.map((goal) => goal ?? 0)) * 1.1;
-  const sharedGoal = goals.every((goal) => goal === goals[0]) ? goals[0] : undefined;
-
-  return (
-    <>
-      <figure
-        className="chart"
-        aria-label={`Daily energy for ${report.days.length} days. The table below lists each day.`}
-        role="img"
-      >
-        {sharedGoal !== undefined && sharedGoal !== null && (
-          <div className="chart__area" aria-hidden="true">
-            <div className="chart__goal" style={{ bottom: `${(sharedGoal / top) * 100}%` }} />
-          </div>
-        )}
-        <div className="chart__bars">
+    <details className="chart-table">
+      <summary>Daily values</summary>
+      <table className="table table--compact">
+        <caption className="visually-hidden">Daily energy</caption>
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col" className="num">
+              Energy
+            </th>
+            <th scope="col" className="num">
+              Goal
+            </th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
           {report.days.map((day) => {
-            const energy = dayEnergy(day) ?? 0;
-            const status = dayStatus(day, today);
-            const goal = day.goal?.energy_kcal ?? null;
+            const total = day.totals.nutrients.energy_kcal;
             return (
-              <div key={day.date} className="chart__column">
-                <div className="chart__plot">
-                  {sharedGoal === undefined && goal !== null && (
-                    <div className="chart__tick" style={{ bottom: `${(goal / top) * 100}%` }} />
-                  )}
-                  <div
-                    className={`chart-bar chart-bar--${status.kind}`}
-                    style={{ height: day.logged ? `${Math.max(1, (energy / top) * 100)}%` : "70%" }}
-                  >
-                    {!day.logged && <span className="chart-bar__text">Not logged</span>}
-                  </div>
-                </div>
-                <span className={day.date === today ? "chart__label chart__label--today" : "chart__label"}>
-                  {formatWeekday(day.date)}
-                </span>
-              </div>
+              <tr key={day.date}>
+                <th scope="row">{formatShortDay(day.date)}</th>
+                <td className="num">
+                  {!day.logged
+                    ? "–"
+                    : total.kind === "unknown"
+                      ? "unknown"
+                      : `${total.kind === "at_least" ? "at least " : ""}${formatKcal(total.value)}`}
+                </td>
+                <td className="num">
+                  {day.goal?.energy_kcal == null ? "–" : formatKcal(day.goal.energy_kcal)}
+                </td>
+                <td>
+                  {dayStatus(day, today).text}
+                  {day.completed ? ", complete" : ""}
+                </td>
+              </tr>
             );
           })}
-        </div>
-      </figure>
-      <div className="legend">
-        <span className="legend-item">
-          <span className="legend-swatch" aria-hidden="true" />
-          At or under goal
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--over" aria-hidden="true" />
-          Over goal
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--unknown" aria-hidden="true" />
-          Energy unknown for some entries
-        </span>
-        <span className="legend-item">
-          <span className="legend-swatch legend-swatch--today" aria-hidden="true" />
-          Today, not complete
-        </span>
-      </div>
-    </>
-  );
-}
-
-function EnergyChart({ report, today, period }: { report: Report; today: string; period: Period }) {
-  const goals = report.days.map((day) => day.goal?.energy_kcal ?? null);
-  const sharedGoal = goals.every((goal) => goal === goals[0]) ? goals[0] : undefined;
-  const goal = currentGoal(report.days);
-
-  return (
-    <section aria-labelledby="energy-title" className="card card--padded">
-      <div className="panel__head energy-head">
-        <div className="energy-head__title">
-          <h2 id="energy-title">Energy against goal</h2>
-          {period === 90 && <LegendToggle />}
-        </div>
-        {period === 7 && sharedGoal !== undefined && sharedGoal !== null && (
-          <span className="legend-item">
-            <span className="legend-goal" aria-hidden="true" />
-            Goal {formatKcal(sharedGoal)}
-          </span>
-        )}
-        {period === 90 && goal && (
-          <span className="legend-item">
-            Goal {formatKcal(goal.value)} kcal
-            {goal.since ? ` from ${dayMonthFormat.format(new Date(`${goal.since}T00:00:00Z`))}` : ""}
-          </span>
-        )}
-      </div>
-      {period === 7 ? (
-        <BarChart report={report} today={today} />
-      ) : (
-        <CalendarGrid report={report} today={today} />
-      )}
-      <details className="chart-table">
-        <summary>Daily values</summary>
-        <table className="table table--compact">
-          <caption className="visually-hidden">Daily energy</caption>
-          <thead>
-            <tr>
-              <th scope="col">Day</th>
-              <th scope="col" className="num">
-                Energy
-              </th>
-              <th scope="col" className="num">
-                Goal
-              </th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.days.map((day) => {
-              const total = day.totals.nutrients.energy_kcal;
-              return (
-                <tr key={day.date}>
-                  <th scope="row">{formatShortDay(day.date)}</th>
-                  <td className="num">
-                    {!day.logged
-                      ? "–"
-                      : total.kind === "unknown"
-                        ? "unknown"
-                        : `${total.kind === "at_least" ? "at least " : ""}${formatKcal(total.value)}`}
-                  </td>
-                  <td className="num">
-                    {day.goal?.energy_kcal == null ? "–" : formatKcal(day.goal.energy_kcal)}
-                  </td>
-                  <td>
-                    {dayStatus(day, today).text}
-                    {day.completed ? ", complete" : ""}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </details>
-    </section>
+        </tbody>
+      </table>
+    </details>
   );
 }
 
@@ -312,68 +377,63 @@ function MacroSplit({ report }: { report: Report }) {
   const averages = report.stats.averages;
   if (!split?.shares) {
     return (
-      <section aria-labelledby="split-title" className="card card--padded">
-        <h2 id="split-title">Macro split, share of energy</h2>
-        <p className="text-14 muted">No macros logged in this period.</p>
+      <section aria-label="Macro split, share of energy" className="macro-split">
+        <p className="macro-split__empty">No macros logged in this period.</p>
       </section>
     );
   }
   const shares = split.shares;
   return (
-    <section aria-labelledby="split-title" className="card card--padded">
-      <h2 id="split-title">Macro split, share of energy</h2>
+    <section aria-label="Macro split, share of energy" className="macro-split">
       <div
         className="split-bar"
         role="img"
-        aria-label={MACROS.map((key) => `${NUTRIENT_LABEL[key]} ${shares[key].percent} percent`).join(", ")}
+        aria-label={MACROS.map(
+          (key) => `${NUTRIENT_LABEL[key]} ${Math.round(shares[key].percent)} percent`,
+        ).join(", ")}
       >
         {MACROS.map((key) => (
-          <div key={key} className={MACRO_CLASS[key]} style={{ width: `${shares[key].percent}%` }} />
+          <div
+            key={key}
+            className={`split-bar__part swatch--${MACRO_NAME[key]}`}
+            style={{ width: `${shares[key].percent}%` }}
+          />
         ))}
       </div>
-      <table className="table table--compact split-table">
-        <caption className="visually-hidden">Macros per day</caption>
-        <thead>
-          <tr>
-            <th scope="col">Macro</th>
-            <th scope="col" className="num">
-              Avg per day
-            </th>
-            <th scope="col" className="num">
-              Goal
-            </th>
-            <th scope="col" className="num">
-              Share
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {MACROS.map((key) => {
-            const average = averages?.[key];
-            const goal = report.goal?.[key] ?? null;
-            return (
-              <tr key={key}>
-                <th scope="row">
-                  <span className={`dot ${MACRO_CLASS[key]}`} aria-hidden="true" />
-                  {NUTRIENT_LABEL[key]}
-                </th>
-                <td className="num">
-                  {average
-                    ? `${average.days_with_unknown > 0 ? "at least " : ""}${formatNutrient(key, average.value)} g`
-                    : "–"}
-                </td>
-                <td className="num">{goal === null ? "–" : `${formatNutrient(key, goal)} g`}</td>
-                <td className="num">{shares[key].percent}%</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <p className="macro-split__caption">Share of energy, and the average per logged day</p>
+      <dl className="macro-split__list">
+        {MACROS.map((key) => {
+          const average = averages?.[key];
+          const goal = report.goal?.[key] ?? null;
+          return (
+            <div key={key} className="macro-split__item">
+              <dt>
+                <span className={`swatch swatch--${MACRO_NAME[key]}`} aria-hidden="true" />
+                {NUTRIENT_LABEL[key]}
+              </dt>
+              <dd className="macro-split__value">
+                {average ? (
+                  <>
+                    {average.days_with_unknown > 0 && <span className="macro-split__bound">at least </span>}
+                    <span className="figure">{formatNutrient(key, Math.round(average.value))} g</span>
+                  </>
+                ) : (
+                  "–"
+                )}
+              </dd>
+              <dd className="macro-split__goal">
+                {goal === null ? "no goal" : `of ${formatNutrient(key, goal)} g`} ·{" "}
+                {Math.round(shares[key].percent)}%
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
     </section>
   );
 }
 
-function Notes({ report }: { report: Report }) {
+function notesOf(report: Report) {
   const { stats } = report;
   const notes: string[] = [];
   for (const key of ["energy_kcal", ...MACROS] as const) {
@@ -397,13 +457,7 @@ function Notes({ report }: { report: Report }) {
         .join(" and ")}.`,
     );
   }
-  if (notes.length === 0) return null;
-  return (
-    <p className="notice notice--warning notice--small">
-      <AlertIcon size={16} />
-      <span>{notes.join(" ")}</span>
-    </p>
-  );
+  return notes.join(" ");
 }
 
 function ReportView({ report, today, period }: { report: Report; today: string; period: Period }) {
@@ -411,28 +465,40 @@ function ReportView({ report, today, period }: { report: Report; today: string; 
   const average = stats.averages?.energy_kcal;
   const { adherence } = stats;
   const determinate = adherence.days_within_goal + adherence.days_over_goal;
+  const goal = currentGoal(report.days);
+  const bars = period === 90 ? weeklyBars(report.days, today) : dailyBars(report.days, today, period);
+  const notes = notesOf(report);
   return (
     <>
-      <section aria-label="Period summary" className="stat-grid">
-        <div className="stat">
-          <span className="small muted">Average energy</span>
-          <span className="stat__value">
-            {average ? (
-              <>
-                {formatKcal(average.value)} <span className="stat__unit">kcal</span>
-              </>
-            ) : (
-              "–"
-            )}
-          </span>
+      <section aria-label="Period summary" className="report-summary">
+        <div className="report-summary__stats">
+          <div className="report-stat">
+            <span className="report-stat__label">Daily average</span>
+            <span className="report-stat__value">
+              {average ? (
+                <>
+                  {average.days_with_unknown > 0 && <span className="visually-hidden">at least </span>}
+                  {formatKcal(average.value)}
+                </>
+              ) : (
+                "–"
+              )}
+            </span>
+            <span className="report-stat__sub">{goal ? `kcal of ${formatKcal(goal.value)}` : "kcal"}</span>
+          </div>
+          <div className="report-stat">
+            <span className="report-stat__label">At or under goal</span>
+            <span className="report-stat__value">
+              {adherence.days_with_goal ? adherence.days_within_goal : "–"}
+            </span>
+            <span className="report-stat__sub">
+              {adherence.days_with_goal
+                ? `of ${determinate} ${determinate === 1 ? "day" : "days"}`
+                : "no goal"}
+            </span>
+          </div>
         </div>
-        <div className="stat">
-          <span className="small muted">At or under goal</span>
-          <span className="stat__value">
-            {adherence.days_with_goal ? `${adherence.days_within_goal} of ${determinate}` : "–"}
-          </span>
-        </div>
-        <div className="stat stat--wide">
+        <p className="report-summary__counts">
           <span>
             <strong>{stats.logged_days}</strong> logged
           </span>
@@ -447,11 +513,38 @@ function ReportView({ report, today, period }: { report: Report; today: string; 
               <strong>{adherence.days_indeterminate}</strong> with unknown energy
             </span>
           )}
-        </div>
+        </p>
       </section>
-      <EnergyChart report={report} today={today} period={period} />
-      <MacroSplit report={report} />
-      <Notes report={report} />
+
+      <section aria-labelledby="energy-title" className="section">
+        <div className="section__head">
+          <h2 id="energy-title" className="section-title">
+            Energy
+          </h2>
+          <span className="section__aside">{period === 90 ? "Weekly averages" : "Tap a bar"}</span>
+        </div>
+        <div className="group energy-group">
+          <div className="energy-group__chart">
+            <EnergyBars bars={bars} goal={goal?.value ?? null} period={period} />
+            <div className="chart-legend">
+              {goal && (
+                <span className="chart-legend__item">
+                  <span className="chart-legend__goal" aria-hidden="true" />
+                  Goal {formatKcal(goal.value)} kcal
+                  {goal.since ? ` from ${dayMonth(goal.since)}` : ""}
+                </span>
+              )}
+              <span className="chart-legend__item">
+                <span className="chart-legend__cap" aria-hidden="true" />
+                Some energy unknown
+              </span>
+            </div>
+          </div>
+          <MacroSplit report={report} />
+          <DailyTable report={report} today={today} />
+        </div>
+        {notes && <p className="group-note">{notes}</p>}
+      </section>
     </>
   );
 }
@@ -472,7 +565,7 @@ export function ReportsPage({ period }: { period: Period }) {
   return (
     <AppShell>
       <header className="app-header">
-        <div className="app-header__inner">
+        <div className="app-header__inner reports-header">
           <h1>Reports</h1>
           <fieldset className="segmented">
             <legend className="visually-hidden">Period</legend>
@@ -490,7 +583,7 @@ export function ReportsPage({ period }: { period: Period }) {
             ))}
           </fieldset>
           {from && today && (
-            <span className="small muted">
+            <span>
               {formatShortDay(from)} to {formatDay(today)}
             </span>
           )}
@@ -499,7 +592,14 @@ export function ReportsPage({ period }: { period: Period }) {
       <main className="app-main">
         {(account.isPending || report.isPending) && <Loading />}
         {report.isError && <ErrorMessage>{describeError(report.error)}</ErrorMessage>}
-        {report.data && today && <ReportView report={report.data} today={today} period={period} />}
+        {report.data && today && (
+          <ReportView
+            key={`${period}-${report.data.from}`}
+            report={report.data}
+            today={today}
+            period={period}
+          />
+        )}
       </main>
     </AppShell>
   );

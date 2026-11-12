@@ -5,6 +5,7 @@ import type { DayAdherence, Report, ReportDay } from "../api/diary-contract.ts";
 import { ACCOUNT, GOAL, NOW, TODAY } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
+import { type ChartBar, segmentsOf, weeklyBars } from "./Reports.tsx";
 
 const GOAL_VALUES = { energy_kcal: 2200, protein_g: 160, carbohydrate_g: 220, fat_g: 70 };
 
@@ -113,8 +114,8 @@ describe("reports", () => {
     const summary = await screen.findByRole("region", { name: "Period summary" });
     expect(fetch.find("GET", "/api/reports")[0]?.url).toBe(`/api/reports?from=${FROM}&to=${TODAY}`);
     expect(screen.getByText("Tue 20 Oct to Mon 26 Oct 2026")).toBeInTheDocument();
-    expect(summary).toHaveTextContent("Average energy2,032 kcal");
-    expect(summary).toHaveTextContent("At or under goal3 of 5");
+    expect(summary).toHaveTextContent("Daily average2,032kcal of 2,200");
+    expect(summary).toHaveTextContent("At or under goal3of 5 days");
     expect(summary).not.toHaveTextContent("≥");
     expect(summary).toHaveTextContent("6 logged");
     expect(summary).toHaveTextContent("5 completed");
@@ -141,7 +142,52 @@ describe("reports", () => {
       "Sun 25 Oct2,2602,200over goal, complete",
       "Mon 26 Oct1,4502,200so far",
     ]);
-    expect(screen.getByText("Goal 2,200")).toBeInTheDocument();
+    expect(screen.getByText("Goal 2,200 kcal")).toBeInTheDocument();
+  });
+
+  it("names each day's bar with its energy, its distance from the goal, and its state", async () => {
+    mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(REPORT) });
+    renderApp("/reports");
+
+    await screen.findByRole("region", { name: "Period summary" });
+    const names = screen
+      .getAllByRole("button", { pressed: false })
+      .map((button) => button.getAttribute("aria-label") ?? "");
+    expect(names.map((name) => name.split(", P ")[0])).toEqual([
+      "Tue 20 Oct: 2,140 kcal, 60 under goal",
+      "Wed 21 Oct: 2,310 kcal, 110 over goal",
+      "Thu 22 Oct: 1,980 kcal, 220 under goal",
+      "Fri 23 Oct: Not logged",
+      "Sat 24 Oct: at least 1,900 kcal, Some energy unknown",
+      "Sun 25 Oct: 2,260 kcal, 60 over goal",
+      "Today, so far: 1,450 kcal, Day in progress",
+    ]);
+    const over = document.querySelectorAll(".ebars__value--over");
+    expect([...over].map((label) => label.textContent)).toEqual(["2,310", "2,260"]);
+    expect(document.querySelector(".ebars__axis--now")).toHaveTextContent("Today");
+    expect(document.querySelectorAll(".ebar--empty")).toHaveLength(1);
+    expect(document.querySelectorAll(".ebar__cap")).toHaveLength(1);
+    expect(document.querySelector(".ebar--partial")).not.toBeNull();
+  });
+
+  it("opens a bar's details on a tap, dims the other bars, and closes on a second tap or Escape", async () => {
+    mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(REPORT) });
+    const { user } = renderApp("/reports");
+
+    const bar = await screen.findByRole("button", { name: /^Wed 21 Oct/ });
+    await user.click(bar);
+    expect(bar).toHaveAttribute("aria-pressed", "true");
+    const tip = document.querySelector(".ebars__tip");
+    expect(tip).toHaveTextContent("Wed 21 Oct2,310 kcal110 over goal");
+    expect(document.querySelectorAll(".ebars__col--dim")).toHaveLength(6);
+
+    await user.click(bar);
+    expect(document.querySelector(".ebars__tip")).toBeNull();
+    expect(document.querySelectorAll(".ebars__col--dim")).toHaveLength(0);
+
+    await user.click(bar);
+    await user.keyboard("{Escape}");
+    expect(document.querySelector(".ebars__tip")).toBeNull();
   });
 
   it("shows the macro split with at-least averages and what the split leaves out", async () => {
@@ -152,10 +198,12 @@ describe("reports", () => {
     expect(within(split).getByRole("img")).toHaveAccessibleName(
       "Protein 24 percent, Carbs 46 percent, Fat 30 percent",
     );
-    expect(within(split).getByRole("row", { name: /Protein/ })).toHaveTextContent(
-      "Proteinat least 121 g160 g24%",
-    );
-    expect(within(split).getByRole("row", { name: /Carbs/ })).toHaveTextContent("Carbs233 g220 g46%");
+    const items = [...split.querySelectorAll(".macro-split__item")].map((item) => item.textContent);
+    expect(items).toEqual([
+      "Proteinat least 121 gof 160 g · 24%",
+      "Carbs233 gof 220 g · 46%",
+      "Fat68 gof 70 g · 30%",
+    ]);
     expect(
       screen.getByText(
         "Protein is unknown for some entries on 2 days. The split leaves out 3 entries with unknown protein.",
@@ -163,15 +211,35 @@ describe("reports", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers 7 and 90 days only", async () => {
+  it("offers 7, 30 and 90 days, and falls back to 7 for any other value", async () => {
     mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(REPORT) });
-    renderApp("/reports?days=30");
+    renderApp("/reports?days=14");
 
     expect(await screen.findByRole("radio", { name: "7 days" })).toBeChecked();
-    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["7", "90"]);
+    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
+      "7",
+      "30",
+      "90",
+    ]);
   });
 
-  it("switches to 90 days and shows one square per day in Monday-first weeks", async () => {
+  it("asks for 30 days and labels every seventh day back from today", async () => {
+    const MONTH: Report = { ...QUARTER, from: addDays(TODAY, -29), days: QUARTER.days.slice(60) };
+    const fetch = mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(MONTH) });
+    renderApp("/reports?days=30");
+
+    expect(await screen.findByRole("radio", { name: "30 days" })).toBeChecked();
+    expect(fetch.calls.map((call) => call.url)).toContain(
+      `/api/reports?from=${addDays(TODAY, -29)}&to=${TODAY}`,
+    );
+    await screen.findByRole("region", { name: "Period summary" });
+    expect(document.querySelectorAll(".ebars__col")).toHaveLength(30);
+    expect(
+      [...document.querySelectorAll(".ebars__axis")].map((axis) => axis.textContent).filter(Boolean),
+    ).toEqual(["28 Sept", "5 Oct", "12 Oct", "19 Oct", "26 Oct"]);
+  });
+
+  it("switches to 90 days and shows one bar per 7-day group, counted back from today", async () => {
     const fetch = mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(QUARTER) });
     const { user, router } = renderApp("/reports");
 
@@ -182,46 +250,74 @@ describe("reports", () => {
     expect(fetch.calls.map((call) => call.url)).toContain(
       `/api/reports?from=${addDays(TODAY, -89)}&to=${TODAY}`,
     );
-    const grid = await screen.findByRole("img", { name: /^Daily energy for 90 days, one square per day/ });
-    const days = grid.querySelectorAll(".heatmap__day:not(.heatmap__day--pad)");
-    expect(days).toHaveLength(90);
-    // Wed 29 Jul starts the period, so Mon 27 and Tue 28 Jul pad the first week.
-    expect(grid.querySelectorAll(".heatmap__day--pad")).toHaveLength(2);
-    expect(grid.querySelectorAll(".heatmap__week")).toHaveLength(14);
+    await screen.findByText("Weekly averages");
+    expect(document.querySelectorAll(".ebars__col")).toHaveLength(13);
     expect(
-      [...grid.querySelectorAll(".heatmap__month")].map((month) => month.textContent).filter(Boolean),
+      [...document.querySelectorAll(".ebars__axis")].map((axis) => axis.textContent).filter(Boolean),
     ).toEqual(["Aug", "Sept", "Oct"]);
-    expect(days[0]).toHaveClass("heatmap__day--neutral");
-    expect(days[10]).toHaveAttribute("title", "Sat 8 Aug: over goal");
-    expect(days[89]).toHaveClass("heatmap__day--today");
+    expect(
+      screen.getByRole("button", { name: /^20 – 26 Oct: 2,133 kcal a day, 67 under goal/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^29 Jul – 3 Aug: 1,900 kcal a day, No goal/ }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Goal 2,200 kcal from 8 Aug")).toBeInTheDocument();
-    expect(screen.getByText("Over goal")).not.toBeVisible();
+  });
+});
+
+describe("energy chart arithmetic", () => {
+  const bar = (macros: ChartBar["macros"]): ChartBar => ({
+    key: "k",
+    label: "",
+    axis: "",
+    now: false,
+    logged: true,
+    energy: 2000,
+    atLeast: false,
+    partial: false,
+    over: false,
+    goal: 2200,
+    macros,
+    unit: "kcal",
   });
 
-  it("shows the grid legend behind the info button, and closes it with Escape", async () => {
-    mockFetch({ "GET /api/account": json(ACCOUNT), "GET /api/reports": json(QUARTER) });
-    const { user } = renderApp("/reports?days=90");
+  it("stacks fat, carbs and protein from the top by their share of energy at 9, 4 and 4 kcal per gram", () => {
+    const segments = segmentsOf(bar({ protein_g: 100, carbohydrate_g: 200, fat_g: 400 / 9 }));
+    expect(segments.map((segment) => segment.key)).toEqual(["fat", "carbs", "protein"]);
+    expect(segments.map((segment) => Math.round(segment.share * 100))).toEqual([25, 50, 25]);
+  });
 
-    const toggle = await screen.findByRole("button", { name: "What the colours mean" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(
-      within(screen.getByRole("list"))
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "At or under goal",
-      "Over goal",
-      "Not logged",
-      "Some energy unknown",
-      "No goal set",
-      "Today, not complete",
+  it("draws one plain segment when no macro is known", () => {
+    expect(segmentsOf(bar({ protein_g: null, carbohydrate_g: null, fat_g: null }))).toEqual([
+      { key: "plain", share: 1 },
     ]);
+  });
 
-    await user.keyboard("{Escape}");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  it("leaves today out of its group's average until its diary is complete", () => {
+    const days = QUARTER.days.slice(-7);
+    const [week] = weeklyBars(days, TODAY);
+    expect(week?.energy).toBeCloseTo(12800 / 6);
+    const completed = days.map((day) => (day.date === TODAY ? { ...day, completed: true } : day));
+    expect(weeklyBars(completed, TODAY)[0]?.energy).toBeCloseTo(14250 / 7);
+  });
+
+  it("marks a group with unknown energy as a minimum, and over only when the minimum passes the goal", () => {
+    const days = QUARTER.days.slice(-7).map((day, index) =>
+      index === 0
+        ? {
+            ...day,
+            totals: {
+              ...day.totals,
+              nutrients: {
+                ...day.totals.nutrients,
+                energy_kcal: { kind: "at_least" as const, value: 2000, unknown_entries: 1 },
+              },
+            },
+          }
+        : day,
+    );
+    const [week] = weeklyBars(days, TODAY);
+    expect(week?.atLeast).toBe(true);
+    expect(week?.over).toBeNull();
   });
 });
