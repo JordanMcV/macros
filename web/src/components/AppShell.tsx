@@ -1,29 +1,41 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { DiaryIcon, PersonIcon, ReportsIcon, SearchIcon } from "./icons.tsx";
+import {
+  DiaryFilledIcon,
+  DiaryIcon,
+  PersonFilledIcon,
+  PersonIcon,
+  ReportsFilledIcon,
+  ReportsIcon,
+  SearchFilledIcon,
+  SearchIcon,
+} from "./icons.tsx";
 
-// The signed-in pages: content above, the main navigation fixed at the bottom on a phone.
+const TABS = [
+  { to: "/diary", label: "Diary", Off: DiaryIcon, On: DiaryFilledIcon },
+  { to: "/foods", label: "Foods", Off: SearchIcon, On: SearchFilledIcon },
+  { to: "/reports", label: "Reports", Off: ReportsIcon, On: ReportsFilledIcon },
+  { to: "/account", label: "Account", Off: PersonIcon, On: PersonFilledIcon },
+] as const;
+
+// The signed-in pages: content above, the main navigation fixed at the bottom on a phone. The
+// current tab shows a filled icon as well as the tint, so it does not depend on colour alone.
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <div className="app-shell__content">{children}</div>
       <nav aria-label="Main" className="bottom-nav">
-        <Link to="/diary">
-          <DiaryIcon size={22} />
-          Diary
-        </Link>
-        <Link to="/foods">
-          <SearchIcon size={22} />
-          Foods
-        </Link>
-        <Link to="/reports">
-          <ReportsIcon size={22} />
-          Reports
-        </Link>
-        <Link to="/account">
-          <PersonIcon size={22} />
-          Account
-        </Link>
+        {TABS.map(({ to, label, Off, On }) => (
+          <Link key={to} to={to}>
+            <span className="bottom-nav__icon bottom-nav__icon--off">
+              <Off size={24} />
+            </span>
+            <span className="bottom-nav__icon bottom-nav__icon--on">
+              <On size={24} />
+            </span>
+            {label}
+          </Link>
+        ))}
       </nav>
     </div>
   );

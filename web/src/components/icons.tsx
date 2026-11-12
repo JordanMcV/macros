@@ -27,7 +27,7 @@ function Stroke({ size = 20, color = "currentColor", children }: IconProps & { c
 export function LogoMark({ size = 32 }: { size?: number }) {
   return (
     <svg className="icon" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="8" fill="#0E7A6B" />
+      <rect width="32" height="32" rx="8" fill="#34539C" />
       <path
         d="M9 21V12l4 5 3-4 3 4 4-5v9"
         fill="none"
@@ -190,4 +190,102 @@ export const CameraOffIcon = (props: IconProps) => (
     <path d="M3 3l18 18" />
     <path d="M15 15v1a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h2M10 6h3a2 2 0 012 2v3l6-4v10" />
   </Stroke>
+);
+
+function Filled({ size = 20, children }: IconProps & { children: ReactNode }) {
+  return (
+    <svg
+      className="icon"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+// Filled variants mark the current tab in the bottom navigation.
+export const DiaryFilledIcon = (props: IconProps) => (
+  <Filled {...props}>
+    <path d="M6 3h11a3 3 0 013 3v15H8a3 3 0 01-3-3V4a1 1 0 011-1z" />
+    <path d="M9 8.5h7M9 12.5h7" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" />
+  </Filled>
+);
+
+export const SearchFilledIcon = (props: IconProps) => (
+  <svg
+    className="icon"
+    width={props.size ?? 20}
+    height={props.size ?? 20}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.6"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <circle cx="11" cy="11" r="6" />
+    <path d="M20 20l-4.5-4.5" />
+  </svg>
+);
+
+export const ReportsFilledIcon = (props: IconProps) => (
+  <Filled {...props}>
+    <rect x="3.5" y="10" width="4.5" height="11" rx="1.2" />
+    <rect x="9.75" y="3" width="4.5" height="18" rx="1.2" />
+    <rect x="16" y="12.5" width="4.5" height="8.5" rx="1.2" />
+  </Filled>
+);
+
+export const PersonFilledIcon = (props: IconProps) => (
+  <Filled {...props}>
+    <circle cx="12" cy="8" r="4.5" />
+    <path d="M3.5 21a8.5 8.5 0 0117 0z" />
+  </Filled>
+);
+
+export const CirclePlusIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <circle cx="12" cy="12" r="9.5" />
+    <path d="M12 8v8M8 12h8" />
+  </Stroke>
+);
+
+export const ChevronDownIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M6 9l6 6 6-6" />
+  </Stroke>
+);
+
+export const DownloadIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14" />
+  </Stroke>
+);
+
+export const PhoneIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <rect x="7" y="3" width="10" height="18" rx="2.5" />
+    <path d="M11 18h2" />
+  </Stroke>
+);
+
+export const TickIcon = (props: IconProps) => (
+  <svg
+    className="icon"
+    width={props.size ?? 20}
+    height={props.size ?? 20}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.25"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
 );
