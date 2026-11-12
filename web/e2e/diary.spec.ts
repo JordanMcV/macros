@@ -203,7 +203,7 @@ test("sets a goal and sees what remains", async () => {
   // 2,000 - (288 + 650 + 230)
   const summary = page.getByRole("region", { name: "Day summary" });
   await expect(summary.locator(".summary__big")).toHaveText("832");
-  await expect(summary).toContainText("Remaining");
+  await expect(summary).toContainText("kcal left");
 });
 
 test("reports the last 7 days with today logged and complete", async () => {
