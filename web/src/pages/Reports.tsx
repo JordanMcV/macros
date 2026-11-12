@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { Report, ReportDay } from "../api/diary-contract.ts";
 import { AppShell } from "../components/AppShell.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
@@ -73,9 +73,11 @@ export interface ChartBar {
   atLeast: boolean;
   // Today before the diary is complete.
   partial: boolean;
-  // Against the goal: null without a goal, or when unknown energy leaves it open.
+  // Against the goal plus exercise: null without a goal, or when unknown energy leaves it open.
   over: boolean | null;
-  goal: number | null;
+  hasGoal: boolean;
+  // Energy minus the goal plus exercise, over the days that have a goal. A minimum when atLeast.
+  difference: number | null;
   macros: Record<Macro, number | null>;
   unit: string;
 }
@@ -111,7 +113,11 @@ export function dailyBars(days: ReportDay[], today: string, period: 7 | 30): Cha
       atLeast,
       partial: day.date === today && !day.completed,
       over: day.adherence === "over" ? true : day.adherence === "within" ? false : null,
-      goal: day.goal?.energy_kcal ?? null,
+      hasGoal: day.goal?.energy_kcal != null,
+      difference:
+        energy === null || day.goal?.energy_kcal == null
+          ? null
+          : energy - (day.goal.energy_kcal + day.exercise_kcal),
       macros: Object.fromEntries(MACROS.map((key) => [key, day.logged ? gramsOf(day, key) : null])) as Record<
         Macro,
         number | null
@@ -121,9 +127,11 @@ export function dailyBars(days: ReportDay[], today: string, period: 7 | 30): Cha
   });
 }
 
-const mean = (values: (number | null)[]) => {
+// The average over every day of the pool, counting an unknown value as 0, so a pool with unknown
+// values gives a minimum. Null when no value is known.
+const lowerMean = (values: (number | null)[]) => {
   const known = values.filter((value): value is number => value !== null);
-  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
+  return known.length ? known.reduce((sum, value) => sum + value, 0) / values.length : null;
 };
 
 // 90 days as 7-day groups, counted back from today, each the average over its logged days. Today
@@ -138,10 +146,18 @@ export function weeklyBars(days: ReportDay[], today: string): ChartBar[] {
     const logged = group.filter((day) => day.logged);
     const settled = logged.filter((day) => !(day.date === today && !day.completed));
     const pool = settled.length ? settled : logged;
-    const energy = mean(pool.map(energyOf));
+    const energy = lowerMean(pool.map(energyOf));
     const atLeast = pool.some((day) => day.totals.nutrients.energy_kcal.kind !== "complete");
-    const goal = mean(pool.map((day) => day.goal?.energy_kcal ?? null));
-    const over = energy === null || goal === null ? null : energy > goal ? true : atLeast ? null : false;
+    // Only days with a goal take part in the comparison, each against its goal plus exercise.
+    const goalDays = pool.filter((day) => day.goal?.energy_kcal != null);
+    const goalEnergy = lowerMean(goalDays.map(energyOf));
+    const allowance = goalDays.length
+      ? goalDays.reduce((sum, day) => sum + (day.goal?.energy_kcal ?? 0) + day.exercise_kcal, 0) /
+        goalDays.length
+      : null;
+    const goalUnknown = goalDays.some((day) => day.totals.nutrients.energy_kcal.kind !== "complete");
+    const difference = goalEnergy === null || allowance === null ? null : goalEnergy - allowance;
+    const over = difference === null ? null : difference > 0 ? true : goalUnknown ? null : false;
     const sameMonth = first.date.slice(0, 7) === last.date.slice(0, 7);
     const monthStart = group.find((day) => day.date.endsWith("-01"));
     bars.push({
@@ -154,9 +170,10 @@ export function weeklyBars(days: ReportDay[], today: string): ChartBar[] {
       atLeast,
       partial: false,
       over,
-      goal: goal === null ? null : Math.round(goal),
+      hasGoal: goalDays.length > 0,
+      difference,
       macros: Object.fromEntries(
-        MACROS.map((key) => [key, mean(pool.map((day) => gramsOf(day, key)))]),
+        MACROS.map((key) => [key, lowerMean(pool.map((day) => gramsOf(day, key)))]),
       ) as Record<Macro, number | null>,
       unit: "kcal a day",
     });
@@ -188,8 +205,8 @@ function barDelta(bar: ChartBar) {
   if (!bar.logged) return "";
   if (bar.partial) return "Day in progress";
   if (bar.energy === null) return "";
-  if (bar.goal === null) return "No goal";
-  const difference = formatKcal(Math.abs(Math.round(bar.energy - bar.goal)));
+  if (!bar.hasGoal || bar.difference === null) return "No goal";
+  const difference = formatKcal(Math.abs(Math.round(bar.difference)));
   if (bar.over === true) return `${bar.atLeast ? "at least " : ""}${difference} over goal`;
   if (bar.over === false) return `${difference} under goal`;
   return "Some energy unknown";
@@ -209,7 +226,8 @@ const TOP = 20;
 const AXIS = 24;
 const CHART_HEIGHT = PLOT + CAP + TOP + AXIS;
 const TIP_WIDTH = 192;
-const TIP_HEIGHT = 78;
+// Below this height the 2 px gaps between segments would leave no bar to see.
+const TIGHT = 14;
 const STAGGER = { 7: 55, 30: 16, 90: 36 } as const;
 
 function EnergyBars({ bars, goal, period }: { bars: ChartBar[]; goal: number | null; period: Period }) {
@@ -222,20 +240,24 @@ function EnergyBars({ bars, goal, period }: { bars: ChartBar[]; goal: number | n
     (bar.energy === null ? 0 : Math.max(2, scale(bar.energy))) + (capped(bar) ? CAP : 0);
   const chosen = selected === null ? undefined : bars[selected];
 
+  // Escape closes the details wherever the focus is.
+  useEffect(() => {
+    if (selected === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selected]);
+
+  // The details always sit above the chosen bar, so they never cover it. Over a tall bar they
+  // rise above the chart, over the content there.
   let tip: CSSProperties | undefined;
   if (chosen && selected !== null) {
     const centre = ((selected + 0.5) / count) * 100;
-    const half = 50 / count;
-    const height = barHeight(chosen);
-    const above = AXIS + height + 10 + TIP_HEIGHT <= CHART_HEIGHT;
-    const x = above
-      ? `calc(${centre}% - ${TIP_WIDTH / 2}px)`
-      : centre > 50
-        ? `calc(${centre - half}% - ${TIP_WIDTH + 6}px)`
-        : `calc(${centre + half}% + 6px)`;
     tip = {
-      left: `clamp(0px, ${x}, calc(100% - ${TIP_WIDTH}px))`,
-      bottom: above ? AXIS + height + 10 : Math.max(AXIS + height - TIP_HEIGHT, AXIS + 4),
+      left: `clamp(0px, calc(${centre}% - ${TIP_WIDTH / 2}px), calc(100% - ${TIP_WIDTH}px))`,
+      bottom: AXIS + barHeight(chosen) + 10,
     };
   }
 
@@ -267,7 +289,7 @@ function EnergyBars({ bars, goal, period }: { bars: ChartBar[]; goal: number | n
               )}
               {bar.logged ? (
                 <span
-                  className={bar.partial ? "ebar ebar--partial" : "ebar"}
+                  className={`ebar${bar.partial ? " ebar--partial" : ""}${height < TIGHT ? " ebar--tight" : ""}`}
                   style={{ height, bottom: AXIS }}
                   aria-hidden="true"
                 >
@@ -302,9 +324,6 @@ function EnergyBars({ bars, goal, period }: { bars: ChartBar[]; goal: number | n
                   .join(", ")}
                 aria-pressed={selected === index}
                 onClick={() => setSelected(selected === index ? null : index)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") setSelected(null);
-                }}
               />
             </li>
           );

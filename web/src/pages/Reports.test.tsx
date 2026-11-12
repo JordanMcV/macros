@@ -5,7 +5,7 @@ import type { DayAdherence, Report, ReportDay } from "../api/diary-contract.ts";
 import { ACCOUNT, GOAL, NOW, TODAY } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
 import { renderApp } from "../test/render.tsx";
-import { type ChartBar, segmentsOf, weeklyBars } from "./Reports.tsx";
+import { type ChartBar, dailyBars, segmentsOf, weeklyBars } from "./Reports.tsx";
 
 const GOAL_VALUES = { energy_kcal: 2200, protein_g: 160, carbohydrate_g: 220, fat_g: 70 };
 
@@ -276,7 +276,8 @@ describe("energy chart arithmetic", () => {
     atLeast: false,
     partial: false,
     over: false,
-    goal: 2200,
+    hasGoal: true,
+    difference: -200,
     macros,
     unit: "kcal",
   });
@@ -299,6 +300,44 @@ describe("energy chart arithmetic", () => {
     expect(week?.energy).toBeCloseTo(12800 / 6);
     const completed = days.map((day) => (day.date === TODAY ? { ...day, completed: true } : day));
     expect(weeklyBars(completed, TODAY)[0]?.energy).toBeCloseTo(14250 / 7);
+  });
+
+  it("compares a day with its goal plus exercise", () => {
+    const day = {
+      ...reportDay(TODAY, 2100, "within"),
+      goal: { ...GOAL_VALUES, energy_kcal: 2000 },
+      exercise_kcal: 500,
+    };
+    expect(dailyBars([day], TODAY, 7)[0]?.difference).toBe(-400);
+    expect(weeklyBars([day], TODAY)[0]).toMatchObject({ difference: -400, over: false });
+  });
+
+  it("counts a day with every energy value unknown in the weekly average, as a minimum", () => {
+    const known = {
+      ...reportDay(addDays(TODAY, -1), 3000, "over"),
+      goal: { ...GOAL_VALUES, energy_kcal: 2000 },
+    };
+    const unknown: ReportDay = {
+      ...known,
+      date: addDays(TODAY, -2),
+      adherence: "indeterminate",
+      totals: {
+        ...known.totals,
+        nutrients: { ...known.totals.nutrients, energy_kcal: { kind: "unknown", unknown_entries: 3 } },
+      } as ReportDay["totals"],
+    };
+    const [week] = weeklyBars([unknown, known], TODAY);
+    expect(week).toMatchObject({ energy: 1500, atLeast: true, difference: -500, over: null });
+  });
+
+  it("compares a group only over its days with a goal", () => {
+    const before = { ...reportDay(addDays(TODAY, -2), 4000, "no_goal"), goal: null };
+    const after = {
+      ...reportDay(addDays(TODAY, -1), 1800, "within"),
+      goal: { ...GOAL_VALUES, energy_kcal: 2000 },
+    };
+    const [week] = weeklyBars([before, after], TODAY);
+    expect(week).toMatchObject({ energy: 2900, hasGoal: true, difference: -200, over: false });
   });
 
   it("marks a group with unknown energy as a minimum, and over only when the minimum passes the goal", () => {

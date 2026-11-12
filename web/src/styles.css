@@ -103,6 +103,11 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* Groups clip their corners, so the focus ring of a control inside one is drawn inside it. */
+.group :focus-visible {
+  outline-offset: -3px;
+}
+
 /* Headings and regions that receive focus from script, not from Tab. */
 [tabindex="-1"]:focus {
   outline: none;
@@ -987,6 +992,19 @@ select.input {
   color: var(--color-primary);
 }
 
+/* Pill buttons stay 32 px tall to look at; ::before widens the tap target to 44 px. */
+.date-bar__today,
+.pill-button {
+  position: relative;
+}
+
+.date-bar__today::before,
+.pill-button::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
 .date-bar__today {
   min-height: 32px;
   padding: 0 12px;
@@ -1213,8 +1231,8 @@ select.input {
 }
 
 .meal__menu-button {
-  width: 40px;
-  min-height: 36px;
+  width: var(--target-min);
+  min-height: var(--target-min);
   color: var(--color-text-faint);
 }
 
@@ -1352,7 +1370,7 @@ select.input {
 
 .inline-input {
   width: 88px;
-  min-height: 36px;
+  min-height: var(--target-min);
   padding: 0 10px;
   border: none;
   border-radius: var(--radius-sm);
@@ -1458,7 +1476,7 @@ select.input {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: var(--target-min);
   border-radius: var(--radius-md);
   padding: 0 10px;
   background: var(--color-fill);
@@ -1473,7 +1491,7 @@ select.input {
 .search-input input {
   flex-grow: 1;
   min-width: 0;
-  min-height: 40px;
+  min-height: 42px;
   border: none;
   outline: none;
   font: inherit;
@@ -1954,6 +1972,11 @@ select.input {
   color: var(--color-text);
 }
 
+/* The bar details may rise above the chart, so this group does not clip. */
+.group.energy-group {
+  overflow: visible;
+}
+
 .energy-group__chart {
   padding: 12px 16px 14px;
 }
@@ -2020,6 +2043,10 @@ select.input {
   gap: 2px;
   animation: ebar-grow 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: var(--delay);
+}
+
+.ebar--tight {
+  gap: 0;
 }
 
 .ebar--empty {
@@ -2115,9 +2142,10 @@ select.input {
   transform: none;
 }
 
+/* The tap target spans the gap on each side of its bar. */
 .ebars__hit {
   position: absolute;
-  inset: 0;
+  inset: 0 -3px;
   z-index: 2;
   padding: 0;
   border: none;
@@ -2235,9 +2263,7 @@ select.input {
 }
 
 .macro-split {
-  margin-left: 16px;
-  padding: 14px 16px 16px 0;
-  box-shadow: inset 0 1px 0 var(--color-divider);
+  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2303,13 +2329,11 @@ select.input {
 }
 
 .chart-table {
-  margin-left: 16px;
-  box-shadow: inset 0 1px 0 var(--color-divider);
+  padding: 0 16px;
 }
 
 .chart-table summary {
   min-height: 48px;
-  padding-right: 16px;
   display: flex;
   align-items: center;
   font-size: 17px;
@@ -2799,8 +2823,8 @@ select.input {
 
 .scan-button {
   flex-shrink: 0;
-  width: 44px;
-  min-height: 40px;
+  width: var(--target-min);
+  min-height: var(--target-min);
   border: none;
   border-radius: var(--radius-md);
   background: var(--color-fill);
@@ -2861,7 +2885,7 @@ select.input {
 }
 
 .group-row .btn--danger-text {
-  min-height: 36px;
+  min-height: var(--target-min);
   margin-right: -8px;
   padding: 0 8px;
 }
