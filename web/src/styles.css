@@ -2911,3 +2911,63 @@ select.input {
 .scan-miss h2 {
   font-size: 17px;
 }
+
+/* Account */
+
+.section__link {
+  margin-left: auto;
+  min-height: var(--target-min);
+  display: inline-flex;
+  align-items: center;
+  font-size: 17px;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.section__feedback:empty {
+  display: none;
+}
+
+.section__feedback {
+  padding: 0 16px;
+}
+
+.group--padded {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.group.group--padded > ::after {
+  display: none;
+}
+
+.goal-row__name {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-row .btn--danger-text {
+  min-height: 36px;
+  margin-right: -8px;
+  padding: 0 8px;
+}
+
+.data-sources {
+  line-height: 1.45;
+  color: var(--color-text-2);
+}
+
+.account-sign-out {
+  border: none;
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-weight: 400;
+}
+
+.account-sign-out:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+}

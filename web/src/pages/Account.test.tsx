@@ -66,9 +66,9 @@ describe("account page", () => {
     expect(await screen.findByText("Synced passkey")).toBeInTheDocument();
     expect(screen.getByText("Added 26 October 2026")).toBeInTheDocument();
     const apps = within(screen.getByRole("region", { name: "Connected apps" }));
-    expect(apps.getByText("Read and write")).toBeInTheDocument();
+    expect(apps.getByText(/^Read and write · Connected/)).toBeInTheDocument();
     expect(apps.getByText("Claude Code")).toBeInTheDocument();
-    expect(apps.getByText("Read only")).toBeInTheDocument();
+    expect(apps.getByText(/^Read only · Connected/)).toBeInTheDocument();
   });
 
   it("credits the food data sources with their licence links", async () => {

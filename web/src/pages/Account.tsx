@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { ExportFormat, Grant, Passkey } from "../api/contract.ts";
 import { AppShell } from "../components/AppShell.tsx";
-import { LockIcon } from "../components/icons.tsx";
+import { CirclePlusIcon, DownloadIcon, PhoneIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading, SuccessMessage } from "../components/ui.tsx";
 import { browser } from "../lib/browser.ts";
 import { formatKcal, formatLongDay, formatNutrient, MACROS, NUTRIENT_LABEL } from "../lib/diary.ts";
@@ -77,26 +77,20 @@ function PasskeysSection() {
   const linkBusy = add.isPending || add.isSuccess || deviceLink.isPending;
 
   return (
-    <section aria-labelledby="passkeys-title" className="card">
-      <h2 id="passkeys-title" className="card__title" ref={heading} tabIndex={-1}>
-        Passkeys
-      </h2>
-      {passkeys.isPending && (
-        <div className="card__empty">
-          <Loading />
-        </div>
-      )}
-      {passkeys.isError && (
-        <div className="card__empty">
-          <ErrorMessage>{describeError(passkeys.error)}</ErrorMessage>
-        </div>
-      )}
-      <ul className="list">
+    <section aria-labelledby="passkeys-title" className="section">
+      <div className="section__head">
+        <h2 id="passkeys-title" className="section-title" ref={heading} tabIndex={-1}>
+          Passkeys
+        </h2>
+      </div>
+      {passkeys.isPending && <Loading />}
+      {passkeys.isError && <ErrorMessage>{describeError(passkeys.error)}</ErrorMessage>}
+      <ul className="group">
         {list.map((passkey) => (
-          <li key={passkey.id} className="passkey-row">
-            <span className="passkey-row__text">
+          <li key={passkey.id} className="group-row">
+            <span className="group-row__text">
               <span>{passkeyName(passkey)}</span>
-              <span className="small muted">{passkeyLine(passkey)}</span>
+              <span className="group-row__sub">{passkeyLine(passkey)}</span>
             </span>
             <button
               type="button"
@@ -110,39 +104,44 @@ function PasskeysSection() {
             </button>
           </li>
         ))}
-      </ul>
-      <div className="card__footer stack stack--12">
-        {list.length === 1 && <p className="small muted">Add a second passkey before you remove this one.</p>}
-        <div className="button-grid">
+        <li>
           <button
             type="button"
-            className="btn btn--small"
+            className="group-row group-row--action"
             disabled={linkBusy}
             aria-busy={add.isPending}
             onClick={() => add.mutate()}
           >
+            <CirclePlusIcon size={22} />
             Add a passkey
           </button>
+        </li>
+        <li>
           <button
             type="button"
-            className="btn btn--small"
+            className="group-row group-row--action"
             disabled={linkBusy}
             aria-busy={deviceLink.isPending}
             onClick={() => deviceLink.mutate()}
           >
+            <PhoneIcon size={22} />
             Link a device
           </button>
+        </li>
+      </ul>
+      {list.length === 1 && <p className="group-note">Add a second passkey before you remove this one.</p>}
+      <p className="group-note">Changes on this page ask you to confirm with your passkey first.</p>
+      {deviceLink.data && (
+        <div className="group group--padded">
+          <p className="small">Open this link on the new device to create a passkey there.</p>
+          <IssuedLinkBox
+            label="Device link"
+            url={deviceLink.data.url}
+            expiresAt={deviceLink.data.expires_at}
+          />
         </div>
-        {deviceLink.data && (
-          <>
-            <p className="small">Open this link on the new device to create a passkey there.</p>
-            <IssuedLinkBox
-              label="Device link"
-              url={deviceLink.data.url}
-              expiresAt={deviceLink.data.expires_at}
-            />
-          </>
-        )}
+      )}
+      <div className="section__feedback">
         <FeedbackMessage feedback={feedback} />
       </div>
     </section>
@@ -174,85 +173,104 @@ function ConnectedAppsSection() {
   const list = grants.data?.grants ?? [];
 
   return (
-    <section aria-labelledby="apps-title" className="card">
-      <h2 id="apps-title" className="card__title" ref={heading} tabIndex={-1}>
-        Connected apps
-      </h2>
-      {grants.isPending && (
-        <div className="card__empty">
-          <Loading />
-        </div>
-      )}
-      {grants.isError && (
-        <div className="card__empty">
-          <ErrorMessage>{describeError(grants.error)}</ErrorMessage>
-        </div>
-      )}
+    <section aria-labelledby="apps-title" className="section">
+      <div className="section__head">
+        <h2 id="apps-title" className="section-title" ref={heading} tabIndex={-1}>
+          Connected apps
+        </h2>
+      </div>
+      {grants.isPending && <Loading />}
+      {grants.isError && <ErrorMessage>{describeError(grants.error)}</ErrorMessage>}
       {grants.isSuccess && list.length === 0 && (
-        <p className="card__empty">No apps are connected. Connect one from Claude or ChatGPT.</p>
+        <p className="group group--padded muted">
+          No apps are connected. Connect one from Claude or ChatGPT.
+        </p>
       )}
-      <ul className="list">
-        {list.map((grant) => {
-          const name = clientLabel(grant.client_id, grant.client_name);
-          return (
-            <li key={grant.id} className="app-row">
-              <div className="app-row__head">
-                <span className="app-row__name">{name}</span>
-                {canWrite(grant.scopes) ? (
-                  <span className="pill pill--primary">Read and write</span>
-                ) : (
-                  <span className="pill pill--neutral">Read only</span>
-                )}
-              </div>
-              <span className="small muted">{grantLine(grant)}</span>
-              <button
-                type="button"
-                className="btn btn--danger-outline"
-                aria-label={`Disconnect ${name}, connected ${formatDate(grant.created_at)}`}
-                disabled={revoke.isPending}
-                aria-busy={revoke.isPending && revoke.variables?.id === grant.id}
-                onClick={() => revoke.mutate(grant)}
-              >
-                Disconnect
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {feedback && (
-        <div className="card__footer">
-          <FeedbackMessage feedback={feedback} />
-        </div>
+      {list.length > 0 && (
+        <ul className="group">
+          {list.map((grant) => {
+            const name = clientLabel(grant.client_id, grant.client_name);
+            return (
+              <li key={grant.id} className="group-row">
+                <span className="group-row__text">
+                  <span>{name}</span>
+                  <span className="group-row__sub">
+                    {canWrite(grant.scopes) ? "Read and write" : "Read only"} · {grantLine(grant)}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--danger-text"
+                  aria-label={`Disconnect ${name}, connected ${formatDate(grant.created_at)}`}
+                  disabled={revoke.isPending}
+                  aria-busy={revoke.isPending && revoke.variables?.id === grant.id}
+                  onClick={() => revoke.mutate(grant)}
+                >
+                  Disconnect
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
+      <div className="section__feedback">
+        <FeedbackMessage feedback={feedback} />
+      </div>
     </section>
   );
 }
+
+const MACRO_SWATCH = { protein_g: "protein", carbohydrate_g: "carbs", fat_g: "fat" } as const;
 
 function GoalsSection() {
   const goals = useQuery(queries.goals);
   const current = goals.data?.current;
   return (
-    <section aria-labelledby="goals-title" className="card card--padded card--row">
-      <span className="card__text">
-        <h2 id="goals-title">Daily goals</h2>
-        <span className="small muted">
-          {goals.isPending
-            ? "Loading…"
-            : goals.isError
-              ? describeError(goals.error)
-              : current
-                ? `${formatKcal(current.energy_kcal ?? 0)} kcal${MACROS.map((key) =>
-                    current[key] === null
-                      ? ""
-                      : ` · ${NUTRIENT_LABEL[key].charAt(0)} ${formatNutrient(key, current[key] as number)} g`,
-                  ).join("")}, from ${formatLongDay(current.effective_from)}`
-                : "No goal yet."}
-        </span>
-      </span>
-      <Link to="/goals" className="text-14 link-target">
-        {current ? "Change" : "Set a goal"}
-        <span className="visually-hidden"> daily goals</span>
-      </Link>
+    <section aria-labelledby="goals-title" className="section">
+      <div className="section__head">
+        <h2 id="goals-title" className="section-title">
+          Daily goals
+        </h2>
+        <Link to="/goals" className="section__link">
+          {current ? "Change" : "Set a goal"}
+          <span className="visually-hidden"> daily goals</span>
+        </Link>
+      </div>
+      {goals.isPending && <Loading />}
+      {goals.isError && <ErrorMessage>{describeError(goals.error)}</ErrorMessage>}
+      {goals.isSuccess &&
+        (current ? (
+          <>
+            <dl className="group">
+              <div className="group-row">
+                <dt className="group-row__text">Energy</dt>
+                <dd className="group-row__value figure">
+                  {formatKcal(current.energy_kcal ?? 0)} <span className="unit">kcal</span>
+                </dd>
+              </div>
+              {MACROS.map((key) => (
+                <div key={key} className="group-row">
+                  <dt className="group-row__text goal-row__name">
+                    <span className={`swatch swatch--${MACRO_SWATCH[key]}`} aria-hidden="true" />
+                    {NUTRIENT_LABEL[key]}
+                  </dt>
+                  <dd className="group-row__value figure">
+                    {current[key] === null ? (
+                      <span className="unit">no goal</span>
+                    ) : (
+                      <>
+                        {formatNutrient(key, current[key] as number)} <span className="unit">g</span>
+                      </>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="group-note">In use from {formatLongDay(current.effective_from)}.</p>
+          </>
+        ) : (
+          <p className="group group--padded muted">No goal yet.</p>
+        ))}
     </section>
   );
 }
@@ -276,55 +294,68 @@ function ExportSection() {
       download(blob, filename ?? `macros-export-${new Date().toISOString().slice(0, 10)}.${format}`),
   });
   return (
-    <section aria-labelledby="export-title" className="card card--padded">
-      <h2 id="export-title">Export your data</h2>
-      <p className="muted text-14">Diary, custom foods and goals. The file downloads to this device.</p>
-      <div className="button-grid">
+    <section aria-labelledby="export-title" className="section">
+      <div className="section__head">
+        <h2 id="export-title" className="section-title">
+          Export your data
+        </h2>
+      </div>
+      <div className="group">
         {(["json", "csv"] as const).map((format) => (
           <button
             key={format}
             type="button"
-            className="btn btn--small"
+            className="group-row group-row--action"
             disabled={exportData.isPending}
             aria-busy={exportData.isPending && exportData.variables === format}
             onClick={() => exportData.mutate(format)}
           >
-            Export {format.toUpperCase()}
+            <span className="group-row__text">Export {format.toUpperCase()}</span>
+            <DownloadIcon size={20} />
           </button>
         ))}
       </div>
-      {exportData.isSuccess && <SuccessMessage>Export downloaded.</SuccessMessage>}
-      <ErrorMessage>
-        {exportData.isError && describeError(exportData.error, { cancelled: STEP_UP_CANCELLED })}
-      </ErrorMessage>
+      <p className="group-note">Diary, custom foods and goals. The file downloads to this device.</p>
+      <div className="section__feedback">
+        {exportData.isSuccess && <SuccessMessage>Export downloaded.</SuccessMessage>}
+        <ErrorMessage>
+          {exportData.isError && describeError(exportData.error, { cancelled: STEP_UP_CANCELLED })}
+        </ErrorMessage>
+      </div>
     </section>
   );
 }
 
 function DataSourcesSection() {
   return (
-    <section aria-labelledby="sources-title" className="card card--padded">
-      <h2 id="sources-title">Data sources</h2>
-      <p className="muted text-14">
-        Generic foods marked CoFID come from the UK Composition of Foods Integrated Dataset (CoFID) Labelling
-        dataset 2021, Quadram Institute Bioscience, under the{" "}
-        <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">
-          CC BY-NC-SA 4.0 licence
-        </a>
-        . macros changed the data: starch is left out, missing kcal or kJ values are derived, trace values
-        count as 0, whitespace in names is tidied, and values are rounded for display.
-      </p>
-      <p className="muted text-14">
-        Packaged foods marked Open Food Facts come from{" "}
-        <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">
-          Open Food Facts
-        </a>
-        , under the{" "}
-        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
-          Open Database License
-        </a>
-        .
-      </p>
+    <section aria-labelledby="sources-title" className="section">
+      <div className="section__head">
+        <h2 id="sources-title" className="section-title">
+          Data sources
+        </h2>
+      </div>
+      <div className="group group--padded data-sources">
+        <p>
+          Generic foods marked CoFID come from the UK Composition of Foods Integrated Dataset (CoFID)
+          Labelling dataset 2021, Quadram Institute Bioscience, under the{" "}
+          <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noreferrer">
+            CC BY-NC-SA 4.0 licence
+          </a>
+          . macros changed the data: starch is left out, missing kcal or kJ values are derived, trace values
+          count as 0, whitespace in names is tidied, and values are rounded for display.
+        </p>
+        <p>
+          Packaged foods marked Open Food Facts come from{" "}
+          <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">
+            Open Food Facts
+          </a>
+          , under the{" "}
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
+            Open Database License
+          </a>
+          .
+        </p>
+      </div>
     </section>
   );
 }
@@ -348,25 +379,21 @@ export function AccountPage() {
         <div className="app-header__inner">
           <h1>Account</h1>
           {account.data && (
-            <span className="muted text-14">
+            <span>
               {account.data.display_name} · Time zone {account.data.time_zone}
             </span>
           )}
         </div>
       </header>
       <main className="app-main">
-        <p className="message muted small">
-          <LockIcon size={16} />
-          <span>Changes on this page ask you to confirm with your passkey first.</span>
-        </p>
-        <PasskeysSection />
-        <ConnectedAppsSection />
         <GoalsSection />
+        <ConnectedAppsSection />
+        <PasskeysSection />
         <ExportSection />
         <DataSourcesSection />
         <button
           type="button"
-          className="btn btn--medium btn--transparent"
+          className="btn btn--large btn--block account-sign-out"
           disabled={signOut.isPending}
           onClick={() => signOut.mutate()}
         >
