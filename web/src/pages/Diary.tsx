@@ -21,12 +21,11 @@ import { ApiError, isApiError } from "../api/http.ts";
 import { AppShell } from "../components/AppShell.tsx";
 import { AmountField, CountStepper } from "../components/FoodBrowser.tsx";
 import {
-  AlertIcon,
-  CalendarIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CirclePlusIcon,
   MoreIcon,
-  PlusIcon,
 } from "../components/icons.tsx";
 import { UndoToast } from "../components/UndoToast.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
@@ -58,6 +57,15 @@ import { ambiguousFailure, useDiaryWrite, writeError } from "../lib/writes.tsx";
 import { AddToSavedMealsSheet } from "./SavedMeals.tsx";
 
 const MACRO_CLASS = { protein_g: "bar--protein", carbohydrate_g: "bar--carbs", fat_g: "bar--fat" } as const;
+
+const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
+const dayMonthFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const utcDate = (date: string) => new Date(`${date}T00:00:00Z`);
 
 function useToday() {
   const account = useQuery(queries.account);
@@ -183,38 +191,43 @@ function DateBar({ date, today }: { date: string; today: string | undefined }) {
           className="icon-link"
           aria-label="Previous day"
         >
-          <ChevronLeftIcon />
+          <ChevronLeftIcon size={22} />
         </Link>
-        <button
-          type="button"
-          ref={toggle}
-          className="date-bar__date"
-          aria-expanded={open}
-          aria-label={`${formatDay(date)}, choose a date`}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <CalendarIcon size={18} />
-          {formatDay(date)}
-        </button>
-        <Link
-          to="/diary/$date"
-          params={{ date: addDays(date, 1) }}
-          className="icon-link"
-          aria-label="Next day"
-        >
-          <ChevronRightIcon />
-        </Link>
-        {today && (
+        <div className="date-bar__end">
+          {today && (
+            <Link
+              to="/diary/$date"
+              params={{ date: today }}
+              className="date-bar__today"
+              aria-current={date === today ? "date" : undefined}
+            >
+              Today
+            </Link>
+          )}
           <Link
             to="/diary/$date"
-            params={{ date: today }}
-            className="btn btn--small date-bar__today"
-            aria-current={date === today ? "date" : undefined}
+            params={{ date: addDays(date, 1) }}
+            className="icon-link"
+            aria-label="Next day"
           >
-            Today
+            <ChevronRightIcon size={22} />
           </Link>
-        )}
+        </div>
       </div>
+      <button
+        type="button"
+        ref={toggle}
+        className="date-title"
+        aria-expanded={open}
+        aria-label={`${formatDay(date)}, choose a date`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="large-title">{weekdayFormat.format(utcDate(date))}</span>
+        <span className="large-title__sub date-title__sub">
+          {dayMonthFormat.format(utcDate(date))}
+          <ChevronDownIcon size={16} />
+        </span>
+      </button>
       {open && <Calendar date={date} onClose={close} />}
     </header>
   );
@@ -224,44 +237,38 @@ function DateBar({ date, today }: { date: string; today: string | undefined }) {
 
 function Summary({ day }: { day: Day }) {
   const energy = day.remaining?.energy_kcal ?? null;
+  const over = energy !== null && energy.remaining < 0;
   // With unknown entries the food total is a minimum: what remains is a maximum, an overage a minimum.
-  const bound = energy && energy.remaining < 0 ? "at least" : "at most";
+  const bound = over ? "at least" : "at most";
   const note = unknownNote(
     (["energy_kcal", ...MACROS] as const).map((key) => [key, day.totals.nutrients[key]]),
   );
 
   return (
-    <section aria-label="Day summary" className="card summary">
+    <section aria-label="Day summary" className="summary">
       {energy ? (
         <div className="summary__energy">
-          <div className="summary__remaining">
-            <span className="small muted">{energy.remaining < 0 ? "Over by" : "Remaining"}</span>
-            <span className="summary__value">
-              <span className={energy.remaining < 0 ? "summary__big summary__big--over" : "summary__big"}>
-                {energy.unknown_entries > 0 && <span className="visually-hidden">{bound} </span>}
-                {formatKcal(Math.abs(energy.remaining))}
-              </span>
-              <span className="summary__unit">kcal</span>
+          <p className="summary__hero">
+            <span className={over ? "summary__big summary__big--over" : "summary__big"}>
+              {energy.unknown_entries > 0 && <span className="visually-hidden">{bound} </span>}
+              {formatKcal(Math.abs(energy.remaining))}
             </span>
-          </div>
-          <dl className="summary__sum">
-            <dt>Goal</dt>
-            <dd>{formatKcal(energy.goal)}</dd>
-            <dt>Food</dt>
-            <dd>
-              − {energy.unknown_entries > 0 && "at least "}
-              {formatKcal(energy.food)}
-            </dd>
-            <dt>Exercise</dt>
-            <dd>+ {formatKcal(energy.exercise)}</dd>
-          </dl>
+            <span className="summary__unit">{over ? "kcal over" : "kcal left"}</span>
+          </p>
+          <p className="summary__sum figure">
+            {formatKcal(energy.goal)} goal − {energy.unknown_entries > 0 && "at least "}
+            {formatKcal(energy.food)} food + {formatKcal(energy.exercise)} exercise
+          </p>
         </div>
       ) : (
-        <div className="stack">
-          <p>
-            <strong>{describeTotal("energy_kcal", day.totals.nutrients.energy_kcal)}</strong> eaten
+        <div className="summary__energy">
+          <p className="summary__hero">
+            <span className="summary__big">
+              {describeTotal("energy_kcal", day.totals.nutrients.energy_kcal)}
+            </span>
+            <span className="summary__unit">eaten</span>
           </p>
-          <p className="small muted">
+          <p className="summary__note">
             No goal for this date. <Link to="/goals">Set a goal</Link> to see what remains.
           </p>
         </div>
@@ -277,8 +284,11 @@ function Summary({ day }: { day: Day }) {
               <div className="macro__label">
                 <span className="macro__name">{NUTRIENT_LABEL[key]}</span>
                 <span>
-                  {describeTotal(key, total)}
-                  {goal !== null && ` / ${formatNutrient(key, goal)} g`}
+                  {total.kind === "at_least" && "at least "}
+                  <span className="figure">
+                    {total.kind === "unknown" ? "unknown" : formatNutrient(key, total.value)}
+                    {goal !== null ? <span className="unit"> / {formatNutrient(key, goal)} g</span> : " g"}
+                  </span>
                 </span>
               </div>
               {goal !== null && (
@@ -290,12 +300,7 @@ function Summary({ day }: { day: Day }) {
           );
         })}
       </div>
-      {note && (
-        <p className="notice notice--warning notice--small">
-          <AlertIcon size={16} />
-          <span>{note}</span>
-        </p>
-      )}
+      {note && <p className="summary__note">{note}</p>}
     </section>
   );
 }
@@ -439,11 +444,10 @@ function EntryRow({ entry }: { entry: Entry }) {
       >
         <span className="entry__text">
           <span className="entry__name">{entry.food_label}</span>
-          <span className="small muted">{details}</span>
+          <span className="group-row__sub">{details}</span>
         </span>
-        <span className="entry__kcal">
-          {energy === null ? "?" : formatKcal(energy)}
-          <span className="visually-hidden"> kcal</span>
+        <span className="entry__kcal figure">
+          {energy === null ? "?" : formatKcal(energy)} <span className="unit">kcal</span>
         </span>
       </button>
       {editing && (
@@ -658,18 +662,15 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
   };
 
   return (
-    <section aria-labelledby={headingId} className="card meal">
-      <div className="meal__head">
-        <h2 id={headingId}>{MEAL_LABEL[meal]}</h2>
-        <span className={empty ? "meal__kcal muted" : "meal__kcal"}>
-          {energy.kind === "unknown"
-            ? "kcal unknown"
-            : `${energy.kind === "at_least" ? "at least " : ""}${formatKcal(energy.value)} kcal`}
-        </span>
+    <section aria-labelledby={headingId} className="section meal">
+      <div className="section__head meal__head">
+        <h2 id={headingId} className="section-title">
+          {MEAL_LABEL[meal]}
+        </h2>
         <button
           type="button"
           ref={menuButton}
-          className="btn btn--ghost btn--icon"
+          className="btn btn--ghost btn--icon meal__menu-button"
           aria-label={`${MEAL_LABEL[meal]} options`}
           aria-expanded={menuOpen}
           aria-controls={menuId}
@@ -680,6 +681,18 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
         >
           <MoreIcon />
         </button>
+        <span className={empty ? "meal__kcal meal__kcal--empty" : "meal__kcal"}>
+          {energy.kind === "unknown" ? (
+            "kcal unknown"
+          ) : (
+            <>
+              {energy.kind === "at_least" && "at least "}
+              <span className="figure">
+                {formatKcal(energy.value)} <span className="unit">kcal</span>
+              </span>
+            </>
+          )}
+        </span>
         {menuOpen && (
           <div className="row-menu meal__menu" id={menuId}>
             <button type="button" onClick={() => choose("quick-add")}>
@@ -710,23 +723,23 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
       {action === "copy-to" && <CopyForm date={day.date} meal={meal} direction="to" onDone={done} />}
       {action === "add-to-saved" && <AddToSavedMealsSheet day={day} meal={meal} onClose={done} />}
       {action === "remove-all" && <RemoveAll meal={meal} entries={section.entries} onDone={done} />}
-      {!empty && (
-        <ul className="list entries">
-          {section.entries.map((entry) => (
-            <EntryRow key={entry.entry_id} entry={entry} />
-          ))}
-        </ul>
-      )}
-      <Link
-        to="/diary/$date/add"
-        params={{ date: day.date }}
-        search={{ meal }}
-        className="meal__add"
-        aria-label={`Add food to ${MEAL_LABEL[meal].toLowerCase()}`}
-      >
-        <PlusIcon size={18} />
-        Add food
-      </Link>
+      <ul className="group entries">
+        {section.entries.map((entry) => (
+          <EntryRow key={entry.entry_id} entry={entry} />
+        ))}
+        <li>
+          <Link
+            to="/diary/$date/add"
+            params={{ date: day.date }}
+            search={{ meal }}
+            className="group-row group-row--action meal__add"
+            aria-label={`Add food to ${MEAL_LABEL[meal].toLowerCase()}`}
+          >
+            <CirclePlusIcon size={22} />
+            Add food
+          </Link>
+        </li>
+      </ul>
     </section>
   );
 }
@@ -810,27 +823,27 @@ function DayFooter({ day }: { day: Day }) {
 
   return (
     <>
-      <section aria-label="Water, exercise and notes" className="card card--padded day-footer">
-        <div className="day-footer__row">
+      <section aria-label="Water, exercise and notes" className="group day-footer">
+        <div className="group-row day-footer__row">
           <span className="day-footer__label">Water</span>
-          <span className="day-footer__value">{new Intl.NumberFormat("en-GB").format(water)} ml</span>
+          <span className="day-footer__value figure">{new Intl.NumberFormat("en-GB").format(water)} ml</span>
           <button
             aria-label={`+ ${WATER_STEP_ML} ml water`}
             type="button"
-            className="btn btn--small"
+            className="pill-button"
             disabled={setDay.isPending}
             onClick={() => setDay.run({ date: day.date, water_ml: water + WATER_STEP_ML })}
           >
             + {WATER_STEP_ML} ml
           </button>
         </div>
-        <div className="day-footer__row">
+        <div className="group-row day-footer__row">
           <label htmlFor={exerciseId} className="day-footer__label">
             Exercise
           </label>
           <input
             id={exerciseId}
-            className="input input--compact"
+            className="inline-input figure"
             type="number"
             inputMode="numeric"
             min={0}
@@ -842,13 +855,15 @@ function DayFooter({ day }: { day: Day }) {
               if (event.key === "Enter") saveExercise();
             }}
           />
-          <span className="small muted">kcal</span>
+          <span className="unit">kcal</span>
         </div>
-        <div className="field">
-          <label htmlFor={notesId}>Notes</label>
+        <div className="day-footer__notes">
+          <label htmlFor={notesId} className="group-row__sub">
+            Notes
+          </label>
           <textarea
             id={notesId}
-            className="input textarea"
+            className="inline-textarea"
             rows={2}
             maxLength={2000}
             value={notes}
@@ -856,8 +871,8 @@ function DayFooter({ day }: { day: Day }) {
             onBlur={saveNotes}
           />
         </div>
-        <ErrorMessage>{setDay.isError && writeError(setDay.error)}</ErrorMessage>
       </section>
+      <ErrorMessage>{setDay.isError && writeError(setDay.error)}</ErrorMessage>
       {day.completed ? (
         <div className="complete-state">
           <p className="message message--success">
@@ -866,7 +881,7 @@ function DayFooter({ day }: { day: Day }) {
           </p>
           <button
             type="button"
-            className="btn btn--medium"
+            className="btn btn--tint-text"
             disabled={setDay.isPending}
             onClick={() => setDay.run({ date: day.date, completed: false })}
           >
@@ -876,7 +891,7 @@ function DayFooter({ day }: { day: Day }) {
       ) : (
         <button
           type="button"
-          className="btn btn--primary btn--medium btn--block"
+          className="btn btn--primary btn--large btn--block"
           disabled={setDay.isPending}
           onClick={() => setDay.run({ date: day.date, completed: true })}
         >

@@ -70,9 +70,10 @@ describe("day view", () => {
     const summary = await screen.findByRole("region", { name: "Day summary" });
     // 2,200 - (187 + 134 + 192) = 1,687
     expect(within(summary).getByText("1,687")).toBeInTheDocument();
-    expect(within(summary).getByText("− 513")).toBeInTheDocument();
-    expect(within(summary).getByText("at least 15.3 g / 160 g")).toBeInTheDocument();
-    expect(within(summary).getByText("68 g / 220 g")).toBeInTheDocument();
+    expect(within(summary).getByText("kcal left")).toBeInTheDocument();
+    expect(summary).toHaveTextContent("2,200 goal − 513 food + 0 exercise");
+    expect(summary).toHaveTextContent("Proteinat least 15.3 / 160 g");
+    expect(summary).toHaveTextContent("Carbs68 / 220 g");
     expect(
       within(summary).getByText("Protein is unknown for 1 entry, so that total is a minimum."),
     ).toBeInTheDocument();
@@ -83,12 +84,14 @@ describe("day view", () => {
     renderApp(`/diary/${TODAY}`);
 
     const breakfast = await screen.findByRole("region", { name: "Breakfast" });
-    expect(within(breakfast).getByText("321 kcal")).toBeInTheDocument();
+    expect(breakfast.querySelector(".meal__kcal")).toHaveTextContent("321 kcal");
     expect(within(breakfast).getByText("50 g · via Claude")).toBeInTheDocument();
     expect(within(breakfast).getByText("150 g · web · protein unknown")).toBeInTheDocument();
     const lunch = screen.getByRole("region", { name: "Lunch" });
     expect(within(lunch).getByText("2 × 1 slice (40 g) · web")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Dinner" })).getByText("0 kcal")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Dinner" }).querySelector(".meal__kcal")).toHaveTextContent(
+      "0 kcal",
+    );
     expect(within(breakfast).getByRole("link", { name: "Add food to breakfast" })).toHaveAttribute(
       "href",
       `/diary/${TODAY}/add?meal=breakfast`,
@@ -569,9 +572,9 @@ describe("day view", () => {
     renderApp(`/diary/${TODAY}`);
 
     const summary = await screen.findByRole("region", { name: "Day summary" });
-    expect(within(summary).getByText("Over by")).toBeInTheDocument();
-    expect(summary).toHaveTextContent("Over byat least 100kcal");
-    expect(within(summary).getByText("− at least 2,300")).toBeInTheDocument();
+    expect(within(summary).getByText("kcal over")).toBeInTheDocument();
+    expect(summary).toHaveTextContent("at least 100kcal over");
+    expect(summary).toHaveTextContent("2,200 goal − at least 2,300 food + 0 exercise");
   });
 
   it("redoes an undo, and undoes the redo, by the operation ids the service returns", async () => {

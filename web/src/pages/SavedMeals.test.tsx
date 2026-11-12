@@ -241,7 +241,7 @@ describe("saved meals in Add food", () => {
     const dinner = await screen.findByRole("region", { name: "Dinner" });
     expect(await within(dinner).findByText("Porridge oats")).toBeInTheDocument();
     expect(within(dinner).getByText("Wholemeal bread")).toBeInTheDocument();
-    expect(within(dinner).getByText("379 kcal")).toBeInTheDocument();
+    expect(dinner.querySelector(".meal__kcal")).toHaveTextContent("379 kcal");
     expect(
       within(screen.getByRole("region", { name: "Day summary" })).getByText("1,821"),
     ).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("saved meals in Add food", () => {
       operation_id: uid("op-log-saved"),
     });
     await waitFor(() => expect(within(dinner).queryByText("Porridge oats")).not.toBeInTheDocument());
-    expect(within(dinner).getByText("0 kcal")).toBeInTheDocument();
+    expect(dinner.querySelector(".meal__kcal")).toHaveTextContent("0 kcal");
     expect(
       within(screen.getByRole("region", { name: "Day summary" })).queryByText("1,821"),
     ).not.toBeInTheDocument();
