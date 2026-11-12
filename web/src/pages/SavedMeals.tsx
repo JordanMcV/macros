@@ -360,7 +360,7 @@ export function SavedMealsPanel({
           <p className="small muted" role="status">
             {list.length} saved {list.length === 1 ? "meal" : "meals"}. Totals use current food data.
           </p>
-          <ul className="food-list">
+          <ul className="group food-list">
             {list.map((savedMeal) => (
               <li key={savedMeal.saved_meal_id}>
                 {savedMeal.saved_meal_id === selectedId ? (

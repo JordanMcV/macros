@@ -63,12 +63,12 @@ export function FoodsPage({ tab: initialTab = "foods" }: { tab?: FoodsTab }) {
         <div className="app-header__inner app-header__inner--row">
           <h1>My foods</h1>
           {tab === "foods" ? (
-            <Link to="/foods/new" className="btn btn--primary btn--small">
+            <Link to="/foods/new" className="btn btn--tint-text btn--small header-action">
               <PlusIcon size={18} />
               Create a food
             </Link>
           ) : (
-            <Link to="/foods/saved-meals/new" className="btn btn--primary btn--small">
+            <Link to="/foods/saved-meals/new" className="btn btn--tint-text btn--small header-action">
               <PlusIcon size={18} />
               Create saved meal
             </Link>
