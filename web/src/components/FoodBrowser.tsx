@@ -6,7 +6,7 @@ import { foodMeta, formatKcal, formatNutrient, servingText } from "../lib/diary.
 import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { BarcodeScanner } from "./BarcodeScanner.tsx";
-import { AlertIcon, CloseIcon, ScanIcon, SearchIcon } from "./icons.tsx";
+import { AlertIcon, CloseIcon, ScanIcon, SearchIcon, TickIcon } from "./icons.tsx";
 import { ErrorMessage, Loading } from "./ui.tsx";
 
 export type FoodTab = "search" | "recent" | "frequent" | "mine";
@@ -240,6 +240,7 @@ export function ServingFields({
 
 const GRID_KEYS = ["energy_kcal", "protein_g", "carbohydrate_g", "fat_g"] as const;
 const GRID_LABEL = { energy_kcal: "Energy", protein_g: "Protein", carbohydrate_g: "Carbs", fat_g: "Fat" };
+const GRID_SWATCH = { energy_kcal: null, protein_g: "protein", carbohydrate_g: "carbs", fat_g: "fat" };
 const unitText = (key: (typeof GRID_KEYS)[number]) => (key === "energy_kcal" ? "kcal" : "g");
 
 // Energy and macros of one food, or the totals of a saved meal: "≥ 14.0 g" is a minimum.
@@ -266,8 +267,11 @@ export function NutrientGrid({
     <dl className="nutrient-preview" aria-label={label}>
       {GRID_KEYS.map((key) => (
         <div key={key}>
-          <dt>{GRID_LABEL[key]}</dt>
-          <dd>{text(key)}</dd>
+          <dt>
+            {GRID_SWATCH[key] && <span className={`swatch swatch--${GRID_SWATCH[key]}`} aria-hidden="true" />}
+            {GRID_LABEL[key]}
+          </dt>
+          <dd className="figure">{text(key)}</dd>
         </div>
       ))}
     </dl>
@@ -308,13 +312,16 @@ export function SelectedFood({
           <span className="selected-food__name" ref={heading} tabIndex={-1}>
             {food.name}
           </span>
-          <span className="small muted">{foodMeta(food)}</span>
+          <span className="group-row__sub">{foodMeta(food)}</span>
+          {barcodeMatch ? (
+            <span className="group-row__sub">Barcode match</span>
+          ) : (
+            food.logged_before && <span className="group-row__sub">Logged before</span>
+          )}
         </div>
-        {barcodeMatch ? (
-          <span className="pill pill--primary">Barcode match</span>
-        ) : (
-          food.logged_before && <span className="pill pill--primary">Logged before</span>
-        )}
+        <span className="selected-food__tick">
+          <TickIcon size={22} />
+        </span>
       </div>
       {food.quality_notes.length > 0 && (
         <p className="quality-note">
@@ -361,7 +368,7 @@ function FoodList({
   renderSelected: (listed: ListedFood) => ReactNode;
 }) {
   return (
-    <ul className="food-list">
+    <ul className="group food-list">
       {items.map((listed) => {
         const { food } = listed;
         if (food.food_id === selectedId) return <li key={food.food_id}>{renderSelected(listed)}</li>;
@@ -372,7 +379,7 @@ function FoodList({
             <button type="button" className="food-row" onClick={() => onSelect(food.food_id)}>
               <span className="food-row__text">
                 <span className="food-row__name">{food.name}</span>
-                <span className="small muted">
+                <span className="group-row__sub">
                   {[foodMeta(food), energy?.amount ?? (firstServing ? servingText(firstServing) : null)]
                     .filter(Boolean)
                     .join(" · ")}
@@ -384,7 +391,7 @@ function FoodList({
                   </span>
                 )}
               </span>
-              {energy && <span className="food-row__kcal">{energy.value} kcal</span>}
+              {energy && <span className="food-row__kcal figure">{energy.value} kcal</span>}
             </button>
           </li>
         );
@@ -565,7 +572,9 @@ export function FoodBrowser<T extends string = never>({
       <header className="add-food__header">
         <div className="add-food__title">{title}</div>
         <div className="add-food__search field">
-          <label htmlFor={searchId}>Search foods</label>
+          <label htmlFor={searchId} className="visually-hidden">
+            Search foods
+          </label>
           <div className="search-row">
             <div className="search-input">
               <SearchIcon size={18} />
@@ -599,11 +608,11 @@ export function FoodBrowser<T extends string = never>({
             <button
               type="button"
               ref={scanButton}
-              className="btn scan-button"
+              className="scan-button"
+              aria-label="Scan"
               onClick={() => setScanning(true)}
             >
-              <ScanIcon />
-              Scan
+              <ScanIcon size={22} />
             </button>
           </div>
         </div>

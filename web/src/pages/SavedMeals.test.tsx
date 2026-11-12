@@ -148,7 +148,7 @@ describe("saved meals in Add food", () => {
 
     await user.click(await screen.findByRole("tab", { name: "My foods" }));
     await user.keyboard("{ArrowRight}");
-    const tab = screen.getByRole("tab", { name: "Saved meals" });
+    const tab = screen.getByRole("tab", { name: "Meals" });
     expect(tab).toHaveAttribute("aria-selected", "true");
     expect(tab).toHaveFocus();
 
@@ -184,7 +184,7 @@ describe("saved meals in Add food", () => {
 
     await screen.findByText("3 saved meals. Totals use current food data.");
     await user.type(screen.getByLabelText("Search foods"), "chicken");
-    expect(screen.getByRole("tab", { name: "Saved meals" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Meals" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("1 saved meal. Totals use current food data.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Chicken salad wrap/ })).toBeInTheDocument();
 

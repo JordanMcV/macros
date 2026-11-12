@@ -16,7 +16,7 @@ import {
   type FoodTab,
   SelectedFood,
 } from "../components/FoodBrowser.tsx";
-import { ChevronLeftIcon } from "../components/icons.tsx";
+import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons.tsx";
 import { ErrorMessage } from "../components/ui.tsx";
 import { formatDay, MEAL_LABEL } from "../lib/diary.ts";
 import { usePageTitle } from "../lib/title.ts";
@@ -101,7 +101,7 @@ function LogFood({
     <>
       <button
         type="button"
-        className="btn btn--primary btn--medium btn--block"
+        className="btn btn--primary btn--large btn--block"
         disabled={!choice || log.isPending}
         aria-busy={log.isPending}
         onClick={() => {
@@ -129,7 +129,8 @@ function LogFood({
 
 export type AddFoodTab = FoodTab | "saved";
 
-const TABS: { id: AddFoodTab; label: string }[] = [...FOOD_TABS, { id: "saved", label: "Saved meals" }];
+// "Meals", not "Saved meals": five segments share the width of a phone.
+const TABS: { id: AddFoodTab; label: string }[] = [...FOOD_TABS, { id: "saved", label: "Meals" }];
 
 export function AddFoodPage({
   date,
@@ -154,12 +155,13 @@ export function AddFoodPage({
     <FoodBrowser<"saved">
       title={
         <>
-          <Link to="/diary/$date" params={{ date }} className="icon-link" aria-label="Back to diary">
-            <ChevronLeftIcon />
+          <Link to="/diary/$date" params={{ date }} className="nav-back" aria-label="Back to diary">
+            <ChevronLeftIcon size={22} />
+            Diary
           </Link>
-          <div>
+          <div className="nav-title">
             <h1>Add to {mealName}</h1>
-            <span className="small muted">{formatDay(date)}</span>
+            <span className="nav-title__sub">{formatDay(date)}</span>
           </div>
         </>
       }
@@ -184,11 +186,12 @@ export function AddFoodPage({
         const quickAddButton = (
           <button
             type="button"
-            className="btn btn--small"
+            className="group-row group-row--action"
             aria-expanded={quickAddOpen}
             onClick={() => setQuickAddOpen((open) => !open)}
           >
-            Quick add
+            <span className="group-row__text">Quick add</span>
+            <ChevronRightIcon size={18} />
           </button>
         );
         return barcodeMiss ? (
@@ -200,20 +203,23 @@ export function AddFoodPage({
             >
               Create a food
             </Link>
-            {quickAddButton}
+            <div className="group">{quickAddButton}</div>
             {quickAddOpen && <QuickAddPanel date={date} meal={meal} onDone={backToDay} />}
           </div>
         ) : (
-          <div className="add-food__other">
-            <p className="text-14 muted">Not the right food?</p>
-            <div className="button-grid">
+          <section className="section add-food__other" aria-label="Not the right food?">
+            <div className="section__head">
+              <h2 className="section-title">Not the right food?</h2>
+            </div>
+            <div className="group">
               {quickAddButton}
-              <Link to="/foods/new" search={{ date, meal }} className="btn btn--small">
-                Create a food
+              <Link to="/foods/new" search={{ date, meal }} className="group-row group-row--action">
+                <span className="group-row__text">Create a food</span>
+                <ChevronRightIcon size={18} />
               </Link>
             </div>
             {quickAddOpen && <QuickAddPanel date={date} meal={meal} onDone={backToDay} />}
-          </div>
+          </section>
         );
       }}
     />
