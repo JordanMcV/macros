@@ -215,7 +215,7 @@ describe("saved meals in Add food", () => {
     const { user, router } = renderApp(`${ADD_LUNCH}&tab=saved`);
 
     await user.click(await screen.findByRole("button", { name: /Weekday breakfast/ }));
-    const card = screen.getByRole("region", { name: "Selected saved meal" });
+    const card = screen.getByRole("dialog");
     const items = within(card).getByRole("list", { name: "Items" });
     expect(
       within(items)
@@ -223,11 +223,11 @@ describe("saved meals in Add food", () => {
         .map((item) => item.textContent),
     ).toEqual(["Porridge oats50 g187 kcal", "Wholemeal bread2 × 1 slice (40 g)192 kcal"]);
     expect(within(card).getByText("379 kcal")).toBeInTheDocument();
-    expect(within(card).getByLabelText("Diary meal")).toHaveValue("lunch");
+    expect(within(card).getByLabelText("Meal")).toHaveValue("lunch");
     expect(within(card).queryByLabelText(/date/i)).not.toBeInTheDocument();
 
-    await user.selectOptions(within(card).getByLabelText("Diary meal"), "Dinner");
-    await user.click(within(card).getByRole("button", { name: "Log saved meal" }));
+    await user.selectOptions(within(card).getByLabelText("Meal"), "Dinner");
+    await user.click(within(card).getByRole("button", { name: /^Log to/ }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
     expect(await screen.findByText("Logged Weekday breakfast, 2 items.")).toBeInTheDocument();
@@ -258,6 +258,20 @@ describe("saved meals in Add food", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens a saved meal in a sheet, and Close returns focus to its row", async () => {
+    routes();
+    const { user } = renderApp(`${ADD_LUNCH}&tab=saved`);
+
+    const row = await screen.findByRole("button", { name: /Weekday breakfast/ });
+    await user.click(row);
+    const sheet = screen.getByRole("dialog", { name: "Weekday breakfast" });
+    expect(within(sheet).getByRole("button", { name: "Log to lunch · 379 kcal" })).toBeEnabled();
+
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+
   it("names the items whose unknown nutrients make a total a minimum", async () => {
     routes({ "GET /api/saved-meals": savedMealList([YOGURT_BOWL]) });
     const { user } = renderApp(`${ADD_LUNCH}&tab=saved`);
@@ -274,7 +288,7 @@ describe("saved meals in Add food", () => {
     const { user } = renderApp(`${ADD_LUNCH}&tab=saved`);
 
     await user.click(await screen.findByRole("button", { name: /Chicken salad wrap/ }));
-    const card = screen.getByRole("region", { name: "Selected saved meal" });
+    const card = screen.getByRole("dialog");
     expect(within(card).getByText("Unavailable")).toBeInTheDocument();
     expect(
       within(card).getByText("This food is no longer in the food database, so it cannot be logged."),
@@ -284,7 +298,7 @@ describe("saved meals in Add food", () => {
         "You cannot log this saved meal until you replace Cooked chicken breast. The totals leave that item out.",
       ),
     ).toBeInTheDocument();
-    const log = within(card).getByRole("button", { name: "Log saved meal" });
+    const log = within(card).getByRole("button", { name: /^Log to/ });
     expect(log).toBeDisabled();
     expect(log).toHaveAccessibleDescription("Replace the unavailable item first.");
     expect(within(card).getByRole("link", { name: "Replace Cooked chicken breast" })).toHaveAttribute(
@@ -307,7 +321,7 @@ describe("saved meals in Add food", () => {
     const { user } = renderApp(`${ADD_LUNCH}&tab=saved`);
 
     await user.click(await screen.findByRole("button", { name: /Weekday breakfast/ }));
-    await user.click(screen.getByRole("button", { name: "Log saved meal" }));
+    await user.click(screen.getByRole("button", { name: "Log to lunch · 379 kcal" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This saved meal changed in another tab. The page now shows the latest version.",
@@ -381,7 +395,7 @@ describe("the saved meal editor", () => {
       name: "Toast and butter",
       items: [{ food_id: uid("food-butter"), grams: 10 }],
     });
-    const card = await screen.findByRole("region", { name: "Selected saved meal" });
+    const card = await screen.findByRole("dialog", { name: "Toast and butter" });
     expect(within(card).getByText("Toast and butter")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Add to lunch" })).toBeInTheDocument();
   });
@@ -515,8 +529,8 @@ describe("the saved meal editor", () => {
         { food_id: uid("food-butter"), serving_id: uid("s-portion"), count: 1 },
       ],
     });
-    const card = await screen.findByRole("region", { name: "Selected saved meal" });
-    expect(within(card).getByRole("button", { name: "Log saved meal" })).toBeEnabled();
+    const card = await screen.findByRole("dialog", { name: WRAP.name });
+    expect(within(card).getByRole("button", { name: /^Log to/ })).toBeEnabled();
   });
 });
 
@@ -987,12 +1001,12 @@ describe("the saved meal editor, against changes elsewhere", () => {
         { item_id: HAM.item_id, food_id: HAM.food_id, grams: 30 },
       ],
     });
-    const card = await screen.findByRole("region", { name: "Selected saved meal" });
+    const card = await screen.findByRole("dialog", { name: PLATTER.name });
     expect(await within(card).findByRole("link", { name: "Replace Cooked ham" })).toBeInTheDocument();
     expect(
       within(card).queryByRole("link", { name: "Replace Cooked chicken breast" }),
     ).not.toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Log saved meal" })).toBeDisabled();
+    expect(within(card).getByRole("button", { name: /^Log to/ })).toBeDisabled();
   });
 
   it("reads the saved meals again when the window gets focus", async () => {

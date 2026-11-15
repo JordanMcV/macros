@@ -94,7 +94,12 @@ function SavedMealRow({ savedMeal, onSelect }: { savedMeal: SavedMeal; onSelect:
   const unknown = unknownText(savedMeal.totals);
   const unavailable = savedMeal.totals.unavailable_items;
   return (
-    <button type="button" className="food-row" onClick={onSelect}>
+    <button
+      type="button"
+      className="food-row"
+      data-saved-meal-id={savedMeal.saved_meal_id}
+      onClick={onSelect}
+    >
       <span className="food-row__text">
         <span className="food-row__name">{savedMeal.name}</span>
         <span className="small muted">{summaryText(savedMeal.totals)}</span>
@@ -156,28 +161,37 @@ function ItemRow({ item, action }: { item: SavedMealItem; action?: ReactNode }) 
   );
 }
 
-function SelectedSavedMeal({
+function SavedMealSheet({
   savedMeal,
   date,
   meal,
+  onClose,
   onLogged,
 }: {
   savedMeal: SavedMeal;
   date: string;
   meal: Meal;
+  onClose: () => void;
   onLogged: () => void;
 }) {
   const [diaryMeal, setDiaryMeal] = useState<Meal>(meal);
+  const titleId = useId();
+  const foodsId = useId();
   const mealId = useId();
   const hintId = useId();
-  const heading = useRef<HTMLSpanElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const invalidate = useInvalidateSavedMeals();
+  const { sheet, layer, close, onKeyDown } = useSheetFocus(onClose);
   const unavailable = savedMeal.items.filter((item) => item.unavailable !== null);
   const note = unknownItemsNote(
     savedMeal.items.map((item) => ({ name: item.food_label, nutrients: item.nutrients })),
   );
+  const energy = energyOf(savedMeal.totals);
+  const logLabel = `Log to ${MEAL_LABEL[diaryMeal].toLowerCase()}${
+    energy.value === "unknown" || energy.atLeast ? "" : ` · ${energy.value} kcal`
+  }`;
 
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusElement(heading.current), []);
 
   const log = useDiaryWrite<LogSavedMealRequest, LogSavedMealResult>({
     send: diaryApi.logSavedMeal,
@@ -194,105 +208,129 @@ function SelectedSavedMeal({
     },
   });
 
-  return (
-    <section aria-label="Selected saved meal" className="selected-food">
-      <div className="selected-food__head">
-        <div className="selected-food__title">
-          <span className="selected-food__name" ref={heading} tabIndex={-1}>
-            {savedMeal.name}
-          </span>
-          <span className="small muted">{itemsText(savedMeal.items.length)}</span>
-        </div>
-        <Link
-          to="/foods/saved-meals/$id"
-          params={{ id: savedMeal.saved_meal_id }}
-          search={{ date, meal: diaryMeal }}
-          className="text-link"
-          aria-label={`Edit ${savedMeal.name}`}
-        >
-          Edit
-        </Link>
-      </div>
-      <ul aria-label="Items" className="saved-items">
-        {savedMeal.items.map((item) => (
-          <ItemRow
-            key={item.item_id}
-            item={item}
-            action={
-              <Link
-                to="/foods/saved-meals/$id"
-                params={{ id: savedMeal.saved_meal_id }}
-                search={{ date, meal: diaryMeal, replace: item.item_id }}
-                className="btn btn--small saved-item__action"
-                aria-label={`Replace ${item.food_label}`}
-              >
-                Replace item
-              </Link>
-            }
-          />
-        ))}
-      </ul>
-      <NutrientGrid totals={savedMeal.totals} label="Totals" />
-      {unavailable.length > 0 ? (
-        <p className="notice notice--danger notice--small">
-          <AlertIcon size={16} />
-          <span>
-            You cannot log this saved meal until you replace{" "}
-            {unavailable.map((item) => item.food_label).join(" and ")}. The totals leave{" "}
-            {unavailable.length === 1 ? "that item" : "those items"} out.
-          </span>
-        </p>
-      ) : (
-        note && (
-          <p className="notice notice--warning notice--small">
-            <AlertIcon size={16} />
-            <span>{note}</span>
-          </p>
-        )
-      )}
-      <div className="field">
-        <label htmlFor={mealId}>Diary meal</label>
-        <select
-          id={mealId}
-          className="input"
-          value={diaryMeal}
-          onChange={(event) => setDiaryMeal(event.target.value as Meal)}
-        >
-          {MEAL_ORDER.map((option) => (
-            <option key={option} value={option}>
-              {MEAL_LABEL[option]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p className="small muted">
-        Logs with current food data. If a food changed since you saved this meal, its entry uses the new
-        values.
-      </p>
-      <button
-        type="button"
-        className="btn btn--primary btn--medium btn--block"
-        disabled={!savedMeal.loggable || log.isPending}
-        aria-busy={log.isPending}
-        aria-describedby={savedMeal.loggable ? undefined : hintId}
-        onClick={() =>
-          log.run({
-            saved_meal_id: savedMeal.saved_meal_id,
-            version: savedMeal.version,
-            date,
-            diary_meal: diaryMeal,
-          })
-        }
+  return createPortal(
+    <div className="sheet-layer" ref={layer}>
+      <div className="sheet-backdrop" aria-hidden="true" onClick={close} />
+      <section
+        ref={sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="sheet sheet--split"
+        onKeyDown={onKeyDown}
       >
-        Log saved meal
-      </button>
-      {!savedMeal.loggable && (
-        <span id={hintId} className="small muted center">
-          Replace the unavailable item first.
-        </span>
-      )}
-      <ErrorMessage>{log.isError && savedMealError(log.error)}</ErrorMessage>
-    </section>
+        <div className="sheet__nav">
+          <button type="button" className="btn btn--tint-text" onClick={close}>
+            Close
+          </button>
+          <h2 id={titleId} ref={heading} tabIndex={-1}>
+            {savedMeal.name}
+          </h2>
+          <Link
+            to="/foods/saved-meals/$id"
+            params={{ id: savedMeal.saved_meal_id }}
+            search={{ date, meal: diaryMeal }}
+            className="btn btn--tint-text"
+            aria-label={`Edit ${savedMeal.name}`}
+          >
+            Edit
+          </Link>
+        </div>
+
+        <div className="sheet__body">
+          <div className="group group--padded">
+            <NutrientGrid totals={savedMeal.totals} label="Totals" />
+          </div>
+          <section aria-labelledby={foodsId} className="sheet__section">
+            <h3 id={foodsId} className="group-caption">
+              {itemsText(savedMeal.items.length)}
+            </h3>
+            <ul aria-label="Items" className="group saved-items saved-items--group">
+              {savedMeal.items.map((item) => (
+                <ItemRow
+                  key={item.item_id}
+                  item={item}
+                  action={
+                    <Link
+                      to="/foods/saved-meals/$id"
+                      params={{ id: savedMeal.saved_meal_id }}
+                      search={{ date, meal: diaryMeal, replace: item.item_id }}
+                      className="btn btn--small saved-item__action"
+                      aria-label={`Replace ${item.food_label}`}
+                    >
+                      Replace item
+                    </Link>
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+          {unavailable.length > 0 ? (
+            <p className="notice notice--danger notice--small">
+              <AlertIcon size={16} />
+              <span>
+                You cannot log this saved meal until you replace{" "}
+                {unavailable.map((item) => item.food_label).join(" and ")}. The totals leave{" "}
+                {unavailable.length === 1 ? "that item" : "those items"} out.
+              </span>
+            </p>
+          ) : (
+            note && (
+              <p className="notice notice--warning notice--small">
+                <AlertIcon size={16} />
+                <span>{note}</span>
+              </p>
+            )
+          )}
+          <div className="group">
+            <div className="group-row">
+              <label htmlFor={mealId} className="group-row__text">
+                Meal
+              </label>
+              <select
+                id={mealId}
+                className="row-select"
+                value={diaryMeal}
+                onChange={(event) => setDiaryMeal(event.target.value as Meal)}
+              >
+                {MEAL_ORDER.map((option) => (
+                  <option key={option} value={option}>
+                    {MEAL_LABEL[option]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="sheet__footer">
+          <button
+            type="button"
+            className="btn btn--primary btn--medium btn--block"
+            disabled={!savedMeal.loggable || log.isPending}
+            aria-busy={log.isPending}
+            aria-describedby={savedMeal.loggable ? undefined : hintId}
+            onClick={() =>
+              log.run({
+                saved_meal_id: savedMeal.saved_meal_id,
+                version: savedMeal.version,
+                date,
+                diary_meal: diaryMeal,
+              })
+            }
+          >
+            {logLabel}
+          </button>
+          {!savedMeal.loggable && (
+            <span id={hintId} className="small muted center">
+              Replace the unavailable item first.
+            </span>
+          )}
+          <ErrorMessage>{log.isError && savedMealError(log.error)}</ErrorMessage>
+        </div>
+      </section>
+    </div>,
+    document.body,
   );
 }
 
@@ -312,12 +350,21 @@ export function SavedMealsPanel({
 }) {
   const savedMeals = useQuery(queries.savedMeals);
   const [selectedId, setSelectedId] = useState(initialId);
+  const list = useRef<HTMLUListElement>(null);
   const all = savedMeals.data ?? [];
-  const list = filter
+  const shown = filter
     ? all.filter((savedMeal) =>
         matchesSearch(filter, [savedMeal.name, ...savedMeal.items.map((item) => item.food_label)]),
       )
     : all;
+  const selected = all.find((savedMeal) => savedMeal.saved_meal_id === selectedId);
+  const closeSheet = () => {
+    const id = selectedId;
+    setSelectedId(undefined);
+    requestAnimationFrame(() =>
+      list.current?.querySelector<HTMLElement>(`[data-saved-meal-id="${id}"]`)?.focus(),
+    );
+  };
   return (
     <>
       {all.length > 0 && (
@@ -350,31 +397,34 @@ export function SavedMealsPanel({
           </p>
         </section>
       )}
-      {all.length > 0 && list.length === 0 && (
+      {all.length > 0 && shown.length === 0 && (
         <p className="small muted" role="status">
           No saved meals match your search.
         </p>
       )}
-      {list.length > 0 && (
+      {shown.length > 0 && (
         <>
           <p className="small muted" role="status">
-            {list.length} saved {list.length === 1 ? "meal" : "meals"}. Totals use current food data.
+            {shown.length} saved {shown.length === 1 ? "meal" : "meals"}. Totals use current food data.
           </p>
-          <ul className="group food-list">
-            {list.map((savedMeal) => (
+          <ul className="group food-list" ref={list}>
+            {shown.map((savedMeal) => (
               <li key={savedMeal.saved_meal_id}>
-                {savedMeal.saved_meal_id === selectedId ? (
-                  <SelectedSavedMeal savedMeal={savedMeal} date={date} meal={meal} onLogged={onLogged} />
-                ) : (
-                  <SavedMealRow
-                    savedMeal={savedMeal}
-                    onSelect={() => setSelectedId(savedMeal.saved_meal_id)}
-                  />
-                )}
+                <SavedMealRow savedMeal={savedMeal} onSelect={() => setSelectedId(savedMeal.saved_meal_id)} />
               </li>
             ))}
           </ul>
         </>
+      )}
+      {selected && (
+        <SavedMealSheet
+          key={selected.saved_meal_id}
+          savedMeal={selected}
+          date={date}
+          meal={meal}
+          onClose={closeSheet}
+          onLogged={onLogged}
+        />
       )}
     </>
   );
