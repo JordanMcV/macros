@@ -57,6 +57,8 @@ services:
       TRUSTED_PROXY_IP: 10.213.7.2
       CIMD_CLIENT_IDS: ${CIMD_CLIENT_IDS:-}
       MCP_LEGACY: ${MCP_LEGACY:-reject}
+      # Turns on the Open Food Facts lookup when a barcode search finds no local food.
+      OFF_USER_AGENT_CONTACT: ${OFF_USER_AGENT_CONTACT:-}
     networks:
       default: {}
       edge: {}
