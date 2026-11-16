@@ -258,7 +258,10 @@ test("shows the same day through the MCP get_day tool as on the web", async ({ p
 
   const web = await page.request.get(`${E2E.publicOrigin}/api/diary/days/${today}`);
   expect(web.status()).toBe(200);
-  expect(result).toEqual(await web.json());
+  // The web day adds the day's Apple Health status; get_day leaves it out by design.
+  const { health, ...webDay } = await web.json();
+  expect(health).toBeDefined();
+  expect(result).toEqual(webDay);
   expect(
     (result as { totals: { nutrients: { energy_kcal: unknown } } }).totals.nutrients.energy_kcal,
   ).toEqual({
