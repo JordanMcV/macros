@@ -1,12 +1,21 @@
 import { type Nutrients, type Quantity, resolveAmount, roundNutrient, scaleNutrients } from "@macros/shared";
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { Food, PreviewTotals } from "../api/diary-contract.ts";
 import { foodMeta, formatKcal, formatNutrient, servingText } from "../lib/diary.ts";
 import { describeError } from "../lib/errors.ts";
 import { queries } from "../lib/queries.ts";
 import { BarcodeScanner } from "./BarcodeScanner.tsx";
-import { AlertIcon, CloseIcon, ScanIcon, SearchIcon, TickIcon } from "./icons.tsx";
+import { AlertIcon, CloseIcon, ScanIcon, SearchIcon } from "./icons.tsx";
+import { Sheet } from "./Sheet.tsx";
 import { ErrorMessage, Loading } from "./ui.tsx";
 
 export type FoodTab = "search" | "recent" | "frequent" | "mine";
@@ -285,68 +294,58 @@ export function SelectedFood({
   food,
   last,
   barcodeMatch = false,
+  onClose,
   children,
 }: {
   food: Food;
   last?: Quantity;
   // The food was found by a scanned barcode.
   barcodeMatch?: boolean;
+  onClose: () => void;
+  // The pinned action: it gets the quantity and nutrients, or null while the amount is not valid.
   children: (choice: Choice) => ReactNode;
 }) {
   const start = initialUnit(food, last);
   const [unit, setUnit] = useState<Unit>(start.unit);
   const [amount, setAmount] = useState(String(start.amount));
-  const heading = useRef<HTMLSpanElement>(null);
   const valid = amountValid(amount);
   const quantity = quantityFor(unit, Number(amount));
   const result = valid ? preview(food, quantity) : null;
   const choice: Choice =
     result && "nutrients" in result && result.nutrients ? { quantity, nutrients: result.nutrients } : null;
-
-  useEffect(() => heading.current?.focus(), []);
+  const meta = [foodMeta(food), barcodeMatch ? "Barcode match" : food.logged_before ? "Logged before" : null]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <section aria-label="Selected food" className="selected-food">
-      <div className="selected-food__head">
-        <div className="selected-food__title">
-          <span className="selected-food__name" ref={heading} tabIndex={-1}>
-            {food.name}
-          </span>
-          <span className="group-row__sub">{foodMeta(food)}</span>
-          {barcodeMatch ? (
-            <span className="group-row__sub">Barcode match</span>
-          ) : (
-            food.logged_before && <span className="group-row__sub">Logged before</span>
-          )}
-        </div>
-        <span className="selected-food__tick">
-          <TickIcon size={22} />
-        </span>
+    <Sheet title={food.name} subtitle={meta || undefined} onClose={onClose} footer={children(choice)}>
+      <div className="group sheet__fields">
+        <ServingFields
+          options={unitOptionsFor(food)}
+          unit={unit}
+          amount={amount}
+          onChange={(nextUnit, nextAmount) => {
+            setUnit(nextUnit);
+            setAmount(nextAmount);
+          }}
+        />
       </div>
-      {food.quality_notes.length > 0 && (
-        <p className="quality-note">
-          <AlertIcon size={14} />
-          {food.quality_notes.join(" · ")}
-        </p>
-      )}
-      <ServingFields
-        options={unitOptionsFor(food)}
-        unit={unit}
-        amount={amount}
-        onChange={(nextUnit, nextAmount) => {
-          setUnit(nextUnit);
-          setAmount(nextAmount);
-        }}
-      />
       {choice ? (
-        <NutrientGrid nutrients={choice.nutrients} />
+        <div className="group group--padded">
+          <NutrientGrid nutrients={choice.nutrients} />
+        </div>
       ) : (
         <ErrorMessage>
           {result && "error" in result ? result.error : valid ? null : "Enter an amount above 0."}
         </ErrorMessage>
       )}
-      {children(choice)}
-    </section>
+      {food.quality_notes.length > 0 && (
+        <p className="quality-note sheet__note">
+          <AlertIcon size={14} />
+          {food.quality_notes.join(" · ")}
+        </p>
+      )}
+    </Sheet>
   );
 }
 
@@ -358,25 +357,27 @@ export interface ListedFood {
 
 function FoodList({
   items,
-  selectedId,
   onSelect,
-  renderSelected,
+  list,
 }: {
   items: ListedFood[];
-  selectedId: string | undefined;
   onSelect: (id: string) => void;
-  renderSelected: (listed: ListedFood) => ReactNode;
+  list: RefObject<HTMLUListElement | null>;
 }) {
   return (
-    <ul className="group food-list">
+    <ul className="group food-list" ref={list}>
       {items.map((listed) => {
         const { food } = listed;
-        if (food.food_id === selectedId) return <li key={food.food_id}>{renderSelected(listed)}</li>;
         const energy = rowEnergy(food);
         const firstServing = food.servings[0];
         return (
           <li key={food.food_id}>
-            <button type="button" className="food-row" onClick={() => onSelect(food.food_id)}>
+            <button
+              type="button"
+              className="food-row"
+              data-food-id={food.food_id}
+              onClick={() => onSelect(food.food_id)}
+            >
               <span className="food-row__text">
                 <span className="food-row__name">{food.name}</span>
                 <span className="group-row__sub">
@@ -493,7 +494,8 @@ export function FoodBrowser<T extends string = never>({
   initialTab?: FoodTab | T;
   foodId?: string;
   panel?: (tab: T, filter: string) => ReactNode;
-  renderSelected: (listed: ListedFood) => ReactNode;
+  // The sheet of the selected food. onClose closes it and returns focus to the food's row.
+  renderSelected: (listed: ListedFood, onClose: () => void) => ReactNode;
   // Below the lists. A function also gets the scanned barcode when no food has it.
   footer?: ReactNode | ((barcodeMiss: string | undefined) => ReactNode);
   // Shown above the lists, whatever the tab.
@@ -549,6 +551,14 @@ export function FoodBrowser<T extends string = never>({
     if (scanFoods.length === 1) setSelectedId(scanFoods[0]?.food_id);
   }, [scanCount, scanFoods]);
   const barcodeMiss = tab === "search" && scanFoods?.length === 0 ? scanned : undefined;
+
+  const list = useRef<HTMLUListElement>(null);
+  const selected = items.find((listed) => listed.food.food_id === selectedId);
+  const closeSelected = () => {
+    const id = selectedId;
+    setSelectedId(undefined);
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-food-id="${id}"]`)?.focus());
+  };
 
   const searchByName = () => {
     setText("");
@@ -652,12 +662,8 @@ export function FoodBrowser<T extends string = never>({
             {!active.isSuccess && tab === "search" && term.length < 2 && (
               <p className="small muted">{emptyText}</p>
             )}
-            <FoodList
-              items={items}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              renderSelected={renderSelected}
-            />
+            <FoodList items={items} onSelect={setSelectedId} list={list} />
+            {selected && renderSelected(selected, closeSelected)}
             {typeof footer === "function" ? footer(barcodeMiss) : footer}
             {barcodeMiss && (
               <div className="button-grid">

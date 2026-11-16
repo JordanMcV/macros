@@ -54,8 +54,8 @@ describe("add food", () => {
     expect(screen.getByText("Fibre and salt unknown")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Wholemeal bread, sliced pan/ }));
-    const card = screen.getByRole("region", { name: "Selected food" });
-    expect(within(card).getByText("Logged before")).toBeInTheDocument();
+    const card = screen.getByRole("dialog");
+    expect(within(card).getByText(/· Logged before$/)).toBeInTheDocument();
     expect(within(card).getByLabelText("Serving")).toHaveDisplayValue("1 slice (40 g)");
     await user.click(within(card).getByRole("button", { name: "More servings" }));
     await user.click(within(card).getByRole("button", { name: "More servings" }));
@@ -65,7 +65,7 @@ describe("add food", () => {
     expect(within(card).getByText("32.0 g")).toBeInTheDocument();
     expect(within(card).getByText("2.4 g")).toBeInTheDocument();
 
-    await user.click(within(card).getByRole("button", { name: "Add to lunch" }));
+    await user.click(within(card).getByRole("button", { name: /^Add to lunch/ }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
     expect(await screen.findByText("Added Wholemeal bread, sliced pan to lunch.")).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("add food", () => {
 
     await user.type(await screen.findByLabelText("Search foods"), "brennans");
     await user.click(await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ }));
-    await user.click(screen.getByRole("button", { name: "Add to lunch" }));
+    await user.click(screen.getByRole("button", { name: /^Add to lunch/ }));
 
     await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
@@ -108,7 +108,7 @@ describe("add food", () => {
     await user.clear(screen.getByLabelText("Amount in grams"));
     await user.type(screen.getByLabelText("Amount in grams"), "150");
     expect(screen.getByText("360 kcal")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add to lunch" }));
+    await user.click(screen.getByRole("button", { name: /^Add to lunch/ }));
 
     await screen.findByText("Added Wholemeal bread, sliced pan to lunch.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
@@ -125,7 +125,7 @@ describe("add food", () => {
     await user.clear(screen.getByLabelText("Amount in millilitres"));
     await user.type(screen.getByLabelText("Amount in millilitres"), "200");
     expect(screen.getByText("94 kcal")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add to breakfast" }));
+    await user.click(screen.getByRole("button", { name: /^Add to breakfast/ }));
 
     await screen.findByText("Added Semi-skimmed milk to breakfast.");
     expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toMatchObject({
@@ -211,16 +211,31 @@ describe("add food", () => {
     expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
   });
 
+  it("opens a food in a sheet with the kcal on its action, and Close returns focus to its row", async () => {
+    addRoutes();
+    const { user } = renderApp(ADD_LUNCH);
+
+    await user.type(await screen.findByLabelText("Search foods"), "brennans");
+    const row = await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ });
+    await user.click(row);
+    const sheet = screen.getByRole("dialog", { name: "Wholemeal bread, sliced pan" });
+    expect(within(sheet).getByRole("button", { name: "Add to lunch · 96 kcal" })).toBeEnabled();
+
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+
   it("quick adds from the add page", async () => {
     const fetch = addRoutes({ "POST /api/diary/quick-add": writeResult(DAY, uid("op-quick")) });
     const { user, router } = renderApp(ADD_LUNCH);
 
     await user.click(await screen.findByRole("button", { name: "Quick add" }));
     const form = screen.getByRole("form", { name: "Quick add" });
-    await user.type(within(form).getByLabelText("Label *"), "Sandwich");
-    await user.type(within(form).getByLabelText("Energy, kcal *"), "420.5");
-    expect(within(form).getByLabelText("Energy, kcal *")).toBeValid();
-    await user.click(within(form).getByRole("button", { name: "Quick add" }));
+    await user.type(within(form).getByLabelText("Label"), "Sandwich");
+    await user.type(within(form).getByLabelText("Energy"), "420.5");
+    expect(within(form).getByLabelText("Energy")).toBeValid();
+    await user.click(screen.getByRole("button", { name: "Quick add to lunch" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
     expect(fetch.find("POST", "/api/diary/quick-add")[0]?.body).toEqual({
@@ -248,7 +263,7 @@ describe("add food", () => {
 
     await user.type(await screen.findByLabelText("Search foods"), "brennans");
     await user.click(await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ }));
-    await user.click(screen.getByRole("button", { name: "Add to lunch" }));
+    await user.click(screen.getByRole("button", { name: /^Add to lunch/ }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This food has no serving or density for that unit.",

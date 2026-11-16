@@ -62,9 +62,9 @@ describe("barcode scanning in Add food", () => {
     expect(fetch.find("GET", "/api/foods/search")[0]?.url).toBe(
       `/api/foods/search?barcode=${BARCODE}&limit=20`,
     );
-    const card = await screen.findByRole("region", { name: "Selected food" });
+    const card = await screen.findByRole("dialog");
     expect(within(card).getByText("Real Mayonnaise")).toBeInTheDocument();
-    expect(within(card).getByText("Barcode match")).toBeInTheDocument();
+    expect(within(card).getByText(/· Barcode match$/)).toBeInTheDocument();
   });
 
   it("offers Create a food with the barcode when nothing matches", async () => {

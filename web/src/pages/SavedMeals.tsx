@@ -29,6 +29,7 @@ import {
   unitOf,
 } from "../components/FoodBrowser.tsx";
 import { AlertIcon, ChevronLeftIcon, CloseIcon, PlusIcon } from "../components/icons.tsx";
+import { Sheet } from "../components/Sheet.tsx";
 import { ErrorMessage, Loading } from "../components/ui.tsx";
 import {
   describeQuantity,
@@ -175,13 +176,10 @@ function SavedMealSheet({
   onLogged: () => void;
 }) {
   const [diaryMeal, setDiaryMeal] = useState<Meal>(meal);
-  const titleId = useId();
   const foodsId = useId();
   const mealId = useId();
   const hintId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
   const invalidate = useInvalidateSavedMeals();
-  const { sheet, layer, close, onKeyDown } = useSheetFocus(onClose);
   const unavailable = savedMeal.items.filter((item) => item.unavailable !== null);
   const note = unknownItemsNote(
     savedMeal.items.map((item) => ({ name: item.food_label, nutrients: item.nutrients })),
@@ -190,8 +188,6 @@ function SavedMealSheet({
   const logLabel = `Log to ${MEAL_LABEL[diaryMeal].toLowerCase()}${
     energy.value === "unknown" || energy.atLeast ? "" : ` · ${energy.value} kcal`
   }`;
-
-  useEffect(() => focusElement(heading.current), []);
 
   const log = useDiaryWrite<LogSavedMealRequest, LogSavedMealResult>({
     send: diaryApi.logSavedMeal,
@@ -208,102 +204,23 @@ function SavedMealSheet({
     },
   });
 
-  return createPortal(
-    <div className="sheet-layer" ref={layer}>
-      <div className="sheet-backdrop" aria-hidden="true" onClick={close} />
-      <section
-        ref={sheet}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="sheet sheet--split"
-        onKeyDown={onKeyDown}
-      >
-        <div className="sheet__nav">
-          <button type="button" className="btn btn--tint-text" onClick={close}>
-            Close
-          </button>
-          <h2 id={titleId} ref={heading} tabIndex={-1}>
-            {savedMeal.name}
-          </h2>
-          <Link
-            to="/foods/saved-meals/$id"
-            params={{ id: savedMeal.saved_meal_id }}
-            search={{ date, meal: diaryMeal }}
-            className="btn btn--tint-text"
-            aria-label={`Edit ${savedMeal.name}`}
-          >
-            Edit
-          </Link>
-        </div>
-
-        <div className="sheet__body">
-          <div className="group group--padded">
-            <NutrientGrid totals={savedMeal.totals} label="Totals" />
-          </div>
-          <section aria-labelledby={foodsId} className="sheet__section">
-            <h3 id={foodsId} className="group-caption">
-              {itemsText(savedMeal.items.length)}
-            </h3>
-            <ul aria-label="Items" className="group saved-items saved-items--group">
-              {savedMeal.items.map((item) => (
-                <ItemRow
-                  key={item.item_id}
-                  item={item}
-                  action={
-                    <Link
-                      to="/foods/saved-meals/$id"
-                      params={{ id: savedMeal.saved_meal_id }}
-                      search={{ date, meal: diaryMeal, replace: item.item_id }}
-                      className="btn btn--small saved-item__action"
-                      aria-label={`Replace ${item.food_label}`}
-                    >
-                      Replace item
-                    </Link>
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-          {unavailable.length > 0 ? (
-            <p className="notice notice--danger notice--small">
-              <AlertIcon size={16} />
-              <span>
-                You cannot log this saved meal until you replace{" "}
-                {unavailable.map((item) => item.food_label).join(" and ")}. The totals leave{" "}
-                {unavailable.length === 1 ? "that item" : "those items"} out.
-              </span>
-            </p>
-          ) : (
-            note && (
-              <p className="notice notice--warning notice--small">
-                <AlertIcon size={16} />
-                <span>{note}</span>
-              </p>
-            )
-          )}
-          <div className="group">
-            <div className="group-row">
-              <label htmlFor={mealId} className="group-row__text">
-                Meal
-              </label>
-              <select
-                id={mealId}
-                className="row-select"
-                value={diaryMeal}
-                onChange={(event) => setDiaryMeal(event.target.value as Meal)}
-              >
-                {MEAL_ORDER.map((option) => (
-                  <option key={option} value={option}>
-                    {MEAL_LABEL[option]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div className="sheet__footer">
+  return (
+    <Sheet
+      title={savedMeal.name}
+      onClose={onClose}
+      aside={
+        <Link
+          to="/foods/saved-meals/$id"
+          params={{ id: savedMeal.saved_meal_id }}
+          search={{ date, meal: diaryMeal }}
+          className="btn btn--tint-text"
+          aria-label={`Edit ${savedMeal.name}`}
+        >
+          Edit
+        </Link>
+      }
+      footer={
+        <>
           <button
             type="button"
             className="btn btn--primary btn--medium btn--block"
@@ -327,10 +244,73 @@ function SavedMealSheet({
             </span>
           )}
           <ErrorMessage>{log.isError && savedMealError(log.error)}</ErrorMessage>
-        </div>
+        </>
+      }
+    >
+      <div className="group group--padded">
+        <NutrientGrid totals={savedMeal.totals} label="Totals" />
+      </div>
+      <section aria-labelledby={foodsId} className="sheet__section">
+        <h3 id={foodsId} className="group-caption">
+          {itemsText(savedMeal.items.length)}
+        </h3>
+        <ul aria-label="Items" className="group saved-items saved-items--group">
+          {savedMeal.items.map((item) => (
+            <ItemRow
+              key={item.item_id}
+              item={item}
+              action={
+                <Link
+                  to="/foods/saved-meals/$id"
+                  params={{ id: savedMeal.saved_meal_id }}
+                  search={{ date, meal: diaryMeal, replace: item.item_id }}
+                  className="btn btn--small saved-item__action"
+                  aria-label={`Replace ${item.food_label}`}
+                >
+                  Replace item
+                </Link>
+              }
+            />
+          ))}
+        </ul>
       </section>
-    </div>,
-    document.body,
+      {unavailable.length > 0 ? (
+        <p className="notice notice--danger notice--small">
+          <AlertIcon size={16} />
+          <span>
+            You cannot log this saved meal until you replace{" "}
+            {unavailable.map((item) => item.food_label).join(" and ")}. The totals leave{" "}
+            {unavailable.length === 1 ? "that item" : "those items"} out.
+          </span>
+        </p>
+      ) : (
+        note && (
+          <p className="notice notice--warning notice--small">
+            <AlertIcon size={16} />
+            <span>{note}</span>
+          </p>
+        )
+      )}
+      <div className="group">
+        <div className="group-row">
+          <label htmlFor={mealId} className="group-row__text">
+            Meal
+          </label>
+          <select
+            id={mealId}
+            className="row-select"
+            value={diaryMeal}
+            onChange={(event) => setDiaryMeal(event.target.value as Meal)}
+          >
+            {MEAL_ORDER.map((option) => (
+              <option key={option} value={option}>
+                {MEAL_LABEL[option]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
@@ -660,8 +640,8 @@ function ItemPicker({
       tabs={FOOD_TABS}
       notice={conflict}
       onSelect={onSelect}
-      renderSelected={({ food, last, barcodeMatch }) => (
-        <SelectedFood food={food} last={last} barcodeMatch={barcodeMatch}>
+      renderSelected={({ food, last, barcodeMatch }, onClose) => (
+        <SelectedFood food={food} last={last} barcodeMatch={barcodeMatch} onClose={onClose}>
           {(choice) => (
             <>
               <button

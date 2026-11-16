@@ -101,14 +101,14 @@ test("logs a food from search with a serving count", async () => {
   await meal("Lunch").getByRole("link", { name: "Add food to lunch" }).click();
   await page.getByLabel("Search foods").fill("brennans wholemeal");
   await page.getByRole("button", { name: /Wholemeal Bread/ }).click();
-  const card = page.getByRole("region", { name: "Selected food" });
+  const card = page.getByRole("dialog");
   await expect(card.getByLabel("Serving", { exact: true })).toHaveValue(/serving:/);
   // The stepper moves in half servings: 1 to 1.5 to 2.
   await card.getByRole("button", { name: "More servings" }).click();
   await card.getByRole("button", { name: "More servings" }).click();
   await expect(card.getByRole("spinbutton", { name: "Count" })).toHaveValue("2");
-  await expect(card.getByText("192 kcal")).toBeVisible();
-  await card.getByRole("button", { name: "Add to lunch" }).click();
+  await expect(card.getByText("192 kcal", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Add to lunch · 192 kcal" }).click();
 
   await expect(page).toHaveURL(day(today));
   await expect(toast()).toHaveText("Added Wholemeal Bread to lunch.");
@@ -183,7 +183,7 @@ test("creates a custom food and logs it", async () => {
   await expect(page.getByRole("heading", { name: "Food created" })).toBeVisible();
   await page.getByRole("button", { name: "Add it to breakfast" }).click();
 
-  const card = page.getByRole("region", { name: "Selected food" });
+  const card = page.getByRole("dialog");
   await expect(card).toContainText("Granny's soda bread");
   await expect(card.getByLabel("Amount in grams")).toHaveValue("100");
   await card.getByRole("button", { name: "Add to breakfast" }).click();

@@ -2988,7 +2988,64 @@ select.input {
   border-radius: 0;
 }
 
+.sheet__subtitle {
+  margin: -2px 16px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Serving and amount rows inside a sheet group: the group draws the surface, the rows the dividers. */
+.sheet__fields {
+  padding: 0 16px;
+}
+
+.sheet__fields .selected-food__picker > .field:first-child {
+  box-shadow: none;
+}
+
+.sheet__note {
+  padding: 0 16px;
+  margin-top: -12px;
+}
+
 .sheet__body .group--padded > .nutrient-preview {
   padding-top: 0;
   box-shadow: none;
+}
+
+.row-label {
+  width: 80px;
+  flex-shrink: 0;
+}
+
+.row-input {
+  flex-grow: 1;
+  min-width: 0;
+  min-height: var(--target-min);
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  color: var(--color-text);
+}
+
+.row-input:focus-visible {
+  outline: none;
+}
+
+.group-row:focus-within {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  border-radius: var(--radius-group);
+}
+
+.row-input[type="number"] {
+  appearance: textfield;
+}
+
+.row-input::-webkit-inner-spin-button,
+.row-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
 }

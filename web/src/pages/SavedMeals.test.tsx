@@ -951,7 +951,7 @@ describe("the saved meal editor, against changes elsewhere", () => {
     await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
     await user.click(screen.getByRole("button", { name: "Replace item" }));
 
-    const card = screen.getByRole("region", { name: "Selected food" });
+    const card = screen.getByRole("dialog");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Not saved. This saved meal changed in another tab.",
     );
@@ -1052,7 +1052,7 @@ describe("the saved meal editor, after the second review", () => {
 
     await user.type(await screen.findByLabelText("Search foods"), "butter");
     await user.click(await screen.findByRole("button", { name: /Pure Irish butter/ }));
-    const card = screen.getByRole("region", { name: "Selected food" });
+    const card = screen.getByRole("dialog");
     await user.click(within(card).getByRole("button", { name: "More servings" }));
     version = 2;
     refocusWindow();
@@ -1140,7 +1140,7 @@ describe("the item picker, against a newer version", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Not saved. This saved meal changed in another tab.",
     );
-    expect(screen.queryByRole("region", { name: "Selected food" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(
       await screen.findByRole("heading", { name: "Add item to Weekday breakfast v2" }),
