@@ -1,8 +1,10 @@
 import type { NutrientKey } from "../nutrients.ts";
 import type { Result } from "../result.ts";
+import { COFID_PORTIONS } from "./cofid-portions.ts";
 import { type FoodDraft, finishFood, type NormaliseResult, reject } from "./food.ts";
 
-export const COFID_NORMALISER_VERSION = 1;
+// Version 2 adds household portions from cofid-portions.ts.
+export const COFID_NORMALISER_VERSION = 2;
 
 export type CofidCell = string | number | null | undefined;
 
@@ -185,7 +187,7 @@ function normaliseRow(cellOf: (column: string) => CofidCell, revision: string): 
     basis: "mass",
     preparation: "as_sold",
     in_scope: true,
-    servings: [],
+    servings: [...(COFID_PORTIONS.get(code) ?? [])],
     warnings: [],
     declared: {},
     declared_meta: {},

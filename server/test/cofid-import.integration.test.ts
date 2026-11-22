@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { normalisers } from "@macros/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { foods } from "../src/db/schema.ts";
+import { foodServings, foods } from "../src/db/schema.ts";
 import { COFID_EDITIONS, importCommand } from "../src/foods/cofid-command.ts";
 import { importCofid } from "../src/foods/cofid-import.ts";
 import { parseSheet, sha256 } from "../src/foods/xlsx.ts";
+import { foodsFor } from "../src/repository/foods.ts";
 import { mergeSyncedFood } from "../src/repository/synced.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 
@@ -83,6 +84,14 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
   }, 120_000);
   afterAll(() => database?.close());
   beforeEach(async () => {
+    await database.db
+      .delete(foodServings)
+      .where(
+        inArray(
+          foodServings.foodId,
+          database.db.select({ id: foods.id }).from(foods).where(eq(foods.source, "cofid")),
+        ),
+      );
     await database.db.delete(foods).where(eq(foods.source, "cofid"));
   });
 
@@ -117,6 +126,19 @@ describe.skipIf(!testDatabaseKind)(`CoFID import (${testDatabaseKind})`, () => {
       saltG: 1.8,
     });
     expect(rows.find((food) => food.sourceId === "11-902")?.saltG).toBeNull();
+  });
+
+  it("stores the household portions of a listed food, smallest first", async () => {
+    const egg = row("12-937", "Eggs, test", [550, 131, 9, 2.6, 0, 0, 0, 0, 12.6, 0.4]);
+    await imported([...HEADER, egg]);
+    const [food] = await stored();
+    if (!food) throw new Error("No food stored");
+    const scope = { userId: crypto.randomUUID(), client: "web", clientLabel: "Web", grantId: null };
+    const servings = await foodsFor(database.db, scope).servings(food.id);
+    expect(servings.map((serving) => [serving.label, serving.grams])).toEqual([
+      ["1 medium egg", 50],
+      ["1 large egg", 58],
+    ]);
   });
 
   it("refuses the whole sheet when any row is invalid, listing the rows, and writes nothing", async () => {
@@ -255,6 +277,14 @@ describe.skipIf(!testDatabaseKind)(`macros import cofid (${testDatabaseKind})`, 
   }, 120_000);
   afterAll(() => database?.close());
   beforeEach(async () => {
+    await database.db
+      .delete(foodServings)
+      .where(
+        inArray(
+          foodServings.foodId,
+          database.db.select({ id: foods.id }).from(foods).where(eq(foods.source, "cofid")),
+        ),
+      );
     await database.db.delete(foods).where(eq(foods.source, "cofid"));
   });
 

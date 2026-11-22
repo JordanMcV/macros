@@ -116,14 +116,15 @@ export function foodsFor(executor: Executor, scope: UserScope) {
       return rows.map((row) => ({ ...row.food, similarity: Number(row.similarity) }));
     },
 
-    // Live servings of a searchable food.
+    // Live servings of a searchable food. Servings written in one transaction share created_at, so
+    // the smallest comes first ("1 medium egg" before "1 large egg").
     async servings(foodId: string): Promise<FoodServing[]> {
       return executor
         .select({ serving: foodServings })
         .from(foodServings)
         .innerJoin(foods, eq(foods.id, foodServings.foodId))
         .where(and(eq(foodServings.foodId, foodId), isNull(foodServings.retiredAt), foodVisible(scope)))
-        .orderBy(asc(foodServings.createdAt), asc(foodServings.id))
+        .orderBy(asc(foodServings.createdAt), asc(foodServings.grams), asc(foodServings.id))
         .then((rows) => rows.map((row) => row.serving));
     },
 
@@ -140,7 +141,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .where(
           and(inArray(foodServings.foodId, [...ids]), isNull(foodServings.retiredAt), foodVisible(scope)),
         )
-        .orderBy(asc(foodServings.createdAt), asc(foodServings.id));
+        .orderBy(asc(foodServings.createdAt), asc(foodServings.grams), asc(foodServings.id));
       for (const { serving } of rows) {
         byFood.set(serving.foodId, [...(byFood.get(serving.foodId) ?? []), serving]);
       }
@@ -174,7 +175,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .from(foodServings)
         .innerJoin(foods, eq(foods.id, foodServings.foodId))
         .where(and(eq(foodServings.foodId, foodId), foodAccessible(scope)))
-        .orderBy(asc(foodServings.createdAt), asc(foodServings.id))
+        .orderBy(asc(foodServings.createdAt), asc(foodServings.grams), asc(foodServings.id))
         .then((rows) => rows.map((row) => row.serving));
     },
 

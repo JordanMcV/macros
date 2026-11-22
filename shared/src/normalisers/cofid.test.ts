@@ -86,6 +86,12 @@ describe("normaliseCofid", () => {
     expect(result.nutrient_meta.saturates_g).toBeUndefined();
   });
 
+  it("adds the household portions listed for the food code", () => {
+    expect(food(normalise(apple)).servings).toEqual([
+      { key: "apple", label: "1 apple", amount: 1, unit: "item", grams: 140, ml: null },
+    ]);
+  });
+
   it("derives a missing kJ value from kcal", () => {
     const result = food(normalise(apple));
     expect(result.nutrients.energy_kj).toBe(51 * 4.184);
