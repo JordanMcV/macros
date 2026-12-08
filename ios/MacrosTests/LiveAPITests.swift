@@ -18,6 +18,23 @@ struct LiveAPITests {
         #expect(signals.withLock { $0 } == 2)
     }
 
+    @Test func savedMealsReadsEveryPage() async throws {
+        let mealData = try Fixture.data("saved-meal")
+        let stub = StubURLProtocol.api { request in
+            let meal = try! JSONSerialization.jsonObject(with: mealData)
+            let offset = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
+            let count = max(0, min(20, 45 - offset))
+            let body = ["saved_meals": Array(repeating: meal, count: count), "total": 45] as [String: Any]
+            return (200, [:], try! JSONSerialization.data(withJSONObject: body))
+        }
+
+        let meals = try await stub.api.savedMeals()
+
+        #expect(meals.count == 45)
+        #expect(StubURLProtocol.requests(to: stub.host) == 3)
+    }
+
     @Test func aCancelledRequestStopsWithoutARetry() async {
         let stub = StubURLProtocol.api { _ in (0, [:], Data()) }
         let task = Task { try await stub.api.me() }

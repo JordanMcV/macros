@@ -189,8 +189,14 @@ final class LiveAPI: MacrosAPI {
     }
 
     func savedMeals() async throws -> [SavedMeal] {
-        let result: SavedMealList = try await get("/api/saved-meals?offset=0")
-        return result.savedMeals
+        // 20 a page; a user has at most 100.
+        var meals: [SavedMeal] = []
+        repeat {
+            let page: SavedMealList = try await get("/api/saved-meals?" + query(["offset": String(meals.count)]))
+            meals += page.savedMeals
+            if page.savedMeals.isEmpty || meals.count >= page.total { break }
+        } while true
+        return meals
     }
 
     // MARK: Transport
