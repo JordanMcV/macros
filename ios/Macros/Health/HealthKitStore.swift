@@ -81,6 +81,22 @@ final class HealthKitStore: HealthStoring {
         return (food, water)
     }
 
+    func ownDates() async throws -> [IsoDate] {
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForObjects(from: HKSource.default()),
+            HKQuery.predicateForObjects(withMetadataKey: Meta.date),
+        ])
+        let correlations = try await HKSampleQueryDescriptor(
+            predicates: [.correlation(type: Self.foodCorrelation, predicate: predicate)], sortDescriptors: []
+        ).result(for: store)
+        let waterSamples = try await HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: Self.water, predicate: predicate)], sortDescriptors: []
+        ).result(for: store)
+        let dates = correlations.compactMap { $0.metadata?[Meta.date] as? String }
+            + waterSamples.compactMap { $0.metadata?[Meta.date] as? String }
+        return Array(Set(dates)).sorted()
+    }
+
     func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
         var foodDeletes: [String] = []
         var waterDeletes: [IsoDate] = []

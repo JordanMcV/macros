@@ -21,6 +21,10 @@ actor SampleHealthStore: HealthStoring {
         )
     }
 
+    func ownDates() async throws -> [IsoDate] {
+        Array(Set(food.values.map(\.date)).union(water.keys)).sorted()
+    }
+
     func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
         for action in actions {
             switch action {

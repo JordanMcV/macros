@@ -32,6 +32,10 @@ actor FakeHealthStore: HealthStoring {
         return (foodRecords, waterRecords)
     }
 
+    func ownDates() async throws -> [IsoDate] {
+        Array(Set(food.values.map(\.date)).union(water.keys)).sorted()
+    }
+
     func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
         if failApply { throw APIError.offline }
         applied.append(actions)
@@ -54,6 +58,7 @@ actor FakeHealthStore: HealthStoring {
     }
 
     func seed(_ spec: FoodSampleSpec) { food[spec.entryId] = spec }
+    func seed(_ spec: WaterSampleSpec) { water[spec.date] = spec }
     func setFailApply(_ value: Bool) { failApply = value }
     func setActivity(_ date: IsoDate, _ values: HealthDayRequest) { activityValues[date] = values }
 }

@@ -20,6 +20,7 @@ final class HealthSync {
     private let timeZone: () -> TimeZone
     private let today: () -> IsoDate
     private var queued: Set<IsoDate> = []
+    var onUnauthenticated: (() -> Void)?
 
     private enum Key {
         static let enabled = "health.enabled"
@@ -71,14 +72,18 @@ final class HealthSync {
     }
 
     // Every date the server reports as changed since the last run, plus the last 14 days. The first
-    // run has no `since`, so the server lists every date with entries: the backfill.
+    // run has no `since`, so the server lists every date with entries: the backfill. It also takes
+    // every date that has this app's samples in Health, so a day whose entries were all deleted
+    // while the app was gone loses its stale samples.
     func syncAll() async {
         guard enabled, store.isAvailable else { return }
         do {
             let since = defaults.string(forKey: Key.changesNow)
             let changes = try await api.changes(since: since)
-            let window = HealthSyncPlanner.window(changed: changes.dates, today: today())
-            addPending(window)
+            addPending(HealthSyncPlanner.window(changed: changes.dates, today: today()))
+            if since == nil {
+                addPending(try await store.ownDates())
+            }
             if await run() {
                 defaults.set(changes.now, forKey: Key.changesNow)
                 lastSync = .now
@@ -86,7 +91,7 @@ final class HealthSync {
             }
             await uploadActivity()
         } catch {
-            lastError = ErrorText.describe(error)
+            fail(error)
         }
     }
 
@@ -134,7 +139,7 @@ final class HealthSync {
                     defaults.set(Array(Set(pendingDates).subtracting(batch)).sorted(), forKey: Key.pending)
                     lastError = nil
                 } catch {
-                    lastError = ErrorText.describe(error)
+                    fail(error)
                     ok = false
                     break
                 }
@@ -175,12 +180,17 @@ final class HealthSync {
                 try await api.putHealthDay(date, values)
                 uploaded[date] = fingerprint
             } catch {
-                lastError = ErrorText.describe(error)
+                fail(error)
                 break
             }
         }
         let oldest = Dates.addDays(today(), -Self.activityDays)
         defaults.set(uploaded.filter { $0.key > oldest }, forKey: Key.uploaded)
+    }
+
+    private func fail(_ error: Error) {
+        lastError = ErrorText.describe(error)
+        if case .unauthenticated = error as? APIError { onUnauthenticated?() }
     }
 
     static func fingerprint(_ values: HealthDayRequest) -> String {

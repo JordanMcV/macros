@@ -22,6 +22,8 @@ actor StubAPI: MacrosAPI {
     }
 
     func setChanged(_ dates: [IsoDate]) { changedDates = dates }
+    private var failWith: APIError?
+    func setFailWith(_ error: APIError?) { failWith = error }
 
     func day(_ date: IsoDate) async throws -> Day {
         dayRequests.append(date)
@@ -31,6 +33,7 @@ actor StubAPI: MacrosAPI {
     }
 
     func changes(since: String?) async throws -> DiaryChanges {
+        if let failWith { throw failWith }
         sinceValues.append(since)
         return DiaryChanges(dates: changedDates, now: "now-\(sinceValues.count)")
     }
@@ -117,6 +120,49 @@ struct HealthSyncTests {
         await sync.syncAll()
         #expect(sync.pendingDates.isEmpty)
         #expect(await store.food["a"] != nil)
+    }
+
+    // The server lists no date for a day whose entries were all deleted while the app was gone.
+    @Test func firstRunRemovesStaleSamplesOnDatesTheServerDoesNotList() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await store.seed(FoodSampleSpec(entryId: "stale", version: 1, date: "2026-03-01", meal: .lunch, label: "x", values: [:]))
+        await store.seed(WaterSampleSpec(date: "2026-03-02", version: 1, millilitres: 500))
+        await api.setDay("2026-03-01", entries: [])
+        await api.setDay("2026-03-02", entries: [])
+        let (sync, _) = makeSync(api, store)
+
+        await sync.syncAll()
+
+        #expect(await store.food.isEmpty)
+        #expect(await store.water.isEmpty)
+        #expect(await api.dayRequests.contains("2026-03-01"))
+        #expect(sync.pendingDates.isEmpty)
+    }
+
+    @Test func laterRunsDoNotScanHealthForOldDates() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let (sync, _) = makeSync(api, store)
+        await sync.syncAll()
+
+        await store.seed(FoodSampleSpec(entryId: "old", version: 1, date: "2026-03-01", meal: .lunch, label: "x", values: [:]))
+        await sync.syncAll()
+
+        #expect(await store.food["old"] != nil)
+        #expect(await !api.dayRequests.contains("2026-03-01"))
+    }
+
+    @Test func anUnlinkedTokenSignsOut() async {
+        let api = StubAPI()
+        await api.setFailWith(.unauthenticated)
+        let (sync, _) = makeSync(api, FakeHealthStore())
+        var signedOut = false
+        sync.onUnauthenticated = { signedOut = true }
+
+        await sync.syncAll()
+
+        #expect(signedOut)
     }
 
     @Test func aWriteSyncsOnlyItsDates() async {

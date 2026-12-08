@@ -52,9 +52,11 @@ final class AppModel {
             defaults.set(true, forKey: "health.onboarded")
         }
         #endif
-        return HealthSync(
+        let health = HealthSync(
             api: api, store: store, defaults: defaults, timeZone: { [unowned self] in self.timeZone },
             today: { [unowned self] in self.today })
+        health.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
+        return health
     }
 
     var timeZone: TimeZone {
