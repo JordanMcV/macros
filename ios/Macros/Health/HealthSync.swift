@@ -112,18 +112,18 @@ final class HealthSync {
 
     // MARK: Runs
 
+    // A date added while a run is going is also queued: the run does not drop it with its batch,
+    // and goes round once more for it.
     private func addPending(_ dates: [IsoDate]) {
         let all = Set(pendingDates).union(dates)
         defaults.set(all.sorted(), forKey: Key.pending)
+        if running { queued.formUnion(dates) }
     }
 
     // Returns true when every pending date synced.
     @discardableResult
     private func run() async -> Bool {
-        if running {
-            queued.formUnion(pendingDates)
-            return false
-        }
+        if running { return false }
         running = true
         defer {
             running = false
@@ -141,7 +141,8 @@ final class HealthSync {
                     try await syncPacing(batch: batch)
                     done += batch.count
                     if progress != nil { progress = (done, total) }
-                    defaults.set(Array(Set(pendingDates).subtracting(batch)).sorted(), forKey: Key.pending)
+                    let finished = Set(batch).subtracting(queued)
+                    defaults.set(Array(Set(pendingDates).subtracting(finished)).sorted(), forKey: Key.pending)
                     lastError = nil
                 } catch {
                     fail(error)

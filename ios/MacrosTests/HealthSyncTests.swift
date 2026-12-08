@@ -283,6 +283,22 @@ struct HealthSyncTests {
         #expect(reported == ["Pacific/Auckland"])
     }
 
+    @Test func aWriteDuringARunIsSyncedByThatRun() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        let (sync, _) = makeSync(api, store)
+        await store.setDuringApply {
+            await api.setDay("2026-11-10", entries: [makeEntry("a"), makeEntry("b")])
+            await sync.sync(dates: ["2026-11-10"])
+        }
+
+        await sync.sync(dates: ["2026-11-10"])
+
+        #expect(await store.food["b"] != nil)
+        #expect(sync.pendingDates.isEmpty)
+    }
+
     @Test func aWriteSyncsOnlyItsDates() async {
         let api = StubAPI()
         let store = FakeHealthStore()

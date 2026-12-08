@@ -15,6 +15,8 @@ actor FakeHealthStore: HealthStoring {
     private(set) var applied: [[HealthAction]] = []
     var activityValues: [IsoDate: HealthDayRequest] = [:]
     var failBefore: Step?
+    // Runs once, inside the next apply, before any change.
+    private var duringApply: (@MainActor @Sendable () async -> Void)?
 
     nonisolated var isAvailable: Bool { true }
 
@@ -43,6 +45,10 @@ actor FakeHealthStore: HealthStoring {
 
     func apply(_ actions: [HealthAction]) async throws {
         applied.append(actions)
+        if let hook = duringApply {
+            duringApply = nil
+            await hook()
+        }
         var foodDeletes: Set<String> = []
         var waterDeletes: Set<IsoDate> = []
         var foodSaves: [FoodSampleSpec] = []
@@ -89,5 +95,6 @@ actor FakeHealthStore: HealthStoring {
     func seed(_ spec: WaterSampleSpec) { water[spec.date] = spec }
     func setFailApply(_ value: Bool) { failBefore = value ? .deleteMembers : nil }
     func setFailBefore(_ step: Step?) { failBefore = step }
+    func setDuringApply(_ hook: @escaping @MainActor @Sendable () async -> Void) { duringApply = hook }
     func setActivity(_ date: IsoDate, _ values: HealthDayRequest) { activityValues[date] = values }
 }
