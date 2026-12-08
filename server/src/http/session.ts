@@ -37,6 +37,7 @@ const APP_TOKEN_ROUTES: [string, RegExp][] = [
   ],
   ["GET", /^\/api\/foods\/(search|recent|frequent|mine)$/],
   ["GET", /^\/api\/saved-meals$/],
+  ["POST", /^\/api\/saved-meals$/],
   ["GET", new RegExp(`^/api/saved-meals/${UUID}$`)],
   ["GET", /^\/api\/goals$/],
   ["GET", /^\/api\/reports$/],

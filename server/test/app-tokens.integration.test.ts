@@ -36,6 +36,7 @@ describe("the app token route allow list", () => {
     ["GET", "/api/foods/search"],
     ["GET", "/api/foods/mine"],
     ["GET", "/api/saved-meals"],
+    ["POST", "/api/saved-meals"],
     ["GET", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
     ["GET", "/api/goals"],
     ["GET", "/api/reports"],
@@ -308,7 +309,6 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
       ["POST", "/api/diary/days/2026-03-01/health-resend"],
       ["POST", "/api/foods"],
       ["POST", "/api/goals"],
-      ["POST", "/api/saved-meals"],
       ["PATCH", `/api/saved-meals/${randomUUID()}`],
       ["DELETE", `/api/saved-meals/${randomUUID()}`],
     ])("answers 403 forbidden_for_app_token on %s %s", async (method, path) => {
@@ -317,6 +317,28 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
       const res = await request(token, path, { method, ...(method === "GET" ? {} : { body: {} }) });
       expect(res.status).toBe(403);
       expect(res.body).toEqual({ error: "forbidden_for_app_token" });
+    });
+
+    it("creates a saved meal, and still may not edit or delete one", async () => {
+      const { authenticator, browser } = await signedIn();
+      const { token } = await linkApp(stack.publicApp, browser, authenticator);
+      const created = await request(token, "/api/saved-meals", {
+        body: {
+          idempotency_key: idempotencyKey(),
+          name: "Toast",
+          items: [{ food_id: food.bread, grams: 80 }],
+        },
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(200);
+      const id = created.body.saved_meal.saved_meal_id;
+      for (const [method, body] of [
+        ["PATCH", { version: 1, name: "Other" }],
+        ["DELETE", { version: 1 }],
+      ] as const) {
+        const res = await request(token, `/api/saved-meals/${id}`, { method, body });
+        expect(res.status, method).toBe(403);
+        expect(res.body).toEqual({ error: "forbidden_for_app_token" });
+      }
     });
 
     it("refuses a request with both a cookie and a bearer token, whichever is valid", async () => {
