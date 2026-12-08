@@ -1,0 +1,188 @@
+import Foundation
+import HealthKit
+
+// The real Health store. Each diary entry is one food correlation of quantity samples. Every
+// sample carries the entry id and the diary date in its metadata, so the sync reads back exactly
+// what it wrote, and a replace deletes the old samples before it saves the new ones.
+final class HealthKitStore: HealthStoring {
+    private let store = HKHealthStore()
+
+    private enum Meta {
+        static let entry = "MacrosEntry"
+        static let date = "MacrosDate"
+        static let meal = "MacrosMeal"
+    }
+
+    private static let nutrientTypes: [HealthNutrient: (HKQuantityTypeIdentifier, HKUnit)] = [
+        .energyKcal: (.dietaryEnergyConsumed, .kilocalorie()),
+        .proteinG: (.dietaryProtein, .gram()),
+        .carbohydrateG: (.dietaryCarbohydrates, .gram()),
+        .fatG: (.dietaryFatTotal, .gram()),
+        .fibreG: (.dietaryFiber, .gram()),
+        .sugarsG: (.dietarySugar, .gram()),
+        .saturatesG: (.dietaryFatSaturated, .gram()),
+        .sodiumG: (.dietarySodium, .gram()),
+    ]
+
+    private static var foodTypes: [HKQuantityType] {
+        nutrientTypes.values.map { HKQuantityType($0.0) }
+    }
+
+    private static let water = HKQuantityType(.dietaryWater)
+    private static let foodCorrelation = HKCorrelationType(.food)
+
+    private static let readTypes: Set<HKObjectType> = [
+        HKQuantityType(.activeEnergyBurned), HKQuantityType(.basalEnergyBurned), HKQuantityType(.stepCount),
+        HKQuantityType(.bodyMass),
+    ]
+
+    var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+
+    func requestAuthorization() async throws {
+        let share = Set(Self.foodTypes + [Self.water])
+        // The app reads its own food and water samples back, so it asks to read them too.
+        try await store.requestAuthorization(toShare: share, read: Self.readTypes.union(share))
+    }
+
+    func writeAccess() async -> HealthWriteAccess {
+        HealthWriteAccess(
+            food: Self.foodTypes.allSatisfy { store.authorizationStatus(for: $0) == .sharingAuthorized },
+            water: store.authorizationStatus(for: Self.water) == .sharingAuthorized)
+    }
+
+    func records(dates: [IsoDate], entryIds: [String]) async throws -> (food: [HealthFoodRecord], water: [HealthWaterRecord]) {
+        let own = HKQuery.predicateForObjects(from: HKSource.default())
+        let byDate = HKQuery.predicateForObjects(withMetadataKey: Meta.date, allowedValues: dates)
+        let byEntry = HKQuery.predicateForObjects(withMetadataKey: Meta.entry, allowedValues: entryIds)
+        let foodPredicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            own, NSCompoundPredicate(orPredicateWithSubpredicates: [byDate, byEntry]),
+        ])
+        let correlations = try await HKSampleQueryDescriptor(
+            predicates: [.correlation(type: Self.foodCorrelation, predicate: foodPredicate)], sortDescriptors: []
+        ).result(for: store)
+        let food = correlations.compactMap { sample -> HealthFoodRecord? in
+            guard let metadata = sample.metadata, let id = metadata[Meta.entry] as? String,
+                let date = metadata[Meta.date] as? String
+            else { return nil }
+            let version = (metadata[HKMetadataKeySyncVersion] as? NSNumber)?.intValue ?? 0
+            return HealthFoodRecord(entryId: id, version: version, date: date)
+        }
+
+        let waterPredicate = NSCompoundPredicate(andPredicateWithSubpredicates: [own, byDate])
+        let waterSamples = try await HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: Self.water, predicate: waterPredicate)], sortDescriptors: []
+        ).result(for: store)
+        let water = waterSamples.compactMap { sample -> HealthWaterRecord? in
+            guard let date = sample.metadata?[Meta.date] as? String else { return nil }
+            let version = (sample.metadata?[HKMetadataKeySyncVersion] as? NSNumber)?.intValue ?? 0
+            return HealthWaterRecord(
+                date: date, version: version, millilitres: sample.quantity.doubleValue(for: .literUnit(with: .milli)))
+        }
+        return (food, water)
+    }
+
+    func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
+        var foodDeletes: [String] = []
+        var waterDeletes: [IsoDate] = []
+        var saves: [HKSample] = []
+        for action in actions {
+            switch action {
+            case .deleteFood(let id):
+                foodDeletes.append(id)
+            case .saveFood(let spec):
+                foodDeletes.append(spec.entryId)
+                if let correlation = correlation(for: spec, timeZone: timeZone) { saves.append(correlation) }
+            case .deleteWater(let date):
+                waterDeletes.append(date)
+            case .saveWater(let spec):
+                waterDeletes.append(spec.date)
+                saves.append(waterSample(for: spec, timeZone: timeZone))
+            }
+        }
+        let own = HKQuery.predicateForObjects(from: HKSource.default())
+        if !foodDeletes.isEmpty {
+            let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                own, HKQuery.predicateForObjects(withMetadataKey: Meta.entry, allowedValues: foodDeletes),
+            ])
+            _ = try await store.deleteObjects(of: Self.foodCorrelation, predicate: predicate)
+            for type in Self.foodTypes {
+                _ = try await store.deleteObjects(of: type, predicate: predicate)
+            }
+        }
+        if !waterDeletes.isEmpty {
+            let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                own, HKQuery.predicateForObjects(withMetadataKey: Meta.date, allowedValues: waterDeletes),
+            ])
+            _ = try await store.deleteObjects(of: Self.water, predicate: predicate)
+        }
+        if !saves.isEmpty {
+            try await store.save(saves)
+        }
+    }
+
+    private func correlation(for spec: FoodSampleSpec, timeZone: TimeZone) -> HKCorrelation? {
+        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: spec.meal, timeZone: timeZone)
+        let sampleMetadata: [String: Any] = [Meta.entry: spec.entryId, Meta.date: spec.date]
+        let samples: Set<HKSample> = Set(
+            spec.values.compactMap { key, value -> HKSample? in
+                guard let (identifier, unit) = Self.nutrientTypes[key] else { return nil }
+                return HKQuantitySample(
+                    type: HKQuantityType(identifier), quantity: HKQuantity(unit: unit, doubleValue: value), start: time,
+                    end: time, metadata: sampleMetadata)
+            })
+        guard !samples.isEmpty else { return nil }
+        let metadata: [String: Any] = [
+            HKMetadataKeyFoodType: spec.label,
+            HKMetadataKeySyncIdentifier: spec.entryId,
+            HKMetadataKeySyncVersion: NSNumber(value: spec.version),
+            Meta.entry: spec.entryId,
+            Meta.date: spec.date,
+            Meta.meal: spec.meal.rawValue,
+        ]
+        return HKCorrelation(type: Self.foodCorrelation, start: time, end: time, objects: samples, metadata: metadata)
+    }
+
+    private func waterSample(for spec: WaterSampleSpec, timeZone: TimeZone) -> HKQuantitySample {
+        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: nil, timeZone: timeZone)
+        return HKQuantitySample(
+            type: Self.water, quantity: HKQuantity(unit: .literUnit(with: .milli), doubleValue: spec.millilitres),
+            start: time, end: time,
+            metadata: [
+                HKMetadataKeySyncIdentifier: spec.syncIdentifier,
+                HKMetadataKeySyncVersion: NSNumber(value: spec.version),
+                Meta.date: spec.date,
+            ])
+    }
+
+    // MARK: Reads
+
+    func activity(date: IsoDate, timeZone: TimeZone) async throws -> HealthDayRequest {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let start = calendar.startOfDay(for: HealthSyncPlanner.sampleTime(date: date, meal: nil, timeZone: timeZone))
+        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        let range = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        return HealthDayRequest(
+            activeKcal: try await sum(.activeEnergyBurned, .kilocalorie(), range),
+            basalKcal: try await sum(.basalEnergyBurned, .kilocalorie(), range),
+            steps: try await sum(.stepCount, .count(), range),
+            weightKg: try await latest(.bodyMass, .gramUnit(with: .kilo), range))
+    }
+
+    private func sum(_ identifier: HKQuantityTypeIdentifier, _ unit: HKUnit, _ range: NSPredicate) async throws -> Double? {
+        let descriptor = HKStatisticsQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(identifier), predicate: range), options: .cumulativeSum)
+        do {
+            return try await descriptor.result(for: store)?.sumQuantity()?.doubleValue(for: unit)
+        } catch let error as HKError where error.code == .errorNoData {
+            return nil
+        }
+    }
+
+    private func latest(_ identifier: HKQuantityTypeIdentifier, _ unit: HKUnit, _ range: NSPredicate) async throws -> Double? {
+        let descriptor = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(identifier), predicate: range)],
+            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+        return try await descriptor.result(for: store).first?.quantity.doubleValue(for: unit)
+    }
+}

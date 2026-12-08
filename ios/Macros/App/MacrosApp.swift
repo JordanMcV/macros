@@ -3,13 +3,25 @@ import SwiftUI
 @main
 struct MacrosApp: App {
     @State private var app = AppModel.launchModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
                 .environment(app.diary)
+                .environment(app.health)
                 .task { await app.start() }
+        }
+        .onChange(of: scenePhase) { old, new in
+            switch new {
+            case .active where old == .background: Task { await app.becameActive() }
+            case .background: BackgroundRefresh.schedule()
+            default: break
+            }
+        }
+        .backgroundTask(.appRefresh(AppConfig.healthSyncTaskIdentifier)) {
+            await app.backgroundRefresh()
         }
     }
 }

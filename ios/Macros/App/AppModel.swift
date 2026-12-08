@@ -24,6 +24,9 @@ final class AppModel {
     let toasts = ToastCenter()
     let isSample: Bool
     @ObservationIgnored private(set) lazy var diary: DiaryStore = makeDiary()
+    @ObservationIgnored private(set) lazy var health = HealthSync(
+        api: api, store: HealthKitStore(), timeZone: { [unowned self] in self.timeZone }, today: { [unowned self] in self.today })
+    var showsHealthOnboarding = false
 
     init(api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false) {
         self.tokenStore = tokenStore
@@ -35,6 +38,7 @@ final class AppModel {
         let store = DiaryStore(api: api, toasts: toasts) { [unowned self] in self.today }
         store.onReachability = { [unowned self] in self.noteReachable($0) }
         store.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
+        store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
         return store
     }
 
@@ -61,9 +65,11 @@ final class AppModel {
 
     func refreshMe() async {
         do {
+            let wasSignedIn = phase == .signedIn
             me = try await api.me()
             reachable = true
             phase = .signedIn
+            if !wasSignedIn { await didSignIn() }
         } catch APIError.unauthenticated {
             tokenStore.delete()
             phase = .signedOut
@@ -115,5 +121,38 @@ final class AppModel {
         tokenStore.delete()
         me = nil
         phase = .signedOut
+    }
+
+    // MARK: Health
+
+    private func didSignIn() async {
+        #if DEBUG
+        if SampleScreen.current == .health { showsHealthOnboarding = true; return }
+        if isSample { return }
+        #endif
+        if health.needsOnboarding {
+            showsHealthOnboarding = true
+        } else {
+            await health.refreshAccess()
+            await health.syncAll()
+        }
+    }
+
+    // Return to the foreground: entries logged through Claude or the web show up, and reach Health.
+    func becameActive() async {
+        guard phase == .signedIn else {
+            if phase == .offline { await refreshMe() }
+            return
+        }
+        await diary.load(diary.selectedDate)
+        guard !isSample else { return }
+        await health.refreshAccess()
+        await health.syncAll()
+    }
+
+    func backgroundRefresh() async {
+        BackgroundRefresh.schedule()
+        guard phase == .signedIn || tokenStore.load() != nil, !isSample else { return }
+        await health.syncAll()
     }
 }

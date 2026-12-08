@@ -37,7 +37,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.macros.app.link
             CFBundleURLSchemes: [macros-app]
-        UIBackgroundModes: [fetch, processing]
+        UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [dev.macros.app.health-sync]
         LSApplicationQueriesSchemes: [tailscale]
     settings:
