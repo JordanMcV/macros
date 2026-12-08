@@ -1,0 +1,159 @@
+import Foundation
+import Testing
+@testable import Macros
+
+// A server with fixed days, for the sync engine.
+actor StubAPI: MacrosAPI {
+    var days: [IsoDate: Day] = [:]
+    var changedDates: [IsoDate] = []
+    private(set) var sinceValues: [String?] = []
+    private(set) var dayRequests: [IsoDate] = []
+    private(set) var healthDays: [IsoDate: HealthDayRequest] = [:]
+
+    func setDay(_ date: IsoDate, entries: [Entry], water: Double? = nil) {
+        let empty = MealSection(entries: [], totals: SampleTotals.zero)
+        var meals = DayMeals(breakfast: empty, lunch: empty, dinner: empty, snacks: empty)
+        for meal in Meal.allCases {
+            meals[meal] = MealSection(entries: entries.filter { $0.meal == meal }, totals: SampleTotals.zero)
+        }
+        days[date] = Day(
+            date: date, timeZone: "Europe/Dublin", meals: meals, totals: SampleTotals.zero, goal: nil, remaining: nil,
+            waterMl: water, exerciseKcal: nil, notes: nil, completed: false, editedAfterCompletion: false)
+    }
+
+    func setChanged(_ dates: [IsoDate]) { changedDates = dates }
+
+    func day(_ date: IsoDate) async throws -> Day {
+        dayRequests.append(date)
+        if let day = days[date] { return day }
+        setDay(date, entries: [])
+        return days[date]!
+    }
+
+    func changes(since: String?) async throws -> DiaryChanges {
+        sinceValues.append(since)
+        return DiaryChanges(dates: changedDates, now: "now-\(sinceValues.count)")
+    }
+
+    func putHealthDay(_ date: IsoDate, _ body: HealthDayRequest) async throws { healthDays[date] = body }
+
+    func me() async throws -> AppMe { fatalError() }
+    func revokeToken() async throws {}
+    func logFoods(_ body: LogFoodsRequest) async throws -> DiaryWriteResult { fatalError() }
+    func quickAdd(_ body: QuickAddRequest) async throws -> DiaryWriteResult { fatalError() }
+    func updateEntry(_ body: UpdateEntryRequest) async throws -> DiaryWriteResult { fatalError() }
+    func deleteEntries(_ body: DeleteEntriesRequest) async throws -> DiaryWriteResult { fatalError() }
+    func copyMeal(_ body: CopyMealRequest) async throws -> DiaryWriteResult { fatalError() }
+    func setDay(_ body: SetDayRequest) async throws -> SetDayResult { fatalError() }
+    func undo(_ body: UndoRequest) async throws -> DiaryWriteResult { fatalError() }
+    func logSavedMeal(_ body: LogSavedMealRequest) async throws -> DiaryWriteResult { fatalError() }
+    func createSavedMeal(_ body: CreateSavedMealRequest) async throws -> CreateSavedMealResult { fatalError() }
+    func searchFoods(_ text: String) async throws -> [Food] { [] }
+    func recentFoods() async throws -> [RecentFood] { [] }
+    func frequentFoods() async throws -> [RecentFood] { [] }
+    func myFoods() async throws -> [Food] { [] }
+    func savedMeals() async throws -> [SavedMeal] { [] }
+}
+
+enum SampleTotals {
+    static let zero: Totals = {
+        let zero = TotalSummary.complete(0)
+        return Totals(
+            entries: 0,
+            nutrients: NutrientTotals(
+                energyKcal: zero, energyKj: zero, fatG: zero, saturatesG: zero, carbohydrateG: zero, sugarsG: zero,
+                fibreG: zero, proteinG: zero, saltG: zero))
+    }()
+}
+
+@MainActor
+struct HealthSyncTests {
+    private let today = "2026-11-11"
+
+    private func makeSync(_ api: StubAPI, _ store: FakeHealthStore) -> (HealthSync, UserDefaults) {
+        let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        defaults.set(true, forKey: "health.enabled")
+        let today = self.today
+        let sync = HealthSync(
+            api: api, store: store, defaults: defaults, timeZone: { TimeZone(identifier: "Europe/Dublin")! },
+            today: { today })
+        return (sync, defaults)
+    }
+
+    @Test func firstRunBackfillsEveryDateAndThenAsksForChangesOnly() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let old = Dates.days(from: "2026-01-01", to: "2026-02-15")
+        for (index, date) in old.enumerated() { await api.setDay(date, entries: [makeEntry("e\(index)")]) }
+        await api.setChanged(old)
+        let (sync, defaults) = makeSync(api, store)
+
+        await sync.syncAll()
+
+        #expect(await store.food.count == old.count)
+        #expect(await store.applied.count >= 2)
+        #expect(sync.pendingDates.isEmpty)
+        #expect(sync.lastError == nil)
+        #expect(defaults.string(forKey: "health.changesNow") == "now-1")
+
+        await sync.syncAll()
+        #expect(await api.sinceValues == [nil, "now-1"])
+    }
+
+    @Test func anInterruptedRunKeepsTheDatesForTheNextRun() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        await api.setChanged(["2026-11-10"])
+        await store.setFailApply(true)
+        let (sync, defaults) = makeSync(api, store)
+
+        await sync.syncAll()
+        #expect(!sync.pendingDates.isEmpty)
+        #expect(sync.lastError != nil)
+        #expect(defaults.string(forKey: "health.changesNow") == nil)
+
+        await store.setFailApply(false)
+        await sync.syncAll()
+        #expect(sync.pendingDates.isEmpty)
+        #expect(await store.food["a"] != nil)
+    }
+
+    @Test func aWriteSyncsOnlyItsDates() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await api.setDay("2026-11-11", entries: [makeEntry("a")], water: 500)
+        let (sync, _) = makeSync(api, store)
+
+        await sync.sync(dates: ["2026-11-11"])
+
+        #expect(await api.dayRequests == ["2026-11-11"])
+        #expect(await store.water["2026-11-11"]?.millilitres == 500)
+    }
+
+    @Test func nothingRunsUntilHealthIsConnected() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let (sync, defaults) = makeSync(api, store)
+        defaults.set(false, forKey: "health.enabled")
+        let disabled = HealthSync(api: api, store: store, defaults: defaults, timeZone: { .current }, today: { "2026-11-11" })
+        _ = sync
+        await disabled.syncAll()
+        #expect(await api.sinceValues.isEmpty)
+    }
+
+    @Test func activityUploadsOnlyChangedDays() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await store.setActivity(today, HealthDayRequest(activeKcal: 320, basalKcal: 1650, steps: 8412, weightKg: nil))
+        let (sync, _) = makeSync(api, store)
+
+        await sync.uploadActivity()
+        #expect(await api.healthDays[today]?.steps == 8412)
+        #expect(await api.healthDays.count == HealthSync.activityDays)
+
+        await store.setActivity(today, HealthDayRequest(activeKcal: 400, basalKcal: 1650, steps: 9000, weightKg: 80))
+        await sync.uploadActivity()
+        #expect(await api.healthDays[today]?.weightKg == 80)
+    }
+}
