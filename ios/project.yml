@@ -1,0 +1,72 @@
+name: Macros
+options:
+  bundleIdPrefix: dev.macros
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Macros:
+    type: application
+    platform: iOS
+    sources:
+      - path: Macros
+        type: syncedFolder
+    entitlements:
+      path: Config/Macros.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: macros
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSHealthShareUsageDescription: macros reads active energy, resting energy, steps and weight, and shows them with your diary.
+        NSHealthUpdateUsageDescription: macros writes each diary entry and your water to Apple Health.
+        NSCameraUsageDescription: macros uses the camera to scan food barcodes.
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.macros.app.link
+            CFBundleURLSchemes: [macros-app]
+        UIBackgroundModes: [fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [dev.macros.app.health-sync]
+        LSApplicationQueriesSchemes: [tailscale]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.macros.app
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: true
+  MacrosTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MacrosTests
+        type: syncedFolder
+      - path: Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Macros
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.macros.app.tests
+        GENERATE_INFOPLIST_FILE: true
+schemes:
+  Macros:
+    build:
+      targets:
+        Macros: all
+        MacrosTests: [test]
+    test:
+      targets: [MacrosTests]
