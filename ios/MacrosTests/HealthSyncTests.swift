@@ -174,11 +174,20 @@ struct HealthSyncTests {
         await api.setChanged(old)
         await api.setRateLimit(after: 40, seconds: 7)
         var pauses: [Duration] = []
-        let (sync, defaults) = makeSync(api, store) { pauses.append($0) }
+        var waitingDuringPause = false
+        var sync: HealthSync!
+        let made = makeSync(api, store) {
+            pauses.append($0)
+            waitingDuringPause = sync.waiting
+        }
+        sync = made.0
+        let defaults = made.1
 
         await sync.syncAll()
 
         #expect(pauses == [.seconds(7)])
+        #expect(waitingDuringPause)
+        #expect(!sync.waiting)
         #expect(await store.food.count == old.count)
         #expect(sync.lastError == nil)
         #expect(sync.pendingDates.isEmpty)

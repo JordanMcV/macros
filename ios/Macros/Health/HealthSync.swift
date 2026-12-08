@@ -8,6 +8,7 @@ import Observation
 @Observable
 final class HealthSync {
     private(set) var running = false
+    private(set) var waiting = false
     private(set) var lastSync: Date?
     private(set) var progress: (done: Int, total: Int)?
     private(set) var lastError: String?
@@ -163,6 +164,8 @@ final class HealthSync {
                 try await sync(batch: batch, read: &read)
                 return
             } catch APIError.rateLimited(let seconds) where seconds <= Self.longestPause {
+                waiting = true
+                defer { waiting = false }
                 try await pause(.seconds(seconds))
             }
         }

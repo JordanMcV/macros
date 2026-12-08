@@ -67,7 +67,9 @@ struct SettingsScreen: View {
                 Button("Connect Apple Health") { Task { await health.connectHealth() } }
             } else {
                 LabeledContent("Last sync") {
-                    if health.running {
+                    if health.waiting {
+                        Text("Waiting to continue")
+                    } else if health.running {
                         Text("Syncing")
                     } else if let lastSync = health.lastSync {
                         Text(Format.lastSync(lastSync))
