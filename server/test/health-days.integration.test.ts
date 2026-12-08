@@ -87,6 +87,20 @@ describe.skipIf(!testDatabaseKind)(`Apple Health day metrics (${testDatabaseKind
     }
   });
 
+  it("clears a manual exercise value with null, so the Health value applies again", async () => {
+    const { app } = await linked();
+    await put(app, ACTIVITY);
+    expect((await setExercise(app, 250)).status).toBe(200);
+    const cleared = await app("/api/diary/set-day", {
+      body: { idempotency_key: idempotencyKey(), date: DATE, exercise_kcal: null },
+    });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    const day = (await app(`/api/diary/days/${DATE}`)).body;
+    expect(day.exercise_kcal).toBeNull();
+    expect(day.exercise_source).toBe("health");
+    expect(day.remaining.energy_kcal).toMatchObject({ exercise: 421, remaining: 2421 });
+  });
+
   it("gives null activity and no source for a day without values", async () => {
     const { app } = await linked();
     const day = (await app(`/api/diary/days/${DATE}`)).body;

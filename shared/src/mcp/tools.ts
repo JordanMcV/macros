@@ -316,7 +316,7 @@ export const copyMeal = {
 export const setDay = {
   name: "set_day",
   title: "Set day details",
-  description: `Set water, exercise calories, notes, or completion for a date. Values you send replace the stored ones; undo does not cover this tool. ${DATES} ${RETRY}`,
+  description: `Set water, exercise calories, notes, or completion for a date. Values you send replace the stored ones; exercise_kcal null clears a manual value so Apple Health active energy applies; undo does not cover this tool. ${DATES} ${RETRY}`,
   scope: "macros:write",
   annotations: write(true),
   inputSchema: z
@@ -325,7 +325,8 @@ export const setDay = {
       date: dateInput,
       time_zone: timeZone.optional(),
       water_ml: z.number().nonnegative().max(MAX_WATER_ML).optional(),
-      exercise_kcal: energyInput.optional(),
+      // null clears a manual value, so Apple Health active energy applies again.
+      exercise_kcal: energyInput.nullable().optional(),
       notes: boundedText(NOTES_MAX).nullable().optional(),
       completed: z.boolean().optional(),
     })
