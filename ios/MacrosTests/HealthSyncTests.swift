@@ -241,18 +241,6 @@ struct HealthSyncTests {
         #expect(sync.pendingDates.isEmpty)
     }
 
-    @Test func anUnlinkedTokenSignsOut() async {
-        let api = StubAPI()
-        await api.setFailWith(.unauthenticated)
-        let (sync, _) = makeSync(api, FakeHealthStore())
-        var signedOut = false
-        sync.onUnauthenticated = { signedOut = true }
-
-        await sync.syncAll()
-
-        #expect(signedOut)
-    }
-
     @Test func aDeleteInterruptedBetweenStepsFinishesOnTheNextRun() async {
         let api = StubAPI()
         let store = FakeHealthStore()

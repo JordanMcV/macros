@@ -24,7 +24,6 @@ final class HealthSync {
     private var queued: Set<IsoDate> = []
     private var fullSync: Task<Void, Never>?
     private var fullSyncAgain = false
-    var onUnauthenticated: (() -> Void)?
     var onTimeZone: ((String) -> Void)?
 
     private enum Key {
@@ -253,7 +252,6 @@ final class HealthSync {
         if error is CancellationError { return }
         if case .rateLimited = error as? APIError { return }
         lastError = ErrorText.describe(error)
-        if case .unauthenticated = error as? APIError { onUnauthenticated?() }
     }
 
     static func fingerprint(_ values: HealthDayRequest) -> String {

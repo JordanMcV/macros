@@ -44,13 +44,17 @@ final class AppModel {
         self.revoke = revoke
         self.isSample = isSample
         self.defaults = defaults
-        self.api = api ?? LiveAPI(token: { [tokenStore] in tokenStore.load() })
+        // Every 401 from any screen or the sync signs out, here.
+        let (unauthenticated, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        self.api = api ?? LiveAPI(onUnauthenticated: { signal.yield() }, token: { [tokenStore] in tokenStore.load() })
+        Task { [weak self] in
+            for await _ in unauthenticated { self?.handleUnauthenticated() }
+        }
     }
 
     private func makeDiary() -> DiaryStore {
         let store = DiaryStore(api: api, toasts: toasts) { [unowned self] in self.today }
         store.onReachability = { [unowned self] in self.noteReachable($0) }
-        store.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
         store.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
         return store
@@ -70,7 +74,6 @@ final class AppModel {
         let health = HealthSync(
             api: api, store: store, defaults: defaults, timeZone: { [unowned self] in self.timeZone },
             today: { [unowned self] in self.today })
-        health.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
         health.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         return health
     }

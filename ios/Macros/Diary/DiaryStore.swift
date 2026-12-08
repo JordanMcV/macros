@@ -29,7 +29,6 @@ final class DiaryStore {
     private let today: () -> IsoDate
     var onDatesChanged: ([IsoDate]) -> Void = { _ in }
     var onReachability: (Bool) -> Void = { _ in }
-    var onUnauthenticated: () -> Void = {}
     var onTimeZone: (String) -> Void = { _ in }
 
     init(api: any MacrosAPI, toasts: ToastCenter, today: @escaping () -> IsoDate) {
@@ -168,7 +167,6 @@ final class DiaryStore {
     private func report(_ error: Error) {
         switch error as? APIError {
         case .offline: onReachability(false)
-        case .unauthenticated: onUnauthenticated()
         default: break
         }
     }

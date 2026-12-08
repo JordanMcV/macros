@@ -1,10 +1,22 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import Macros
 
 struct LiveAPITests {
     private static let meBody = Data(#"{"user":{"id":"u","name":"Sam"},"token_id":"t","time_zone":"Europe/Dublin"}"#.utf8)
     private static let limited = Data(#"{"error":"rate_limited"}"#.utf8)
+
+    @Test func a401FromAnyRequestSignsOut() async {
+        let signals = Mutex(0)
+        let body = Data(#"{"error":"unauthenticated"}"#.utf8)
+        let stub = StubURLProtocol.api(onUnauthenticated: { signals.withLock { $0 += 1 } }) { _ in (401, [:], body) }
+
+        _ = try? await stub.api.searchFoods("oats")
+        _ = try? await stub.api.savedMeals()
+
+        #expect(signals.withLock { $0 } == 2)
+    }
 
     @Test func aCancelledRequestStopsWithoutARetry() async {
         let stub = StubURLProtocol.api { _ in (0, [:], Data()) }

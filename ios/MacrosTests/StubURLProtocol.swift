@@ -12,6 +12,7 @@ final class StubURLProtocol: URLProtocol {
     // A LiveAPI whose requests go to `handler`, with its own gate.
     static func api(
         defaults: UserDefaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!,
+        onUnauthenticated: @escaping @Sendable () -> Void = {},
         handler: @escaping Handler
     ) -> (api: LiveAPI, host: String, defaults: UserDefaults) {
         let host = "test-\(UUID().uuidString.lowercased()).invalid"
@@ -20,7 +21,7 @@ final class StubURLProtocol: URLProtocol {
         configuration.protocolClasses = [StubURLProtocol.self]
         let api = LiveAPI(
             baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: configuration),
-            gate: RequestGate(defaults: defaults), token: { "token" })
+            gate: RequestGate(defaults: defaults), onUnauthenticated: onUnauthenticated, token: { "token" })
         return (api, host, defaults)
     }
 

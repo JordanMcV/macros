@@ -82,6 +82,7 @@ final class LiveAPI: MacrosAPI {
     private let session: URLSession
     private let token: @Sendable () -> String?
     private let gate: RequestGate
+    private let onUnauthenticated: @Sendable () -> Void
 
     // No cookie store: a request with both a session cookie and a bearer token is refused.
     static let cookielessSession: URLSession = {
@@ -94,11 +95,12 @@ final class LiveAPI: MacrosAPI {
 
     init(
         baseURL: URL = AppConfig.serverURL, session: URLSession = LiveAPI.cookielessSession, gate: RequestGate = RequestGate(),
-        token: @escaping @Sendable () -> String?
+        onUnauthenticated: @escaping @Sendable () -> Void = {}, token: @escaping @Sendable () -> String?
     ) {
         self.baseURL = baseURL
         self.session = session
         self.gate = gate
+        self.onUnauthenticated = onUnauthenticated
         self.token = token
     }
 
@@ -217,6 +219,9 @@ final class LiveAPI: MacrosAPI {
         } catch APIError.rateLimited(let seconds) {
             gate.hold(seconds: seconds)
             throw APIError.rateLimited(retryAfter: seconds)
+        } catch APIError.unauthenticated {
+            onUnauthenticated()
+            throw APIError.unauthenticated
         }
     }
 
