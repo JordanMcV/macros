@@ -7,7 +7,6 @@ struct DayFooterView: View {
     let day: Day
     @Environment(DiaryStore.self) private var store
     @State private var notes = ""
-    @State private var savedNotes: String?
     @State private var busy = false
     @FocusState private var notesFocused: Bool
 
@@ -38,7 +37,7 @@ struct DayFooterView: View {
                 }
             }
         }
-        Section("Notes") {
+        Section {
             TextField("Notes", text: $notes, axis: .vertical)
                 .lineLimit(2...8)
                 .focused($notesFocused)
@@ -46,10 +45,15 @@ struct DayFooterView: View {
                 .onChange(of: notesFocused) { _, focused in
                     if !focused { saveNotes() }
                 }
+        } header: {
+            Text("Notes")
+        } footer: {
+            if store.failedNotes.contains(day.date) {
+                Text("Not saved.").foregroundStyle(Color.destructive)
+            }
         }
         .onAppear {
-            notes = day.notes ?? ""
-            savedNotes = day.notes
+            notes = store.unsavedNotes[day.date] ?? day.notes ?? ""
         }
         Section {
             if day.completed {
@@ -94,13 +98,8 @@ struct DayFooterView: View {
     }
 
     private func saveNotes() {
-        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let next: String? = trimmed.isEmpty ? nil : String(notes.prefix(2000))
-        guard next != savedNotes else { return }
-        savedNotes = next
-        Task {
-            await store.setDay(
-                SetDayRequest(date: day.date, notes: next.map { .set($0) } ?? .clear), message: "Notes saved.")
-        }
+        let text = notes
+        let date = day.date
+        Task { await store.saveNotes(text, date: date) }
     }
 }

@@ -60,7 +60,30 @@ actor StubAPI: MacrosAPI {
     func updateEntry(_ body: UpdateEntryRequest) async throws -> DiaryWriteResult { fatalError() }
     func deleteEntries(_ body: DeleteEntriesRequest) async throws -> DiaryWriteResult { fatalError() }
     func copyMeal(_ body: CopyMealRequest) async throws -> DiaryWriteResult { fatalError() }
-    func setDay(_ body: SetDayRequest) async throws -> SetDayResult { fatalError() }
+    private(set) var setDayBodies: [SetDayRequest] = []
+    private var setDayFailures = 0
+    func failSetDay(times: Int) { setDayFailures = times }
+
+    // Each call yields first, so a test can start another save while one is on the way.
+    func setDay(_ body: SetDayRequest) async throws -> SetDayResult {
+        setDayBodies.append(body)
+        await Task.yield()
+        if setDayFailures > 0 {
+            setDayFailures -= 1
+            throw APIError.offline
+        }
+        if days[body.date] == nil { setDay(body.date, entries: []) }
+        switch body.notes {
+        case .set(let text): days[body.date]!.notes = text
+        case .clear: days[body.date]!.notes = nil
+        case nil: break
+        }
+        let day = days[body.date]!
+        return SetDayResult(
+            operationId: "op", date: body.date, timeZone: day.timeZone, waterMl: day.waterMl, exerciseKcal: day.exerciseKcal,
+            completed: day.completed, editedAfterCompletion: false,
+            day: DaySummary(date: body.date, totals: day.totals, remaining: nil))
+    }
     func undo(_ body: UndoRequest) async throws -> DiaryWriteResult { fatalError() }
     func logSavedMeal(_ body: LogSavedMealRequest) async throws -> DiaryWriteResult { fatalError() }
     func createSavedMeal(_ body: CreateSavedMealRequest) async throws -> CreateSavedMealResult { fatalError() }

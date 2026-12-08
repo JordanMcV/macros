@@ -19,6 +19,10 @@ final class DiaryStore {
     private(set) var loadErrors: [IsoDate: Error] = [:]
     var selectedDate: IsoDate
     var addTarget: AddTarget?
+    // Notes the user wrote that the server does not have yet, by date.
+    private(set) var unsavedNotes: [IsoDate: String] = [:]
+    private(set) var failedNotes: Set<IsoDate> = []
+    private var notesInFlight: Set<IsoDate> = []
 
     let api: any MacrosAPI
     let toasts: ToastCenter
@@ -114,6 +118,30 @@ final class DiaryStore {
             let text = ErrorText.describe(error)
             toasts.show(text, isError: true)
             return text
+        }
+    }
+
+    // One notes save per date at a time. Text typed while one is on the way goes in the next save.
+    // A failed save keeps the text, and the next save sends it again.
+    func saveNotes(_ text: String, date: IsoDate) async {
+        unsavedNotes[date] = text
+        failedNotes.remove(date)
+        guard !notesInFlight.contains(date) else { return }
+        notesInFlight.insert(date)
+        defer { notesInFlight.remove(date) }
+        while let wanted = unsavedNotes[date] {
+            let trimmed = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
+            let next: String? = trimmed.isEmpty ? nil : String(wanted.prefix(2000))
+            if let day = days[date], day.notes == next {
+                unsavedNotes[date] = nil
+                return
+            }
+            let failed = await setDay(SetDayRequest(date: date, notes: next.map { .set($0) } ?? .clear), message: "Notes saved.")
+            if failed != nil {
+                failedNotes.insert(date)
+                return
+            }
+            if unsavedNotes[date] == wanted { unsavedNotes[date] = nil }
         }
     }
 
