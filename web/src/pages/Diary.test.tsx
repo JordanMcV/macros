@@ -347,6 +347,36 @@ describe("day view", () => {
     ]);
   });
 
+  it("sends an explicit 0 exercise on a day without a manual value, and nothing for a bare blur", async () => {
+    const day = makeDay(TODAY, {});
+    const fetch = diaryRoutes(day, {
+      "POST /api/diary/set-day": json({
+        operation_id: uid("op-day"),
+        date: TODAY,
+        time_zone: "Europe/Dublin",
+        water_ml: null,
+        exercise_kcal: 0,
+        completed: false,
+        edited_after_completion: false,
+        day: { date: TODAY, totals: day.totals, remaining: day.remaining },
+      }),
+    });
+    const { user } = renderApp(`/diary/${TODAY}`);
+
+    const field = await screen.findByLabelText("Exercise");
+    expect(field).toHaveValue(0);
+    await user.click(field);
+    await user.tab();
+    expect(fetch.find("POST", "/api/diary/set-day")).toHaveLength(0);
+
+    await user.clear(field);
+    await user.type(field, "0{Enter}");
+    await screen.findByText("Exercise saved.");
+    expect(fetch.find("POST", "/api/diary/set-day").map((call) => call.body)).toEqual([
+      { idempotency_key: expect.any(String), date: TODAY, exercise_kcal: 0 },
+    ]);
+  });
+
   it("says when a date has no goal", async () => {
     diaryRoutes(makeDay(TODAY, { entries: [OATS], goal: null }));
     renderApp(`/diary/${TODAY}`);

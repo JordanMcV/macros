@@ -760,6 +760,8 @@ const WATER_STEP_ML = 250;
 
 function DayFooter({ day }: { day: Day }) {
   const [exercise, setExercise] = useState(String(day.exercise_kcal ?? 0));
+  // The field shows 0 when there is no manual value; only typing in it sets one.
+  const exerciseEdited = useRef(false);
   const [notes, setNotes] = useState(day.notes ?? "");
   const exerciseId = useId();
   const notesId = useId();
@@ -769,11 +771,12 @@ function DayFooter({ day }: { day: Day }) {
   // the server ends at what the user last left, whatever order the answers come in. After an
   // ambiguous failure the server's value is unknown, so the next value always goes out.
   const fields = useRef({
+    // null: no manual value, so Apple Health active energy may apply. An explicit 0 differs from it.
     exercise_kcal: {
-      saved: day.exercise_kcal ?? 0,
-      desired: day.exercise_kcal ?? 0,
+      saved: day.exercise_kcal ?? null,
+      desired: day.exercise_kcal ?? null,
       inFlight: false,
-    } as Field<number>,
+    } as Field<number | null>,
     notes: { saved: day.notes ?? null, desired: day.notes ?? null, inFlight: false } as Field<string | null>,
   });
   const setDay = useDiaryWrite<SetDayRequest, SetDayResult>({
@@ -812,7 +815,7 @@ function DayFooter({ day }: { day: Day }) {
   }
   const saveExercise = () => {
     const value = Number(exercise);
-    if (exercise.trim() === "" || !(value >= 0)) return;
+    if (!exerciseEdited.current || exercise.trim() === "" || !(value >= 0)) return;
     fields.current.exercise_kcal.desired = value;
     send("exercise_kcal");
   };
@@ -849,7 +852,10 @@ function DayFooter({ day }: { day: Day }) {
             min={0}
             max={10000}
             value={exercise}
-            onChange={(event) => setExercise(event.target.value)}
+            onChange={(event) => {
+              exerciseEdited.current = true;
+              setExercise(event.target.value);
+            }}
             onBlur={saveExercise}
             onKeyDown={(event) => {
               if (event.key === "Enter") saveExercise();
