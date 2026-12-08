@@ -209,19 +209,24 @@ final class HealthKitStore: HealthStoring {
         calendar.timeZone = timeZone
         let start = calendar.startOfDay(for: HealthSyncPlanner.sampleTime(date: date, meal: nil, timeZone: timeZone))
         let end = calendar.date(byAdding: .day, value: 1, to: start)!
-        let range = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        // Every sample that overlaps the day; the collection query counts only the part of a
+        // sample that falls in the day, so a walk over midnight is split between the two days.
+        let range = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
         return HealthDayRequest(
-            activeKcal: try await sum(.activeEnergyBurned, .kilocalorie(), range),
-            basalKcal: try await sum(.basalEnergyBurned, .kilocalorie(), range),
-            steps: try await sum(.stepCount, .count(), range),
+            activeKcal: try await sum(.activeEnergyBurned, .kilocalorie(), range, day: start),
+            basalKcal: try await sum(.basalEnergyBurned, .kilocalorie(), range, day: start),
+            steps: try await sum(.stepCount, .count(), range, day: start),
             weightKg: try await latest(.bodyMass, .gramUnit(with: .kilo), range))
     }
 
-    private func sum(_ identifier: HKQuantityTypeIdentifier, _ unit: HKUnit, _ range: NSPredicate) async throws -> Double? {
-        let descriptor = HKStatisticsQueryDescriptor(
-            predicate: .quantitySample(type: HKQuantityType(identifier), predicate: range), options: .cumulativeSum)
+    private func sum(
+        _ identifier: HKQuantityTypeIdentifier, _ unit: HKUnit, _ range: NSPredicate, day start: Date
+    ) async throws -> Double? {
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(identifier), predicate: range), options: .cumulativeSum,
+            anchorDate: start, intervalComponents: DateComponents(day: 1))
         do {
-            return try await descriptor.result(for: store)?.sumQuantity()?.doubleValue(for: unit)
+            return try await descriptor.result(for: store).statistics(for: start)?.sumQuantity()?.doubleValue(for: unit)
         } catch let error as HKError where error.code == .errorNoData {
             return nil
         }
