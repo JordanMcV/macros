@@ -60,24 +60,26 @@ struct DaySummaryView: View {
                     .font(.system(size: 52, weight: .bold))
                     .kerning(-1.2)
                     .monospacedDigit()
-                Text("kcal eaten")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text("eaten")
                     .foregroundStyle(.secondary)
             }
-            HStack(spacing: 4) {
-                Text("No goal for this date.")
-                Button("Set a goal", action: onSetGoal)
-                    .buttonStyle(.borderless)
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            Text("No goal for this date. [Set a goal](macros-app://goals) to see what remains.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .environment(\.openURL, OpenURLAction { _ in
+                    onSetGoal()
+                    return .handled
+                })
         }
     }
 
     private func totalText(_ total: TotalSummary) -> String {
         switch total {
-        case .complete(let value): Format.kcal(value)
-        case .atLeast(let value, _): "≥ \(Format.kcal(value))"
-        case .unknown: "?"
+        case .complete(let value): "\(Format.kcal(value)) kcal"
+        case .atLeast(let value, _): "at least \(Format.kcal(value)) kcal"
+        case .unknown: "unknown"
         }
     }
 }
