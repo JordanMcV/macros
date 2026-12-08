@@ -55,7 +55,7 @@ struct OfflineView: View {
     private static let tailscale = URL(string: "tailscale://")!
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    @State private var hasTailscale = false
+    @State private var tailscaleMissing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -71,9 +71,13 @@ struct OfflineView: View {
             }
             Spacer()
             VStack(spacing: 12) {
-                if hasTailscale {
-                    Button { openURL(Self.tailscale) } label: { buttonText("Open Tailscale") }
-                        .buttonStyle(.glassProminent)
+                if !tailscaleMissing {
+                    Button {
+                        openURL(Self.tailscale) { opened in tailscaleMissing = !opened }
+                    } label: {
+                        buttonText("Open Tailscale")
+                    }
+                    .buttonStyle(.glassProminent)
                     Button(action: retry) { buttonText("Try again") }
                         .buttonStyle(.glass)
                 } else {
@@ -86,7 +90,6 @@ struct OfflineView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appBackground)
-        .onAppear { hasTailscale = UIApplication.shared.canOpenURL(Self.tailscale) }
     }
 
     private func retry() {

@@ -39,7 +39,6 @@ targets:
             CFBundleURLSchemes: [macros-app]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [dev.macros.app.health-sync]
-        LSApplicationQueriesSchemes: [tailscale]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.macros.app

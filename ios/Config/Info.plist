@@ -35,10 +35,6 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>tailscale</string>
-	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>macros uses the camera to scan food barcodes.</string>
 	<key>NSHealthShareUsageDescription</key>
