@@ -1,12 +1,14 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import {
+  appTokens,
   auditEvents,
   dayRecords,
   diaryEntries,
   foodServings,
   foods,
   goals,
+  healthDayMetrics,
   healthTokens,
   oauthGrants,
   passkey,
@@ -125,6 +127,34 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
       .from(healthTokens)
       .where(eq(healthTokens.userId, userId))
       .orderBy(asc(healthTokens.createdAt), asc(healthTokens.id)),
+  // Linked iPhones, revoked ones too. Never the token or its digest.
+  app_tokens: (db, userId) =>
+    db
+      .select({
+        id: appTokens.id,
+        device_name: appTokens.deviceName,
+        created_at: appTokens.createdAt,
+        last_used_at: appTokens.lastUsedAt,
+        revoked_at: appTokens.revokedAt,
+      })
+      .from(appTokens)
+      .where(eq(appTokens.userId, userId))
+      .orderBy(asc(appTokens.createdAt), asc(appTokens.id)),
+  // The activity the iPhone app read from Apple Health.
+  health_day_metrics: (db, userId) =>
+    db
+      .select({
+        id: healthDayMetrics.localDate,
+        local_date: healthDayMetrics.localDate,
+        active_kcal: healthDayMetrics.activeKcal,
+        basal_kcal: healthDayMetrics.basalKcal,
+        steps: healthDayMetrics.steps,
+        weight_kg: healthDayMetrics.weightKg,
+        updated_at: healthDayMetrics.updatedAt,
+      })
+      .from(healthDayMetrics)
+      .where(eq(healthDayMetrics.userId, userId))
+      .orderBy(asc(healthDayMetrics.localDate)),
   goals: (db, userId) =>
     db
       .select({

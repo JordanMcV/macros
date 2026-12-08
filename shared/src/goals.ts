@@ -38,6 +38,19 @@ export function balance(goal: number, food: number, exercise: number): number {
   return goal - food + exercise;
 }
 
+export type ExerciseSource = "manual" | "health";
+
+// The exercise calories a day credits: the manual value when the user set one (0 included), else
+// the active energy that the iPhone app read from Apple Health, else none.
+export function effectiveExercise(
+  manualKcal: number | null | undefined,
+  activeKcal: number | null | undefined,
+): { kcal: number; source: ExerciseSource | null } {
+  if (manualKcal != null) return { kcal: manualKcal, source: "manual" };
+  if (activeKcal != null) return { kcal: activeKcal, source: "health" };
+  return { kcal: 0, source: null };
+}
+
 // Display values, rounded once from unrounded inputs. Exercise adds to energy only; macro targets do
 // not grow with exercise.
 export function remaining(goal: Goal | null, totals: Totals, exerciseKcal: number): Remaining | null {

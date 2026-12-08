@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { normaliseSearchText } from "@macros/shared";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { collectExport, csvCell, renderExport } from "../src/accounts/export.ts";
-import { foods, healthTokens, user, userProfiles } from "../src/db/schema.ts";
+import { appTokens, foods, healthDayMetrics, healthTokens, user, userProfiles } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { foodService } from "../src/foods/service.ts";
 import { goalService } from "../src/goals/service.ts";
@@ -166,6 +167,50 @@ describe.skipIf(!testDatabaseKind)(`account export of the diary (${testDatabaseK
     expect(data.custom_food_servings).toMatchObject([
       { food_id: people.alice.foodId, label: "+1 bar", grams: 35 },
     ]);
+  });
+
+  it("exports linked iPhones and their Health activity, never the app token's digest", async () => {
+    const userId = people.alice.scope.userId;
+    const digest = "e".repeat(64);
+    await database.db
+      .insert(appTokens)
+      .values({ userId, tokenDigest: digest, deviceName: "Alice's iPhone", authEpoch: 0 });
+    await database.db.insert(healthDayMetrics).values({
+      userId,
+      localDate: "2026-10-26",
+      activeKcal: 300,
+      basalKcal: 1500,
+      steps: 8000,
+      weightKg: null,
+    });
+    try {
+      const data = await collectExport(database.db, userId);
+      expect(data.app_tokens).toEqual([
+        {
+          id: expect.any(String),
+          device_name: "Alice's iPhone",
+          created_at: expect.any(Date),
+          last_used_at: null,
+          revoked_at: null,
+        },
+      ]);
+      expect(data.health_day_metrics).toEqual([
+        {
+          id: "2026-10-26",
+          local_date: "2026-10-26",
+          active_kcal: 300,
+          basal_kcal: 1500,
+          steps: 8000,
+          weight_kg: null,
+          updated_at: expect.any(Date),
+        },
+      ]);
+      for (const format of ["json", "csv"] as const) expect(renderExport(data, format)).not.toContain(digest);
+      expect((await collectExport(database.db, people.bob.scope.userId)).app_tokens).toEqual([]);
+    } finally {
+      await database.db.delete(appTokens).where(eq(appTokens.userId, userId));
+      await database.db.delete(healthDayMetrics).where(eq(healthDayMetrics.userId, userId));
+    }
   });
 
   it("exports each day's Health claim and the Health token metadata, never the token or its digest", async () => {

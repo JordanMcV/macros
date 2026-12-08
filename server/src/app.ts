@@ -9,6 +9,7 @@ import { diaryRoutes } from "./api/diary.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
 import { healthClaimRoutes, healthRoutes } from "./api/health.ts";
+import { healthDayRoutes } from "./api/health-days.ts";
 import { reportRoutes } from "./api/reports.ts";
 import { savedMealRoutes } from "./api/saved-meals.ts";
 import { settleExchange } from "./auth/grants.ts";
@@ -143,6 +144,7 @@ export function createPublicApp(deps: AppDeps) {
   app.route("/", healthRoutes(deps));
   app.route("/", healthClaimRoutes(deps));
   app.route("/", appRoutes(deps));
+  app.route("/", healthDayRoutes(deps));
   mountSpa(app, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));

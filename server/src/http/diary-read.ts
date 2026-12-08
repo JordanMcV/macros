@@ -1,5 +1,6 @@
 import {
   addDays,
+  effectiveExercise,
   type getDay,
   goalForDate,
   mcpSchemas,
@@ -80,7 +81,7 @@ async function readDayWith<X>(
   }
   // One snapshot: the entries, the day record, and the goals come from the same moment, and the
   // meal totals, the day totals, and remaining are all computed from those same rows.
-  const { entries, record, goals, more } = await deps.db.transaction(
+  const { entries, record, metrics, goals, more } = await deps.db.transaction(
     async (tx) => {
       const data = dataFor(tx, deps.scope);
       const entries = await data.entries.listForDates(date, date);
@@ -88,6 +89,7 @@ async function readDayWith<X>(
       return {
         entries,
         record,
+        metrics: await data.healthMetrics.get(date),
         goals: await data.goals.list(),
         more: await extra(tx, date, entries, record),
       };
@@ -111,6 +113,7 @@ async function readDayWith<X>(
     }),
   ) as DayOutput["meals"];
   const totals = sumNutrients(entries.map(nutrientsOf));
+  const exercise = effectiveExercise(record?.exerciseKcal, metrics?.activeKcal);
   const day: DayOutput = {
     date,
     time_zone,
@@ -124,9 +127,18 @@ async function readDayWith<X>(
           fat_g: goal.fat_g,
         }
       : null,
-    remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
+    remaining: remaining(goal, totals, exercise.kcal),
     water_ml: record?.waterMl ?? null,
     exercise_kcal: record?.exerciseKcal ?? null,
+    exercise_source: exercise.source,
+    activity: metrics
+      ? {
+          active_kcal: metrics.activeKcal,
+          basal_kcal: metrics.basalKcal,
+          steps: metrics.steps,
+          weight_kg: metrics.weightKg,
+        }
+      : null,
     notes: record?.notes ?? null,
     completed: record?.completedAt != null,
     edited_after_completion: record?.editedAfterCompletion ?? false,

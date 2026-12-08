@@ -484,7 +484,7 @@ const mealSection = z.object({ entries: z.array(entry), totals });
 export const getDay = {
   name: "get_day",
   title: "Get a diary day",
-  description: `Read one day: entries by meal, totals with completeness, goal, remaining, water, exercise, and notes. A total marked at_least has entries whose value is unknown. ${DATES} ${UNTRUSTED}`,
+  description: `Read one day: entries by meal, totals with completeness, goal, remaining, water, exercise, notes, and Apple Health activity. Remaining credits the manual exercise_kcal when set, else Apple Health active energy; exercise_source says which. A total marked at_least has entries whose value is unknown. ${DATES} ${UNTRUSTED}`,
   scope: "macros:read",
   annotations: read(),
   inputSchema: z.strictObject({ date: dateInput, time_zone: timeZone.optional() }),
@@ -502,6 +502,15 @@ export const getDay = {
     remaining,
     water_ml: z.number().nonnegative().nullable(),
     exercise_kcal: z.number().nonnegative().nullable(),
+    exercise_source: z.enum(["manual", "health"]).nullable(),
+    activity: z
+      .object({
+        active_kcal: z.number().nonnegative().nullable(),
+        basal_kcal: z.number().nonnegative().nullable(),
+        steps: z.number().nonnegative().nullable(),
+        weight_kg: z.number().nonnegative().nullable(),
+      })
+      .nullable(),
     notes: boundedText(NOTES_MAX).nullable(),
     completed: z.boolean(),
     edited_after_completion: z.boolean(),

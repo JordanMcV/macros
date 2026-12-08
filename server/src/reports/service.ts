@@ -3,6 +3,7 @@ import {
   type DayAdherence,
   dayAdherence,
   dayCount,
+  effectiveExercise,
   getSummary,
   goalForDate,
   isLogged,
@@ -74,9 +75,10 @@ export function reportService(deps: ReportServiceDeps) {
       }
 
       const data = dataFor(db, scope);
-      const [entries, records, goalRows] = await Promise.all([
+      const [entries, records, metricRows, goalRows] = await Promise.all([
         data.entries.listForDates(from.value.date, to.value.date),
         data.days.listForDates(from.value.date, to.value.date),
+        data.healthMetrics.listForDates(from.value.date, to.value.date),
         data.goals.list(),
       ]);
       const goals = goalRows.map(toRow);
@@ -85,6 +87,7 @@ export function reportService(deps: ReportServiceDeps) {
         byDate.set(entry.localDate, [...(byDate.get(entry.localDate) ?? []), entry]);
       }
       const recordByDate = new Map(records.map((record) => [record.localDate, record]));
+      const metricsByDate = new Map(metricRows.map((row) => [row.localDate, row]));
 
       const days: PeriodDay[] = [];
       // By count, not by date comparison: the day after 9999-12-31 does not exist.
@@ -95,7 +98,7 @@ export function reportService(deps: ReportServiceDeps) {
           date,
           totals: sumNutrients((byDate.get(date) ?? []).map(nutrientsOf)),
           completed: Boolean(record?.completedAt),
-          exercise_kcal: record?.exerciseKcal ?? 0,
+          exercise_kcal: effectiveExercise(record?.exerciseKcal, metricsByDate.get(date)?.activeKcal).kcal,
         });
       }
 

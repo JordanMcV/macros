@@ -122,6 +122,8 @@ export function makeDay(date: string, options: DayOptions = {}): Day {
     remaining: remaining(goal as Goal | null, totals, exercise),
     water_ml: options.water_ml ?? null,
     exercise_kcal: options.exercise_kcal ?? null,
+    exercise_source: options.exercise_kcal == null ? null : "manual",
+    activity: null,
     notes: options.notes ?? null,
     completed: options.completed ?? false,
     edited_after_completion: options.edited_after_completion ?? false,

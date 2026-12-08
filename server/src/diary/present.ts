@@ -1,4 +1,5 @@
 import {
+  effectiveExercise,
   type Goal,
   goalForDate,
   type mcpSchemas,
@@ -124,9 +125,10 @@ export function presentTotals(totals: Totals): DayOutput["totals"] {
 
 // Totals with completeness and remaining against the goal in force on that date (SDD 14).
 export async function summariseDay(data: DataAccess, date: string): Promise<DayOutput> {
-  const [entries, record, goals] = await Promise.all([
+  const [entries, record, metrics, goals] = await Promise.all([
     data.entries.listForDates(date, date),
     data.days.get(date),
+    data.healthMetrics.get(date),
     data.goals.list(),
   ]);
   const totals = sumNutrients(entries.map(nutrientsOf));
@@ -134,7 +136,7 @@ export async function summariseDay(data: DataAccess, date: string): Promise<DayO
   return {
     date,
     totals: presentTotals(totals),
-    remaining: remaining(goal, totals, record?.exerciseKcal ?? 0),
+    remaining: remaining(goal, totals, effectiveExercise(record?.exerciseKcal, metrics?.activeKcal).kcal),
   };
 }
 
