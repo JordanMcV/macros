@@ -32,13 +32,13 @@ struct DiaryStoreTests {
         let store = makeStore(api)
         await store.load(date)
 
-        async let first: Void = store.saveNotes("A", date: date)
-        async let second: Void = store.saveNotes("AB", date: date)
-        _ = await (first, second)
-        while store.unsavedNotes[date] != nil { await Task.yield() }
+        let first = Task { await store.saveNotes("A", date: date) }
+        while await api.setDayBodies.isEmpty { await Task.yield() }
+        await store.saveNotes("AB", date: date)
+        await first.value
 
         let sent = await api.setDayBodies.map(\.notes)
-        #expect(sent.last == .set("AB"))
+        #expect(sent == [.set("A"), .set("AB")])
         #expect(store.days[date]?.notes == "AB")
     }
 }
