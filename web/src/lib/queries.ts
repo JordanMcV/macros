@@ -17,6 +17,7 @@ export const queries = {
   account: queryOptions({ queryKey: ["account", "me"], queryFn: api.account }),
   passkeys: queryOptions({ queryKey: ["account", "passkeys"], queryFn: api.passkeys }),
   grants: queryOptions({ queryKey: ["account", "grants"], queryFn: api.grants }),
+  appTokens: queryOptions({ queryKey: ["account", "app-tokens"], queryFn: api.appTokens }),
 
   day: (date: string) =>
     queryOptions({ queryKey: ["diary", "day", date], queryFn: () => diaryApi.day(date) }),

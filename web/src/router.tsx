@@ -21,6 +21,7 @@ import { parseSearch, stringifySearch } from "./lib/search.ts";
 import { ToastProvider } from "./lib/writes.tsx";
 import { AccountPage } from "./pages/Account.tsx";
 import { AddFoodPage } from "./pages/AddFood.tsx";
+import { AppLinkPage } from "./pages/AppLink.tsx";
 import { ConsentPage } from "./pages/Consent.tsx";
 import { DiaryPage } from "./pages/Diary.tsx";
 import { ErrorPage } from "./pages/Error.tsx";
@@ -142,6 +143,16 @@ const linkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/link",
   component: RedeemPage,
+});
+
+// The iPhone app's sign-in sheet opens here. Sign-in comes back with the same query.
+const appLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/app/link",
+  beforeLoad: ({ context, location }) => requireSession(context, location.href),
+  component: function AppLinkRoute() {
+    return <AppLinkPage search={useLocation().searchStr} />;
+  },
 });
 
 const accountRoute = createRoute({
@@ -290,6 +301,7 @@ const routeTree = rootRoute.addChildren([
   consentRoute,
   linkRoute,
   errorRoute,
+  appLinkRoute,
   accountRoute,
   diaryTodayRoute,
   diaryDayRoute,

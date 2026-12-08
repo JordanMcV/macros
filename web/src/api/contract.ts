@@ -95,7 +95,13 @@ export interface GrantList {
 // "<action>:<target>" for 2 minutes. The protected request carries the assertion itself as step_up,
 // and the server consumes the challenge in the same transaction as the action. Protected requests
 // answer 403 step_up_required without an assertion and 403 step_up_failed when it does not verify.
-export type StepUpAction = "device_link.create" | "passkey.remove" | "grant.revoke" | "export";
+export type StepUpAction =
+  | "device_link.create"
+  | "passkey.remove"
+  | "grant.revoke"
+  | "export"
+  | "app_link.create"
+  | "app_token.revoke";
 
 export interface StepUpOptionsResponse {
   options: PublicKeyCredentialRequestOptionsJSON;
@@ -117,3 +123,27 @@ export interface IssuedLink {
 // filename="macros-export-<date>.<format>". Action "export", no target. 400 invalid_request for
 // another format.
 export type ExportFormat = "json" | "csv";
+
+// --- iPhone app (server/src/api/app.ts) ---
+
+// POST /api/app/link-codes { challenge, state, step_up } -> 201. Action "app_link.create", no
+// target. The redirect is macros-app://link?code=<code>&state=<state>. 409 app_token_limit when
+// the user has 3 linked iPhones. 400 invalid_request for a bad challenge or state.
+export interface AppLinkCode {
+  redirect: string;
+}
+
+export interface AppToken {
+  id: string;
+  device_name: string;
+  created_at: IsoDateTime;
+  last_used_at: IsoDateTime | null;
+}
+
+// GET /api/account/app-tokens. Live tokens, oldest first.
+export interface AppTokenList {
+  app_tokens: AppToken[];
+}
+
+// POST /api/account/app-tokens/:id/revoke { step_up } -> { revoked: true }.
+// Target: the token id. 404 not_found.

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
-import type { ExportFormat, Grant, Passkey } from "../api/contract.ts";
+import type { AppToken, ExportFormat, Grant, Passkey } from "../api/contract.ts";
 import { AppShell } from "../components/AppShell.tsx";
 import { CirclePlusIcon, DownloadIcon, PhoneIcon } from "../components/icons.tsx";
 import { ErrorMessage, IssuedLinkBox, Loading, SuccessMessage } from "../components/ui.tsx";
@@ -153,24 +153,41 @@ function grantLine(grant: Grant) {
   return grant.last_used_at ? `${connected} · last used ${timeAgo(grant.last_used_at)}` : connected;
 }
 
+function appTokenLine(token: AppToken) {
+  const linked = `${token.device_name} · Linked ${formatDate(token.created_at)}`;
+  return token.last_used_at ? `${linked} · last used ${timeAgo(token.last_used_at)}` : linked;
+}
+
 function ConnectedAppsSection() {
   const queryClient = useQueryClient();
   const grants = useQuery(queries.grants);
+  const appTokens = useQuery(queries.appTokens);
   const heading = useRef<HTMLHeadingElement>(null);
   const [feedback, setFeedback] = useState<Feedback>();
+  const disconnected = async (message: string) => {
+    setFeedback({ ok: message });
+    // The focused Disconnect button goes with the app.
+    focusElement(heading.current);
+    await queryClient.invalidateQueries({ queryKey: queries.grants.queryKey });
+    await queryClient.invalidateQueries({ queryKey: queries.appTokens.queryKey });
+  };
   const revoke = useMutation({
     mutationFn: (grant: Grant) =>
       withStepUp("grant.revoke", grant.id, (stepUp) => api.revokeGrant(grant.id, stepUp)),
     onMutate: () => setFeedback(undefined),
     onError: (error) => setFeedback(failed(error)),
-    onSuccess: async (_, grant) => {
-      setFeedback({ ok: `Disconnected ${clientLabel(grant.client_id, grant.client_name)}.` });
-      // The focused Disconnect button goes with the app.
-      focusElement(heading.current);
-      await queryClient.invalidateQueries({ queryKey: queries.grants.queryKey });
-    },
+    onSuccess: (_, grant) => disconnected(`Disconnected ${clientLabel(grant.client_id, grant.client_name)}.`),
   });
+  const revokeApp = useMutation({
+    mutationFn: (token: AppToken) =>
+      withStepUp("app_token.revoke", token.id, (stepUp) => api.revokeAppToken(token.id, stepUp)),
+    onMutate: () => setFeedback(undefined),
+    onError: (error) => setFeedback(failed(error)),
+    onSuccess: (_, token) => disconnected(`Disconnected the iPhone app on ${token.device_name}.`),
+  });
+  const busy = revoke.isPending || revokeApp.isPending;
   const list = grants.data?.grants ?? [];
+  const phones = appTokens.data?.app_tokens ?? [];
 
   return (
     <section aria-labelledby="apps-title" className="section">
@@ -179,15 +196,34 @@ function ConnectedAppsSection() {
           Connected apps
         </h2>
       </div>
-      {grants.isPending && <Loading />}
+      {(grants.isPending || appTokens.isPending) && <Loading />}
       {grants.isError && <ErrorMessage>{describeError(grants.error)}</ErrorMessage>}
-      {grants.isSuccess && list.length === 0 && (
+      {appTokens.isError && <ErrorMessage>{describeError(appTokens.error)}</ErrorMessage>}
+      {grants.isSuccess && appTokens.isSuccess && list.length === 0 && phones.length === 0 && (
         <p className="group group--padded muted">
           No apps are connected. Connect one from Claude or ChatGPT.
         </p>
       )}
-      {list.length > 0 && (
+      {list.length + phones.length > 0 && (
         <ul className="group">
+          {phones.map((token) => (
+            <li key={token.id} className="group-row">
+              <span className="group-row__text">
+                <span>iPhone app</span>
+                <span className="group-row__sub">{appTokenLine(token)}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn--danger-text"
+                aria-label={`Disconnect the iPhone app on ${token.device_name}, linked ${formatDate(token.created_at)}`}
+                disabled={busy}
+                aria-busy={revokeApp.isPending && revokeApp.variables?.id === token.id}
+                onClick={() => revokeApp.mutate(token)}
+              >
+                Disconnect
+              </button>
+            </li>
+          ))}
           {list.map((grant) => {
             const name = clientLabel(grant.client_id, grant.client_name);
             return (
@@ -202,7 +238,7 @@ function ConnectedAppsSection() {
                   type="button"
                   className="btn btn--danger-text"
                   aria-label={`Disconnect ${name}, connected ${formatDate(grant.created_at)}`}
-                  disabled={revoke.isPending}
+                  disabled={busy}
                   aria-busy={revoke.isPending && revoke.variables?.id === grant.id}
                   onClick={() => revoke.mutate(grant)}
                 >

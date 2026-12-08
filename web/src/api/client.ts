@@ -1,5 +1,7 @@
 import type {
   Account,
+  AppLinkCode,
+  AppTokenList,
   ConsentRequest,
   ExportFormat,
   GrantList,
@@ -56,6 +58,11 @@ export const api = {
     request<{ removed: true }>("POST", `/api/account/passkeys/${enc(id)}/remove`, { step_up: stepUp }),
   revokeGrant: (id: string, stepUp: AuthenticationResponseJSON) =>
     request<{ revoked: true }>("POST", `/api/account/grants/${enc(id)}/revoke`, { step_up: stepUp }),
+  appTokens: () => request<AppTokenList>("GET", "/api/account/app-tokens"),
+  revokeAppToken: (id: string, stepUp: AuthenticationResponseJSON) =>
+    request<{ revoked: true }>("POST", `/api/account/app-tokens/${enc(id)}/revoke`, { step_up: stepUp }),
+  createAppLinkCode: (challenge: string, state: string, stepUp: AuthenticationResponseJSON) =>
+    request<AppLinkCode>("POST", "/api/app/link-codes", { challenge, state, step_up: stepUp }),
   exportData: async (format: ExportFormat, stepUp: AuthenticationResponseJSON) => {
     const response = await send("POST", "/api/account/export", { format, step_up: stepUp });
     const disposition = response.headers.get("content-disposition") ?? "";

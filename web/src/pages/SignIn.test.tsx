@@ -24,6 +24,7 @@ const accountRoutes = {
     ],
   }),
   "GET /api/account/grants": json({ grants: [] }),
+  "GET /api/account/app-tokens": json({ app_tokens: [] }),
   "GET /api/goals": json(GOALS),
 };
 

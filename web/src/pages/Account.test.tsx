@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Grant, Passkey } from "../api/contract.ts";
+import type { AppToken, Grant, Passkey } from "../api/contract.ts";
 import { browser } from "../lib/browser.ts";
 import { GOALS } from "../test/diary.ts";
 import { json, mockFetch } from "../test/fetch.ts";
@@ -35,6 +35,15 @@ const GRANTS: Grant[] = [
   },
 ];
 
+const APP_TOKENS: AppToken[] = [
+  {
+    id: "a1",
+    device_name: "Jordan's iPhone",
+    created_at: "2026-12-01T10:00:00Z",
+    last_used_at: null,
+  },
+];
+
 const ASSERTION = { id: "assertion", type: "public-key" };
 const DEVICE_LINK = {
   url: "https://macros.test/link#code=device-code",
@@ -46,6 +55,7 @@ function accountRoutes(overrides = {}) {
     "GET /api/account": json(ACCOUNT),
     "GET /api/account/passkeys": json({ passkeys: PASSKEYS }),
     "GET /api/account/grants": json({ grants: GRANTS }),
+    "GET /api/account/app-tokens": json({ app_tokens: APP_TOKENS }),
     "POST /api/account/step-up": json({ options: { challenge: "s1" } }),
     "GET /api/goals": json(GOALS),
     ...overrides,
@@ -191,6 +201,35 @@ describe("account page", () => {
       target: "g1",
     });
     expect(fetch.find("POST", "/api/account/grants/g1/revoke")[0]?.body).toEqual({ step_up: ASSERTION });
+  });
+
+  it("lists the iPhone app with its device name", async () => {
+    accountRoutes();
+    renderApp("/account");
+
+    const apps = within(await screen.findByRole("region", { name: "Connected apps" }));
+    expect(await apps.findByText("iPhone app")).toBeInTheDocument();
+    expect(apps.getByText("Jordan's iPhone · Linked 1 December 2026")).toBeInTheDocument();
+  });
+
+  it("disconnects the iPhone app with a step-up bound to its token", async () => {
+    const fetch = accountRoutes({ "POST /api/account/app-tokens/a1/revoke": json({ revoked: true }) });
+    const { user } = renderApp("/account");
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Disconnect the iPhone app on Jordan's iPhone, linked 1 December 2026",
+      }),
+    );
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Disconnected the iPhone app on Jordan's iPhone.",
+    );
+    expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({
+      action: "app_token.revoke",
+      target: "a1",
+    });
+    expect(fetch.find("POST", "/api/account/app-tokens/a1/revoke")[0]?.body).toEqual({ step_up: ASSERTION });
   });
 
   it("exports after a step-up and downloads the file", async () => {
