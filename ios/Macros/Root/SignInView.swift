@@ -46,8 +46,10 @@ struct SignInView: View {
 }
 
 struct OfflineView: View {
+    private static let tailscale = URL(string: "tailscale://")!
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @State private var hasTailscale = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,28 +65,32 @@ struct OfflineView: View {
             }
             Spacer()
             VStack(spacing: 12) {
-                Button {
-                    openURL(URL(string: "tailscale://")!)
-                } label: {
-                    Text("Open Tailscale")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                if hasTailscale {
+                    Button { openURL(Self.tailscale) } label: { buttonText("Open Tailscale") }
+                        .buttonStyle(.glassProminent)
+                    Button(action: retry) { buttonText("Try again") }
+                        .buttonStyle(.glass)
+                } else {
+                    Button(action: retry) { buttonText("Try again") }
+                        .buttonStyle(.glassProminent)
                 }
-                .buttonStyle(.glassProminent)
-                Button {
-                    Task { await app.refreshMe() }
-                } label: {
-                    Text("Try again")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .buttonStyle(.glass)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appBackground)
+        .onAppear { hasTailscale = UIApplication.shared.canOpenURL(Self.tailscale) }
+    }
+
+    private func retry() {
+        Task { await app.refreshMe() }
+    }
+
+    private func buttonText(_ text: String) -> some View {
+        Text(text)
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 36)
     }
 }
 
