@@ -1,0 +1,60 @@
+import Foundation
+import Testing
+@testable import Macros
+
+struct RequestEncodingTests {
+    private func object(_ value: some Encodable) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: JSON.encoder.encode(value)) as! [String: Any]
+    }
+
+    @Test func logFoodsPutsTheQuantityBesideTheFood() throws {
+        let body = LogFoodsRequest(
+            idempotencyKey: "key-12345", date: "2026-11-11", meal: .lunch,
+            items: [LogFoodItem(foodId: "f", foodRevision: "r", quantity: .serving(id: "s", count: 2))])
+        let json = try object(body)
+        #expect(json["idempotency_key"] as? String == "key-12345")
+        let item = (json["items"] as! [[String: Any]])[0]
+        #expect(item["food_id"] as? String == "f")
+        #expect(item["food_revision"] as? String == "r")
+        #expect(item["serving_id"] as? String == "s")
+        #expect(item["count"] as? Double == 2)
+        #expect(item["grams"] == nil)
+    }
+
+    @Test func quickAddLeavesOutEmptyMacros() throws {
+        let json = try object(QuickAddRequest(date: "2026-11-11", meal: .dinner, label: "Curry", energyKcal: 850))
+        #expect(json["energy_kcal"] as? Double == 850)
+        #expect(json.keys.contains("protein_g") == false)
+    }
+
+    @Test func setDaySendsNullToClearNotes() throws {
+        let cleared = try object(SetDayRequest(date: "2026-11-11", notes: .clear))
+        #expect(cleared["notes"] is NSNull)
+        #expect(cleared.keys.contains("water_ml") == false)
+        let water = try object(SetDayRequest(date: "2026-11-11", waterMl: 1000))
+        #expect(water["water_ml"] as? Double == 1000)
+        #expect(water.keys.contains("notes") == false)
+    }
+
+    @Test func healthDaySendsEveryValueOrNull() throws {
+        let json = try object(HealthDayRequest(activeKcal: 320, basalKcal: nil, steps: 8412, weightKg: nil))
+        #expect(json["active_kcal"] as? Double == 320)
+        #expect(json["basal_kcal"] is NSNull)
+        #expect(json["weight_kg"] is NSNull)
+    }
+
+    @Test func newKeysAreUniqueAndLongEnough() {
+        let first = newIdempotencyKey()
+        #expect(first.count >= 8)
+        #expect(first != newIdempotencyKey())
+    }
+
+    @Test func requestsCarryTheBearerTokenAndNoCookies() throws {
+        let request = try LiveAPI.makeRequest(
+            baseURL: AppConfig.serverURL, method: "GET", path: "/api/diary/days/2026-11-11",
+            body: Optional<UndoRequest>.none, token: "abc")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer abc")
+        #expect(request.httpShouldHandleCookies == false)
+        #expect(request.url?.absoluteString == "https://macros.example.ts.net/api/diary/days/2026-11-11")
+    }
+}
