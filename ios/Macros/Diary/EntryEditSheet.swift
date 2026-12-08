@@ -1,29 +1,68 @@
 import SwiftUI
 
-struct EntryEditSheet: View {
-    let entry: Entry
-    let date: IsoDate
-    @Environment(DiaryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var amount = ""
-    @State private var meal: Meal = .breakfast
-    @State private var error: String?
-    @State private var sending = false
+// The editor's values on top of the entry it started from. After a version conflict it moves onto
+// the latest entry and keeps what the user changed.
+struct EntryDraft: Equatable {
+    private(set) var base: Entry
+    var amount: String
+    var meal: Meal
 
-    private var initialAmount: String { entry.quantity.map { Format.quantity($0.amount).replacingOccurrences(of: ",", with: "") } ?? "" }
+    init(_ entry: Entry) {
+        base = entry
+        amount = Self.amountText(entry)
+        meal = entry.meal
+    }
+
+    private static func amountText(_ entry: Entry) -> String {
+        entry.quantity.map { Format.quantity($0.amount).replacingOccurrences(of: ",", with: "") } ?? ""
+    }
+
     private var parsedAmount: Double? { Double(amount.replacingOccurrences(of: ",", with: ".")) }
-    private var invalid: Bool { entry.quantity != nil && !((parsedAmount ?? 0) > 0) }
-    private var unchanged: Bool { amount == initialAmount && meal == entry.meal }
+    var invalid: Bool { base.quantity != nil && !((parsedAmount ?? 0) > 0) }
+    var unchanged: Bool { amount == Self.amountText(base) && meal == base.meal }
 
-    private var newQuantity: Quantity? {
-        guard let quantity = entry.quantity, amount != initialAmount, let value = parsedAmount, value > 0 else { return nil }
+    var newQuantity: Quantity? {
+        guard let quantity = base.quantity, amount != Self.amountText(base), let value = parsedAmount, value > 0 else {
+            return nil
+        }
         return quantity.with(amount: value)
     }
 
-    private var previewEnergy: Double? {
-        guard let old = entry.quantity, let new = newQuantity else { return entry.nutrients.energyKcal }
-        return FoodMath.rescale(entry.nutrients, from: old, to: new)?.energyKcal
+    var previewEnergy: Double? {
+        guard let old = base.quantity, let new = newQuantity else { return base.nutrients.energyKcal }
+        return FoodMath.rescale(base.nutrients, from: old, to: new)?.energyKcal
     }
+
+    var request: UpdateEntryRequest {
+        UpdateEntryRequest(
+            entryId: base.entryId, version: base.version, quantity: newQuantity, meal: meal != base.meal ? meal : nil)
+    }
+
+    mutating func rebase(on latest: Entry) {
+        // A typed amount stays only while it still means the same unit.
+        let keepAmount = amount != Self.amountText(base) && latest.quantity?.sameUnit(as: base.quantity) == true
+        let keepMeal = meal != base.meal
+        base = latest
+        if !keepAmount { amount = Self.amountText(latest) }
+        if !keepMeal { meal = latest.meal }
+    }
+}
+
+struct EntryEditSheet: View {
+    let date: IsoDate
+    @Environment(DiaryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: EntryDraft
+    @State private var error: String?
+    @State private var sending = false
+    @State private var gone = false
+
+    init(entry: Entry, date: IsoDate) {
+        self.date = date
+        _draft = State(initialValue: EntryDraft(entry))
+    }
+
+    private var entry: Entry { draft.base }
 
     var body: some View {
         NavigationStack {
@@ -32,13 +71,13 @@ struct EntryEditSheet: View {
                     if let quantity = entry.quantity {
                         amountRow(quantity)
                     }
-                    Picker("Meal", selection: $meal) {
+                    Picker("Meal", selection: $draft.meal) {
                         ForEach(Meal.allCases) { Text($0.label).tag($0) }
                     }
                     HStack {
                         Text("Energy")
                         Spacer()
-                        ValueUnit(value: previewEnergy.map(Format.kcal) ?? "?", unit: "kcal", font: .figure(.body))
+                        ValueUnit(value: draft.previewEnergy.map(Format.kcal) ?? "?", unit: "kcal", font: .figure(.body))
                     }
                 }
                 if let error {
@@ -69,38 +108,36 @@ struct EntryEditSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .buttonStyle(.glassProminent)
-                        .disabled(unchanged || invalid || sending)
+                        .disabled(draft.unchanged || draft.invalid || sending || gone)
                 }
             }
         }
         .presentationDetents([.height(460), .large])
-        .onAppear {
-            amount = initialAmount
-            meal = entry.meal
-        }
     }
 
     @ViewBuilder private func amountRow(_ quantity: Quantity) -> some View {
         switch quantity {
         case .serving:
-            CountStepperRow(label: "Servings of \(entry.servingLabel ?? "the serving")", text: $amount)
+            CountStepperRow(label: "Servings of \(entry.servingLabel ?? "the serving")", text: $draft.amount)
         case .grams, .millilitres:
-            AmountRow(unit: quantity.isGrams ? "g" : "ml", text: $amount)
+            AmountRow(unit: quantity.isGrams ? "g" : "ml", text: $draft.amount)
         }
     }
 
     private func save() {
         sending = true
-        let body = UpdateEntryRequest(
-            entryId: entry.entryId, version: entry.version, quantity: newQuantity,
-            meal: meal != entry.meal ? meal : nil)
+        let body = draft.request
         let label = entry.foodLabel
         Task {
             error = await store.write([date], message: { _ in "Updated \(label)." }) {
                 try await store.api.updateEntry(body)
             }
             sending = false
-            if error == nil { dismiss() }
+            if error == nil {
+                dismiss()
+            } else {
+                followReload()
+            }
         }
     }
 
@@ -113,12 +150,32 @@ struct EntryEditSheet: View {
                 try await store.api.deleteEntries(DeleteEntriesRequest(entryIds: [id]))
             }
             sending = false
-            if error == nil { dismiss() }
+            if error == nil { dismiss() } else { followReload() }
+        }
+    }
+
+    // A failed write reloads the day when the entry changed elsewhere. The editor then edits the
+    // latest version, or says the entry is no longer on this day.
+    private func followReload() {
+        let latest = store.days[date]?.meals.all.first { $0.entryId == entry.entryId }
+        if let latest {
+            if latest.version != entry.version { draft.rebase(on: latest) }
+        } else if store.days[date] != nil {
+            gone = true
+            error = "This entry was deleted or moved to another day. Close the editor to see the diary."
         }
     }
 }
 
 extension Quantity {
+    func sameUnit(as other: Quantity?) -> Bool {
+        switch (self, other) {
+        case (.grams, .grams?), (.millilitres, .millilitres?): true
+        case (.serving(let a, _), .serving(let b, _)?): a == b
+        default: false
+        }
+    }
+
     var isGrams: Bool {
         if case .grams = self { return true }
         return false
