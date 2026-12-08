@@ -19,6 +19,9 @@ struct RootView: View {
             }
         }
         .tint(.tint)
+        .fullScreenCover(isPresented: Binding(get: { app.showsHealthOnboarding }, set: { app.showsHealthOnboarding = $0 })) {
+            HealthOnboardingView()
+        }
     }
 }
 

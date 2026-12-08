@@ -24,8 +24,7 @@ final class AppModel {
     let toasts = ToastCenter()
     let isSample: Bool
     @ObservationIgnored private(set) lazy var diary: DiaryStore = makeDiary()
-    @ObservationIgnored private(set) lazy var health = HealthSync(
-        api: api, store: HealthKitStore(), timeZone: { [unowned self] in self.timeZone }, today: { [unowned self] in self.today })
+    @ObservationIgnored private(set) lazy var health = makeHealth()
     var showsHealthOnboarding = false
 
     init(api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false) {
@@ -40,6 +39,22 @@ final class AppModel {
         store.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
         return store
+    }
+
+    private func makeHealth() -> HealthSync {
+        var store: any HealthStoring = HealthKitStore()
+        var defaults = UserDefaults.standard
+        #if DEBUG
+        if isSample {
+            store = SampleHealthStore()
+            defaults = UserDefaults(suiteName: "sample")!
+            defaults.set(true, forKey: "health.enabled")
+            defaults.set(true, forKey: "health.onboarded")
+        }
+        #endif
+        return HealthSync(
+            api: api, store: store, defaults: defaults, timeZone: { [unowned self] in self.timeZone },
+            today: { [unowned self] in self.today })
     }
 
     var timeZone: TimeZone {
@@ -128,7 +143,11 @@ final class AppModel {
     private func didSignIn() async {
         #if DEBUG
         if SampleScreen.current == .health { showsHealthOnboarding = true; return }
-        if isSample { return }
+        if isSample {
+            await health.refreshAccess()
+            await health.syncAll()
+            return
+        }
         #endif
         if health.needsOnboarding {
             showsHealthOnboarding = true
