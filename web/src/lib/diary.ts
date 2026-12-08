@@ -152,7 +152,11 @@ export function describeQuantity(entry: Pick<Entry, "quantity" | "serving_label"
   return parts.count === 1 ? label : `${roundQuantity(parts.count)} × ${label}`;
 }
 
-export const describeClient = (client: string) => (client === "web" ? "web" : `via ${client}`);
+// Entries store the writer's label: "web", "ios" for the iPhone app, or an MCP client's name.
+const CLIENT_NAMES: Record<string, string> = { ios: "iPhone" };
+
+export const describeClient = (client: string) =>
+  client === "web" ? "web" : `via ${CLIENT_NAMES[client] ?? client}`;
 
 const GOAL_NAMES: Partial<Record<NutrientKey, string>> = {
   energy_kcal: "energy",

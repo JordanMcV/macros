@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/http.ts";
 import { nutrients } from "../test/diary.ts";
 import {
+  describeClient,
   describeQuantity,
   describeTotal,
   entryUnknowns,
@@ -15,6 +16,12 @@ import {
 import { writeError } from "./writes.tsx";
 
 describe("diary display helpers", () => {
+  it("names the writer of an entry: the web, the iPhone app, or an MCP client", () => {
+    expect(describeClient("web")).toBe("web");
+    expect(describeClient("ios")).toBe("via iPhone");
+    expect(describeClient("Claude")).toBe("via Claude");
+  });
+
   it("formats with the shared rounding, compact unless fixed", () => {
     expect(formatNutrient("energy_kcal", 2199.5)).toBe("2,200");
     expect(formatNutrient("protein_g", 160)).toBe("160");
