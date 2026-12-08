@@ -23,9 +23,20 @@ actor StubAPI: MacrosAPI {
 
     func setChanged(_ dates: [IsoDate]) { changedDates = dates }
     private var failWith: APIError?
+    private var rateLimitAfter: Int?
+    private var rateLimitSeconds = 0
+    // The next day read after `requests` reads answers 429 once.
+    func setRateLimit(after requests: Int, seconds: Int) {
+        rateLimitAfter = requests
+        rateLimitSeconds = seconds
+    }
     func setFailWith(_ error: APIError?) { failWith = error }
 
     func day(_ date: IsoDate) async throws -> Day {
+        if let limit = rateLimitAfter, dayRequests.count == limit {
+            rateLimitAfter = nil
+            throw APIError.rateLimited(retryAfter: rateLimitSeconds)
+        }
         dayRequests.append(date)
         if let day = days[date] { return day }
         setDay(date, entries: [])
@@ -73,13 +84,15 @@ enum SampleTotals {
 struct HealthSyncTests {
     private let today = "2026-11-11"
 
-    private func makeSync(_ api: StubAPI, _ store: FakeHealthStore) -> (HealthSync, UserDefaults) {
+    private func makeSync(
+        _ api: StubAPI, _ store: FakeHealthStore, pause: @escaping (Duration) async throws -> Void = { _ in }
+    ) -> (HealthSync, UserDefaults) {
         let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
         defaults.set(true, forKey: "health.enabled")
         let today = self.today
         let sync = HealthSync(
             api: api, store: store, defaults: defaults, timeZone: { TimeZone(identifier: "Europe/Dublin")! },
-            today: { today })
+            today: { today }, pause: pause)
         return (sync, defaults)
     }
 
@@ -151,6 +164,47 @@ struct HealthSyncTests {
 
         #expect(await store.food["old"] != nil)
         #expect(await !api.dayRequests.contains("2026-03-01"))
+    }
+
+    @Test func aRateLimitPausesForRetryAfterAndGoesOn() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let old = Dates.days(from: "2026-01-01", to: "2026-02-15")
+        for (index, date) in old.enumerated() { await api.setDay(date, entries: [makeEntry("e\(index)")]) }
+        await api.setChanged(old)
+        await api.setRateLimit(after: 40, seconds: 7)
+        var pauses: [Duration] = []
+        let (sync, defaults) = makeSync(api, store) { pauses.append($0) }
+
+        await sync.syncAll()
+
+        #expect(pauses == [.seconds(7)])
+        #expect(await store.food.count == old.count)
+        #expect(sync.lastError == nil)
+        #expect(sync.pendingDates.isEmpty)
+        #expect(defaults.string(forKey: "health.changesNow") == "now-1")
+        let requests = await api.dayRequests
+        #expect(requests.count == Set(requests).count, "A day read before the pause is not read again")
+    }
+
+    @Test func aLongRateLimitEndsTheRunQuietlyAndKeepsTheDates() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        await api.setChanged(["2026-11-10"])
+        await api.setRateLimit(after: 0, seconds: 600)
+        var pauses: [Duration] = []
+        let (sync, defaults) = makeSync(api, store) { pauses.append($0) }
+
+        await sync.syncAll()
+        #expect(pauses.isEmpty)
+        #expect(sync.lastError == nil)
+        #expect(sync.pendingDates.contains("2026-11-10"))
+        #expect(defaults.string(forKey: "health.changesNow") == nil)
+
+        await sync.syncAll()
+        #expect(await store.food["a"] != nil)
+        #expect(sync.pendingDates.isEmpty)
     }
 
     @Test func anUnlinkedTokenSignsOut() async {

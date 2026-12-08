@@ -19,6 +19,7 @@ final class HealthSync {
     private let defaults: UserDefaults
     private let timeZone: () -> TimeZone
     private let today: () -> IsoDate
+    private let pause: (Duration) async throws -> Void
     private var queued: Set<IsoDate> = []
     var onUnauthenticated: (() -> Void)?
 
@@ -33,8 +34,10 @@ final class HealthSync {
 
     init(
         api: any MacrosAPI, store: any HealthStoring, defaults: UserDefaults = .standard,
-        timeZone: @escaping () -> TimeZone, today: @escaping () -> IsoDate
+        timeZone: @escaping () -> TimeZone, today: @escaping () -> IsoDate,
+        pause: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.pause = pause
         self.api = api
         self.store = store
         self.defaults = defaults
@@ -133,7 +136,7 @@ final class HealthSync {
             progress = total > HealthSyncPlanner.recentDays ? (0, total) : nil
             for batch in batches {
                 do {
-                    try await sync(batch: batch)
+                    try await syncPacing(batch: batch)
                     done += batch.count
                     if progress != nil { progress = (done, total) }
                     defaults.set(Array(Set(pendingDates).subtracting(batch)).sorted(), forKey: Key.pending)
@@ -148,10 +151,28 @@ final class HealthSync {
         return ok
     }
 
-    private func sync(batch: [IsoDate]) async throws {
+    // The server allows an app token 300 requests a minute, and a backfill reads one day per
+    // request. On 429 the run waits for Retry-After and goes on with the days it has not read yet.
+    // A wait longer than `longestPause` ends the run quietly; the next run resumes the pending dates.
+    static let longestPause = 120
+
+    private func syncPacing(batch: [IsoDate]) async throws {
+        var read: [IsoDate: ServerDay] = [:]
+        while true {
+            do {
+                try await sync(batch: batch, read: &read)
+                return
+            } catch APIError.rateLimited(let seconds) where seconds <= Self.longestPause {
+                try await pause(.seconds(seconds))
+            }
+        }
+    }
+
+    private func sync(batch: [IsoDate], read: inout [IsoDate: ServerDay]) async throws {
         var days: [ServerDay] = []
         for date in batch {
-            days.append(ServerDay(try await api.day(date)))
+            if read[date] == nil { read[date] = ServerDay(try await api.day(date)) }
+            days.append(read[date]!)
         }
         let entryIds = days.flatMap { $0.entries.map(\.entryId) }
         let records = try await store.records(dates: batch, entryIds: entryIds)
@@ -189,6 +210,8 @@ final class HealthSync {
     }
 
     private func fail(_ error: Error) {
+        if error is CancellationError { return }
+        if case .rateLimited = error as? APIError { return }
         lastError = ErrorText.describe(error)
         if case .unauthenticated = error as? APIError { onUnauthenticated?() }
     }

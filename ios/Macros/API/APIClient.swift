@@ -20,11 +20,16 @@ enum APIError: Error, Equatable, Sendable {
     case offline
     case unauthenticated
     case server(status: Int, code: String, currentVersion: Int?)
+    // 429: wait this many seconds before the next request.
+    case rateLimited(retryAfter: Int)
     case decoding(String)
 
     var code: String? {
-        if case .server(_, let code, _) = self { return code }
-        return nil
+        switch self {
+        case .server(_, let code, _): code
+        case .rateLimited: "rate_limited"
+        default: nil
+        }
     }
 
     // The write may have committed, so the screen reloads the day.
@@ -225,7 +230,9 @@ final class LiveAPI: MacrosAPI {
             throw APIError.offline
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.offline }
-        guard (200..<300).contains(http.statusCode) else { throw mapError(status: http.statusCode, data: data) }
+        guard (200..<300).contains(http.statusCode) else {
+            throw mapError(status: http.statusCode, data: data, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
+        }
         if http.statusCode == 204 || data.isEmpty {
             if let empty = Empty() as? T { return empty }
             return try decode(T.self, from: Data("{}".utf8))
@@ -233,9 +240,10 @@ final class LiveAPI: MacrosAPI {
         return try decode(T.self, from: data)
     }
 
-    static func mapError(status: Int, data: Data) -> APIError {
+    static func mapError(status: Int, data: Data, retryAfter: String? = nil) -> APIError {
         let body = try? JSON.decoder.decode(APIErrorBody.self, from: data)
         if status == 401 { return .unauthenticated }
+        if status == 429 { return .rateLimited(retryAfter: retryAfter.flatMap { Int($0) }.map { max(1, $0) } ?? 60) }
         return .server(status: status, code: body?.error ?? "http_\(status)", currentVersion: body?.currentVersion)
     }
 

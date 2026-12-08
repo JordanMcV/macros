@@ -43,9 +43,9 @@ enum ErrorText {
         case .offline: return "\(offlineTitle). \(offlineMessage)"
         case .unauthenticated: return "This iPhone is no longer linked. Sign in again."
         case .decoding: return "macros sent an answer this app does not understand. Update the app."
+        case .rateLimited: return messages["rate_limited"]!
         case .server(let status, let code, _):
             if let text = messages[code] { return text }
-            if status == 429 { return messages["rate_limited"]! }
             return "Something went wrong. Try again."
         }
     }

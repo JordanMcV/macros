@@ -92,6 +92,12 @@ struct FixtureDecodingTests {
         #expect(error == .server(status: 409, code: "version_conflict", currentVersion: 2))
     }
 
+    @Test func rateLimitCarriesRetryAfter() {
+        let body = Data(#"{"error":"rate_limited"}"#.utf8)
+        #expect(LiveAPI.mapError(status: 429, data: body, retryAfter: "12") == .rateLimited(retryAfter: 12))
+        #expect(LiveAPI.mapError(status: 429, data: body) == .rateLimited(retryAfter: 60))
+    }
+
     @Test func unauthenticatedFixtureMapsToSignOut() throws {
         #expect(LiveAPI.mapError(status: 401, data: try Fixture.data("error-unauthenticated")) == .unauthenticated)
     }
