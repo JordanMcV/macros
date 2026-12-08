@@ -1,18 +1,20 @@
 import Foundation
 @testable import Macros
 
-// HealthKit's rules as the sync relies on them: a save with a sync identifier replaces a sample with
-// a lower version and is ignored when the stored version is the same or higher.
+// Health as the sync relies on it. Like HealthKitStore, a food entry is a correlation plus its
+// nutrient samples, and `apply` runs the same steps in the same order: delete nutrient samples,
+// delete correlations, delete water, save. `failBefore` stops it between two steps.
 actor FakeHealthStore: HealthStoring {
-    struct FoodSample: Equatable {
-        var spec: FoodSampleSpec
+    enum Step: Sendable {
+        case deleteMembers, deleteCorrelations, deleteWater, save
     }
 
     private(set) var food: [String: FoodSampleSpec] = [:]
+    private(set) var members: [String: IsoDate] = [:]
     private(set) var water: [IsoDate: WaterSampleSpec] = [:]
     private(set) var applied: [[HealthAction]] = []
     var activityValues: [IsoDate: HealthDayRequest] = [:]
-    var failApply = false
+    var failBefore: Step?
 
     nonisolated var isAvailable: Bool { true }
 
@@ -23,42 +25,69 @@ actor FakeHealthStore: HealthStoring {
     func records(dates: [IsoDate], entryIds: [String]) async throws -> (food: [HealthFoodRecord], water: [HealthWaterRecord]) {
         let dateSet = Set(dates)
         let ids = Set(entryIds)
-        let foodRecords = food.values
+        let complete = food.values
             .filter { dateSet.contains($0.date) || ids.contains($0.entryId) }
             .map { HealthFoodRecord(entryId: $0.entryId, version: $0.version, date: $0.date) }
+        let orphans = members
+            .filter { food[$0.key] == nil && (dateSet.contains($0.value) || ids.contains($0.key)) }
+            .map { HealthFoodRecord(entryId: $0.key, version: 0, date: $0.value, complete: false) }
         let waterRecords = water.values
             .filter { dateSet.contains($0.date) }
             .map { HealthWaterRecord(date: $0.date, version: $0.version, millilitres: $0.millilitres) }
-        return (foodRecords, waterRecords)
+        return (complete + orphans, waterRecords)
     }
 
     func ownDates() async throws -> [IsoDate] {
-        Array(Set(food.values.map(\.date)).union(water.keys)).sorted()
+        Array(Set(food.values.map(\.date)).union(members.values).union(water.keys)).sorted()
     }
 
     func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
-        if failApply { throw APIError.offline }
         applied.append(actions)
+        var foodDeletes: Set<String> = []
+        var waterDeletes: Set<IsoDate> = []
+        var foodSaves: [FoodSampleSpec] = []
+        var waterSaves: [WaterSampleSpec] = []
         for action in actions {
             switch action {
-            case .deleteFood(let id): food[id] = nil
+            case .deleteFood(let id): foodDeletes.insert(id)
             case .saveFood(let spec):
-                if let current = food[spec.entryId], current.version >= spec.version { continue }
-                food[spec.entryId] = spec
-            case .deleteWater(let date): water[date] = nil
+                foodDeletes.insert(spec.entryId)
+                foodSaves.append(spec)
+            case .deleteWater(let date): waterDeletes.insert(date)
             case .saveWater(let spec):
-                if let current = water[spec.date], current.version >= spec.version { continue }
-                water[spec.date] = spec
+                waterDeletes.insert(spec.date)
+                waterSaves.append(spec)
             }
         }
+        try check(.deleteMembers)
+        for id in foodDeletes { members[id] = nil }
+        try check(.deleteCorrelations)
+        for id in foodDeletes { food[id] = nil }
+        try check(.deleteWater)
+        for date in waterDeletes { water[date] = nil }
+        try check(.save)
+        for spec in foodSaves {
+            food[spec.entryId] = spec
+            members[spec.entryId] = spec.date
+        }
+        for spec in waterSaves { water[spec.date] = spec }
+    }
+
+    private func check(_ step: Step) throws {
+        if failBefore == step { throw APIError.offline }
     }
 
     func activity(date: IsoDate, timeZone: TimeZone) async throws -> HealthDayRequest {
         activityValues[date] ?? HealthDayRequest()
     }
 
-    func seed(_ spec: FoodSampleSpec) { food[spec.entryId] = spec }
+    func seed(_ spec: FoodSampleSpec) {
+        food[spec.entryId] = spec
+        members[spec.entryId] = spec.date
+    }
+    func seedOrphan(entryId: String, date: IsoDate) { members[entryId] = date }
     func seed(_ spec: WaterSampleSpec) { water[spec.date] = spec }
-    func setFailApply(_ value: Bool) { failApply = value }
+    func setFailApply(_ value: Bool) { failBefore = value ? .deleteMembers : nil }
+    func setFailBefore(_ step: Step?) { failBefore = step }
     func setActivity(_ date: IsoDate, _ values: HealthDayRequest) { activityValues[date] = values }
 }

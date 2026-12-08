@@ -55,6 +55,21 @@ struct HealthSyncPlannerTests {
         #expect(actions.count == 2)
     }
 
+    @Test func replacesLeftOverNutrientSamplesOfALiveEntry() {
+        let orphan = HealthFoodRecord(entryId: "a", version: 0, date: day1, complete: false)
+        let actions = HealthSyncPlanner.plan(
+            days: [ServerDay(date: day1, entries: [makeEntry("a", version: 1)], waterMl: nil)], food: [orphan], water: [])
+        #expect(actions.first == .deleteFood(entryId: "a"))
+        #expect(actions.count == 2)
+    }
+
+    @Test func deletesLeftOverNutrientSamplesOfARemovedEntry() {
+        let orphan = HealthFoodRecord(entryId: "gone", version: 0, date: day1, complete: false)
+        let actions = HealthSyncPlanner.plan(
+            days: [ServerDay(date: day1, entries: [], waterMl: nil)], food: [orphan], water: [])
+        #expect(actions == [.deleteFood(entryId: "gone")])
+    }
+
     @Test func deletesARemovedEntry() {
         let actions = HealthSyncPlanner.plan(
             days: [ServerDay(date: day1, entries: [makeEntry("a")], waterMl: nil)],

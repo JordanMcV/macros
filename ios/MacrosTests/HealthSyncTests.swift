@@ -228,6 +228,40 @@ struct HealthSyncTests {
         #expect(signedOut)
     }
 
+    @Test func aDeleteInterruptedBetweenStepsFinishesOnTheNextRun() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await store.seed(FoodSampleSpec(entryId: "gone", version: 1, date: "2026-11-10", meal: .lunch, label: "x", values: [.energyKcal: 1]))
+        await api.setDay("2026-11-10", entries: [])
+        await store.setFailBefore(.deleteCorrelations)
+        let (sync, _) = makeSync(api, store)
+
+        await sync.sync(dates: ["2026-11-10"])
+        #expect(await store.members["gone"] == nil)
+        #expect(await store.food["gone"] != nil)
+        #expect(sync.pendingDates == ["2026-11-10"])
+
+        await store.setFailBefore(nil)
+        await sync.sync(dates: ["2026-11-10"])
+        #expect(await store.food["gone"] == nil)
+        #expect(sync.pendingDates.isEmpty)
+    }
+
+    @Test func nutrientSamplesWithoutACorrelationAreSwept() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await store.seedOrphan(entryId: "gone", date: "2026-11-10")
+        await store.seedOrphan(entryId: "a", date: "2026-11-10")
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        let (sync, _) = makeSync(api, store)
+
+        await sync.sync(dates: ["2026-11-10"])
+
+        #expect(await store.members["gone"] == nil)
+        #expect(await store.food["a"] != nil)
+        #expect(await store.members["a"] == "2026-11-10")
+    }
+
     @Test func aWriteSyncsOnlyItsDates() async {
         let api = StubAPI()
         let store = FakeHealthStore()

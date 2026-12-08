@@ -60,13 +60,14 @@ final class HealthKitStore: HealthStoring {
         let correlations = try await HKSampleQueryDescriptor(
             predicates: [.correlation(type: Self.foodCorrelation, predicate: foodPredicate)], sortDescriptors: []
         ).result(for: store)
-        let food = correlations.compactMap { sample -> HealthFoodRecord? in
+        let complete = correlations.compactMap { sample -> HealthFoodRecord? in
             guard let metadata = sample.metadata, let id = metadata[Meta.entry] as? String,
                 let date = metadata[Meta.date] as? String
             else { return nil }
             let version = (metadata[HKMetadataKeySyncVersion] as? NSNumber)?.intValue ?? 0
             return HealthFoodRecord(entryId: id, version: version, date: date)
         }
+        let food = complete + (try await orphans(matching: foodPredicate, skipping: Set(complete.map(\.entryId))))
 
         let waterPredicate = NSCompoundPredicate(andPredicateWithSubpredicates: [own, byDate])
         let waterSamples = try await HKSampleQueryDescriptor(
@@ -81,6 +82,23 @@ final class HealthKitStore: HealthStoring {
         return (food, water)
     }
 
+    // Nutrient samples of this app whose entry has no correlation.
+    private func orphans(matching predicate: NSPredicate, skipping ids: Set<String>) async throws -> [HealthFoodRecord] {
+        var found: [String: HealthFoodRecord] = [:]
+        for type in Self.foodTypes {
+            let samples = try await HKSampleQueryDescriptor(
+                predicates: [.quantitySample(type: type, predicate: predicate)], sortDescriptors: []
+            ).result(for: store)
+            for sample in samples {
+                guard let id = sample.metadata?[Meta.entry] as? String, !ids.contains(id),
+                    let date = sample.metadata?[Meta.date] as? String
+                else { continue }
+                found[id] = HealthFoodRecord(entryId: id, version: 0, date: date, complete: false)
+            }
+        }
+        return Array(found.values)
+    }
+
     func ownDates() async throws -> [IsoDate] {
         let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             HKQuery.predicateForObjects(from: HKSource.default()),
@@ -92,9 +110,12 @@ final class HealthKitStore: HealthStoring {
         let waterSamples = try await HKSampleQueryDescriptor(
             predicates: [.quantitySample(type: Self.water, predicate: predicate)], sortDescriptors: []
         ).result(for: store)
-        let dates = correlations.compactMap { $0.metadata?[Meta.date] as? String }
-            + waterSamples.compactMap { $0.metadata?[Meta.date] as? String }
-        return Array(Set(dates)).sorted()
+        var dates = Set(correlations.compactMap { $0.metadata?[Meta.date] as? String })
+        dates.formUnion(waterSamples.compactMap { $0.metadata?[Meta.date] as? String })
+        for record in try await orphans(matching: predicate, skipping: []) {
+            dates.insert(record.date)
+        }
+        return dates.sorted()
     }
 
     func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
@@ -120,10 +141,12 @@ final class HealthKitStore: HealthStoring {
             let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
                 own, HKQuery.predicateForObjects(withMetadataKey: Meta.entry, allowedValues: foodDeletes),
             ])
-            _ = try await store.deleteObjects(of: Self.foodCorrelation, predicate: predicate)
+            // Members first, the correlation last: if this stops halfway, the correlation is still
+            // there, so the next run finds the entry and deletes it again.
             for type in Self.foodTypes {
                 _ = try await store.deleteObjects(of: type, predicate: predicate)
             }
+            _ = try await store.deleteObjects(of: Self.foodCorrelation, predicate: predicate)
         }
         if !waterDeletes.isEmpty {
             let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [

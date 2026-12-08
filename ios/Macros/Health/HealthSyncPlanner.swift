@@ -25,11 +25,13 @@ struct WaterSampleSpec: Hashable, Sendable {
     var syncIdentifier: String { HealthWaterRecord.syncIdentifier(date) }
 }
 
-// What this app wrote to Health before, read back from the sample metadata.
+// What this app wrote to Health before, read back from the sample metadata. A record that is not
+// complete is nutrient samples without their food correlation: an interrupted delete left them.
 struct HealthFoodRecord: Hashable, Sendable {
     var entryId: String
     var version: Int
     var date: IsoDate
+    var complete = true
 }
 
 struct HealthWaterRecord: Hashable, Sendable {
@@ -80,8 +82,10 @@ enum HealthSyncPlanner {
         var existing: [String: HealthFoodRecord] = [:]
         for record in food {
             // Two samples for one entry should not happen; keep the newest, and the save below
-            // replaces both.
-            if let other = existing[record.entryId], other.version >= record.version { continue }
+            // replaces both. An incomplete record always loses, so it is deleted or replaced.
+            if let other = existing[record.entryId], !record.complete || (other.complete && other.version >= record.version) {
+                continue
+            }
             existing[record.entryId] = record
         }
 
@@ -92,10 +96,11 @@ enum HealthSyncPlanner {
                 saves.append(.saveFood(spec))
                 continue
             }
-            if record.version == spec.version && record.date == spec.date { continue }
+            if record.complete && record.version == spec.version && record.date == spec.date { continue }
             // A higher version replaces the sample by its sync identifier. Anything else (an older
-            // server version, or the same version on another date) needs a delete first.
-            if record.version >= spec.version { deletes.append(.deleteFood(entryId: spec.entryId)) }
+            // server version, the same version on another date, or left-over nutrient samples)
+            // needs a delete first.
+            if !record.complete || record.version >= spec.version { deletes.append(.deleteFood(entryId: spec.entryId)) }
             saves.append(.saveFood(spec))
         }
         // Removed entries, and entries moved to a date outside this run.
