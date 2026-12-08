@@ -104,7 +104,11 @@ actor SampleAPI: MacrosAPI {
     func setDay(_ body: SetDayRequest) async throws -> SetDayResult {
         var detail = details[body.date] ?? (nil, nil, nil, false)
         if let water = body.waterMl { detail.water = water }
-        if let exercise = body.exerciseKcal { detail.exercise = exercise }
+        switch body.exerciseKcal {
+        case .set(let value): detail.exercise = value
+        case .clear: detail.exercise = nil
+        case nil: break
+        }
         if let completed = body.completed { detail.completed = completed }
         switch body.notes {
         case .set(let text): detail.notes = text

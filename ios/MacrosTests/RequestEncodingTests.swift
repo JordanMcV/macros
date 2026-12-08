@@ -34,6 +34,24 @@ struct RequestEncodingTests {
         let water = try object(SetDayRequest(date: "2026-11-11", waterMl: 1000))
         #expect(water["water_ml"] as? Double == 1000)
         #expect(water.keys.contains("notes") == false)
+        #expect(water.keys.contains("exercise_kcal") == false)
+    }
+
+    @Test func setDaySendsNullToClearExercise() throws {
+        let cleared = try object(SetDayRequest(date: "2026-11-11", exerciseKcal: .clear))
+        #expect(cleared["exercise_kcal"] is NSNull)
+        let zero = try object(SetDayRequest(date: "2026-11-11", exerciseKcal: .set(0)))
+        #expect(zero["exercise_kcal"] as? Double == 0)
+    }
+
+    @Test func revokeSendsAnEmptyJSONObject() throws {
+        let request = try LiveAPI.makeRequest(
+            baseURL: AppConfig.serverURL, method: "POST", path: "/api/app/token/revoke",
+            body: [String: String](), token: "t")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.httpBody == Data("{}".utf8))
+        #expect(request.httpShouldHandleCookies == false)
+        #expect(LiveAPI.cookielessSession.configuration.httpCookieStorage == nil)
     }
 
     @Test func healthDaySendsEveryValueOrNull() throws {

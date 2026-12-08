@@ -33,6 +33,7 @@ enum ErrorText {
         "no_items": "This diary meal has no food entries to save.",
         "too_many_items": "This diary meal has more than 20 foods. A saved meal holds at most 20.",
         "invalid_code": "The link did not work, or it took too long. Try again.",
+        "app_token_limit": "3 iPhones are linked, the most allowed. Unlink an old iPhone on the web Account page, then try again.",
         "forbidden_for_app_token": "The iPhone app cannot do this. Use the web.",
     ]
 

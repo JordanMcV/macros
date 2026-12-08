@@ -58,17 +58,18 @@ struct CopyMealRequest: Encodable, Hashable, Sendable {
     var toMeal: Meal?
 }
 
-// Each field is left out unless set. Notes may be sent as null, which clears them.
+// Each field is left out unless set. Notes and exercise may be sent as null, which clears them;
+// a cleared exercise value falls back to Apple Health.
 struct SetDayRequest: Encodable, Hashable, Sendable {
     var idempotencyKey = newIdempotencyKey()
     var date: IsoDate
     var waterMl: Double?
-    var exerciseKcal: Double?
-    var notes: NotesChange?
+    var exerciseKcal: Change<Double>?
+    var notes: Change<String>?
     var completed: Bool?
 
-    enum NotesChange: Hashable, Sendable {
-        case set(String)
+    enum Change<Value: Encodable & Hashable & Sendable>: Hashable, Sendable {
+        case set(Value)
         case clear
     }
 
@@ -79,11 +80,17 @@ struct SetDayRequest: Encodable, Hashable, Sendable {
         try container.encode(idempotencyKey, forKey: .idempotencyKey)
         try container.encode(date, forKey: .date)
         try container.encodeIfPresent(waterMl, forKey: .waterMl)
-        try container.encodeIfPresent(exerciseKcal, forKey: .exerciseKcal)
         try container.encodeIfPresent(completed, forKey: .completed)
-        switch notes {
-        case .set(let text): try container.encode(text, forKey: .notes)
-        case .clear: try container.encodeNil(forKey: .notes)
+        try encode(exerciseKcal, .exerciseKcal, in: &container)
+        try encode(notes, .notes, in: &container)
+    }
+
+    private func encode<Value>(
+        _ change: Change<Value>?, _ key: CodingKeys, in container: inout KeyedEncodingContainer<CodingKeys>
+    ) throws {
+        switch change {
+        case .set(let value): try container.encode(value, forKey: key)
+        case .clear: try container.encodeNil(forKey: key)
         case nil: break
         }
     }

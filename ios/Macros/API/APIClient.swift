@@ -77,7 +77,16 @@ final class LiveAPI: MacrosAPI {
     private let session: URLSession
     private let token: @Sendable () -> String?
 
-    init(baseURL: URL = AppConfig.serverURL, session: URLSession = .shared, token: @escaping @Sendable () -> String?) {
+    // No cookie store: a request with both a session cookie and a bearer token is refused.
+    static let cookielessSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        return URLSession(configuration: configuration)
+    }()
+
+    init(baseURL: URL = AppConfig.serverURL, session: URLSession = LiveAPI.cookielessSession, token: @escaping @Sendable () -> String?) {
         self.baseURL = baseURL
         self.session = session
         self.token = token
@@ -87,7 +96,7 @@ final class LiveAPI: MacrosAPI {
 
     // No bearer token yet: the code and the PKCE verifier prove the link.
     static func exchange(
-        code: String, verifier: String, baseURL: URL = AppConfig.serverURL, session: URLSession = .shared
+        code: String, verifier: String, baseURL: URL = AppConfig.serverURL, session: URLSession = cookielessSession
     ) async throws -> TokenResponse {
         let request = try makeRequest(
             baseURL: baseURL, method: "POST", path: "/api/app/token",
@@ -98,7 +107,7 @@ final class LiveAPI: MacrosAPI {
     func me() async throws -> AppMe { try await get("/api/app/me") }
 
     func revokeToken() async throws {
-        let _: Empty = try await call("POST", "/api/app/token/revoke", body: Optional<Empty>.none)
+        let _: Empty = try await post("/api/app/token/revoke", Empty())
     }
 
     // MARK: Diary
@@ -203,7 +212,6 @@ final class LiveAPI: MacrosAPI {
             request.httpBody = try JSON.encoder.encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        // The server refuses a request with both a cookie and a bearer token.
         request.httpShouldHandleCookies = false
         return request
     }

@@ -80,10 +80,7 @@ struct ActivitySection: View {
     @State private var editingExercise = false
     @State private var exerciseText = ""
 
-    private var exercise: Double {
-        if day.exerciseSource == .health { return day.activity?.activeKcal ?? 0 }
-        return day.exerciseKcal ?? day.remaining?.energyKcal?.exercise ?? 0
-    }
+    private var exercise: Double { day.exerciseKcal ?? day.activity?.activeKcal ?? 0 }
 
     var body: some View {
         Section {
@@ -124,7 +121,15 @@ struct ActivitySection: View {
                 guard let value = Double(exerciseText), value >= 0, value <= 10_000 else { return }
                 Task {
                     await store.setDay(
-                        SetDayRequest(date: day.date, exerciseKcal: value), message: "Exercise saved.")
+                        SetDayRequest(date: day.date, exerciseKcal: .set(value)), message: "Exercise saved.")
+                }
+            }
+            if day.exerciseKcal != nil {
+                Button("Use Apple Health") {
+                    Task {
+                        await store.setDay(
+                            SetDayRequest(date: day.date, exerciseKcal: .clear), message: "Exercise uses Apple Health.")
+                    }
                 }
             }
         } message: {
