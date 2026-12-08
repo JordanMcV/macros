@@ -87,7 +87,9 @@ struct MacroBar: View {
     let total: TotalSummary
     let goal: Double?
 
-    private var color: Color {
+    private var color: Color { Self.color(key) }
+
+    static func color(_ key: NutrientKey) -> Color {
         switch key {
         case .proteinG: .protein
         case .carbohydrateG: .carbs

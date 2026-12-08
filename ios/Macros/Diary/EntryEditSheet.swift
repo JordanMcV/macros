@@ -55,6 +55,8 @@ struct EntryEditSheet: View {
                     .disabled(sending)
                 }
             }
+            .listSectionSpacing(14)
+            .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
             .navigationTitle(entry.foodLabel)
@@ -71,7 +73,7 @@ struct EntryEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(460), .large])
         .onAppear {
             amount = initialAmount
             meal = entry.meal

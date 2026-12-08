@@ -22,7 +22,7 @@ struct QuickAddSheet: View {
                 Section {
                     HStack {
                         Text("Label")
-                        TextField("Label", text: $label)
+                        TextField("Required", text: $label)
                             .multilineTextAlignment(.trailing)
                             .focused($labelFocused)
                             .onChange(of: label) { _, value in label = String(value.prefix(100)) }
@@ -40,6 +40,7 @@ struct QuickAddSheet: View {
                     Section { Text(error).foregroundStyle(Color.destructive) }
                 }
             }
+            .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
             .navigationTitle("Quick add")
@@ -62,7 +63,7 @@ struct QuickAddSheet: View {
                 .padding(.bottom, 8)
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.height(380)])
         .onAppear { labelFocused = true }
     }
 

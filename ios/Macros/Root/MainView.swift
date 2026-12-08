@@ -99,9 +99,7 @@ extension MainView {
         guard let screen = SampleScreen.current else { return }
         try? await Task.sleep(for: .milliseconds(600))
         switch screen {
-        case .addFood, .foodSheet, .meals, .scan:
-            store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
-        case .quickAdd:
+        case .addFood, .foodSheet, .meals, .scan, .quickAdd:
             store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
         case .undo:
             app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))

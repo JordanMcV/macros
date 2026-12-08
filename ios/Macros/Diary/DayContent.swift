@@ -18,7 +18,12 @@ struct DayContent: View {
             }
         }
         .background(Color.appBackground)
-        .task(id: date) { await store.load(date) }
+        .task(id: date) {
+            await store.load(date)
+            #if DEBUG
+            if SampleScreen.current == .editEntry { editing = store.days[date]?.meals.dinner.entries.first }
+            #endif
+        }
         .refreshable { await store.load(date) }
         .simultaneousGesture(
             DragGesture(minimumDistance: 30).onEnded { value in
