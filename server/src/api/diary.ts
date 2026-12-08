@@ -14,10 +14,12 @@ import { Hono } from "hono";
 import type { z } from "zod";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/client.ts";
+import { changedDates } from "../diary/changes.ts";
 import { type DiaryError, type DiaryService, diaryService } from "../diary/service.ts";
 import { readCalendar, readWebDay } from "../http/diary-read.ts";
 import { requireUser, type SessionEnv } from "../http/session.ts";
-import { invalidRequest, serviceError, webDeps } from "./responses.ts";
+import { webScope } from "../repository/index.ts";
+import { invalidQuery, invalidRequest, serviceError, webDeps } from "./responses.ts";
 
 interface Deps {
   db: Db;
@@ -40,6 +42,8 @@ const WRITES: [string, Tool, (diary: DiaryService, input: never) => Promise<Resu
     ["undo", undo, (diary, input) => diary.undo(input)],
   ];
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
 export function diaryRoutes(deps: Deps) {
   const app = new Hono<SessionEnv>();
   app.use("/api/diary/*", requireUser(deps));
@@ -59,6 +63,16 @@ export function diaryRoutes(deps: Deps) {
     if (!parsed.success) return invalidRequest(c, parsed.error);
     const result = await readWebDay(webDeps(deps.db, c.get("user")), parsed.data);
     return result.ok ? c.json(result.value) : serviceError(c, result.error);
+  });
+
+  // ?since=<ISO 8601 time from the last answer's now>, or nothing for every date with data.
+  app.get("/api/diary/changes", async (c) => {
+    const raw = c.req.query("since");
+    const since = raw === undefined ? undefined : new Date(raw);
+    if (raw !== undefined && (!ISO_TIME.test(raw) || Number.isNaN(since?.getTime()))) {
+      return invalidQuery(c, "since must be an ISO 8601 time with a zone, as the last answer's now.");
+    }
+    return c.json(await changedDates(deps.db, webScope(c.get("user")), since));
   });
 
   app.get("/api/diary/calendar", async (c) => {
