@@ -81,6 +81,7 @@ final class LiveAPI: MacrosAPI {
     private let baseURL: URL
     private let session: URLSession
     private let token: @Sendable () -> String?
+    private let gate: RequestGate
 
     // No cookie store: a request with both a session cookie and a bearer token is refused.
     static let cookielessSession: URLSession = {
@@ -91,9 +92,13 @@ final class LiveAPI: MacrosAPI {
         return URLSession(configuration: configuration)
     }()
 
-    init(baseURL: URL = AppConfig.serverURL, session: URLSession = LiveAPI.cookielessSession, token: @escaping @Sendable () -> String?) {
+    init(
+        baseURL: URL = AppConfig.serverURL, session: URLSession = LiveAPI.cookielessSession, gate: RequestGate = RequestGate(),
+        token: @escaping @Sendable () -> String?
+    ) {
         self.baseURL = baseURL
         self.session = session
+        self.gate = gate
         self.token = token
     }
 
@@ -193,9 +198,15 @@ final class LiveAPI: MacrosAPI {
     private func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?) async throws -> T {
         let request = try Self.makeRequest(baseURL: baseURL, method: method, path: path, body: body, token: token())
         do {
-            return try await Self.send(request, session: session)
-        } catch let error as APIError where error.isRetryable {
-            return try await Self.send(request, session: session)
+            try gate.check()
+            do {
+                return try await Self.send(request, session: session)
+            } catch let error as APIError where error.isRetryable {
+                return try await Self.send(request, session: session)
+            }
+        } catch APIError.rateLimited(let seconds) {
+            gate.hold(seconds: seconds)
+            throw APIError.rateLimited(retryAfter: seconds)
         }
     }
 

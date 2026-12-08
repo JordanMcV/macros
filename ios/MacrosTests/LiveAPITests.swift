@@ -1,0 +1,21 @@
+import Foundation
+import Testing
+@testable import Macros
+
+struct LiveAPITests {
+    private static let meBody = Data(#"{"user":{"id":"u","name":"Sam"},"token_id":"t","time_zone":"Europe/Dublin"}"#.utf8)
+    private static let limited = Data(#"{"error":"rate_limited"}"#.utf8)
+
+    @Test func aRateLimitHoldsEveryLaterRequestUntilRetryAfter() async throws {
+        let stub = StubURLProtocol.api { _ in (429, ["Retry-After": "30"], Self.limited) }
+
+        await #expect(throws: APIError.rateLimited(retryAfter: 30)) { try await stub.api.me() }
+        await #expect(throws: APIError.rateLimited(retryAfter: 30)) { try await stub.api.savedMeals() }
+        #expect(StubURLProtocol.requests(to: stub.host) == 1)
+
+        // A new launch keeps the wait.
+        let relaunched = RequestGate(defaults: stub.defaults)
+        #expect(throws: APIError.self) { try relaunched.check() }
+        #expect(throws: Never.self) { try relaunched.check(now: .now.addingTimeInterval(31)) }
+    }
+}

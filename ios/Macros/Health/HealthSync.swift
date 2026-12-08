@@ -22,6 +22,8 @@ final class HealthSync {
     private let today: () -> IsoDate
     private let pause: (Duration) async throws -> Void
     private var queued: Set<IsoDate> = []
+    private var fullSync: Task<Void, Never>?
+    private var fullSyncAgain = false
     var onUnauthenticated: (() -> Void)?
     var onTimeZone: ((String) -> Void)?
 
@@ -80,8 +82,36 @@ final class HealthSync {
     // run has no `since`, so the server lists every date with entries: the backfill. It also takes
     // every date that has this app's samples in Health, so a day whose entries were all deleted
     // while the app was gone loses its stale samples.
+    // One full sync at a time: a call while one runs waits for it, then the loop goes round once
+    // more, so the second caller's changes are seen with the cursor the first one stored.
     func syncAll() async {
         guard enabled, store.isAvailable else { return }
+        if let current = fullSync {
+            fullSyncAgain = true
+            await Self.wait(for: current)
+            return
+        }
+        let task = Task { @MainActor in
+            repeat {
+                fullSyncAgain = false
+                await syncAllOnce()
+            } while fullSyncAgain && !Task.isCancelled
+            fullSync = nil
+        }
+        fullSync = task
+        await Self.wait(for: task)
+    }
+
+    // A cancelled caller (an expiring background task) cancels the shared run.
+    private static func wait(for task: Task<Void, Never>) async {
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func syncAllOnce() async {
         do {
             let since = defaults.string(forKey: Key.changesNow)
             let changes = try await api.changes(since: since)

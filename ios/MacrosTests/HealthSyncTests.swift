@@ -299,6 +299,20 @@ struct HealthSyncTests {
         #expect(sync.pendingDates.isEmpty)
     }
 
+    @Test func aFullSyncStartedDuringAnotherRunsAfterIt() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        let (sync, _) = makeSync(api, store)
+        var second: Task<Void, Never>?
+        await store.setDuringApply { second = Task { await sync.syncAll() } }
+
+        await sync.syncAll()
+        await second?.value
+
+        #expect(await api.sinceValues == [nil, "now-1"])
+    }
+
     @Test func aWriteSyncsOnlyItsDates() async {
         let api = StubAPI()
         let store = FakeHealthStore()
