@@ -9,6 +9,8 @@ UPDATE oauth_grants SET revoked_at = now(), revoked_reason = 'restore' WHERE rev
 -- Apple Health export tokens (SDD 12.3). A new token starts at its creation date, so days that were
 -- sent after the backup are never sent twice. A dump from before migration 0019 has no such table.
 DO $$ BEGIN IF to_regclass('public.health_tokens') IS NOT NULL THEN UPDATE health_tokens SET revoked_at = now() WHERE revoked_at IS NULL; END IF; END $$;
+-- iPhone app tokens and their open link codes. A dump from before migration 0022 has no such tables.
+DO $$ BEGIN IF to_regclass('public.app_tokens') IS NOT NULL THEN UPDATE app_tokens SET revoked_at = now() WHERE revoked_at IS NULL; UPDATE app_link_codes SET consumed_at = now() WHERE consumed_at IS NULL; END IF; END $$;
 DELETE FROM oauth_refresh_token;
 DELETE FROM oauth_access_token;
 DELETE FROM oauth_consent;

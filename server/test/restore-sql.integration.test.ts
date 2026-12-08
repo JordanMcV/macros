@@ -78,6 +78,36 @@ describe.skipIf(!testDatabaseKind)(`restore SQL (${testDatabaseKind})`, () => {
     });
   });
 
+  it("revokes iPhone app tokens and spends open app link codes", async () => {
+    const { userId } = await seedUser(database.db);
+    const digest = (n: number) => String(n).repeat(64);
+    await database.db.execute(
+      sql`insert into app_tokens (user_id, token_digest, device_name, auth_epoch) values (${userId}, ${digest(1)}, 'iPhone', 0)`,
+    );
+    await database.db.execute(
+      sql`insert into app_link_codes (user_id, code_digest, challenge, auth_epoch, expires_at) values (${userId}, ${digest(2)}, ${"a".repeat(43)}, 0, now() + interval '1 minute')`,
+    );
+    await run(database, restoreSql("revoke-restored-auth.sql"));
+    const counts = await database.db.execute(
+      sql`select (select count(*) from app_tokens where revoked_at is null)::int as tokens, (select count(*) from app_link_codes where consumed_at is null)::int as codes`,
+    );
+    expect((counts as unknown as { rows: unknown[] }).rows[0]).toEqual({ tokens: 0, codes: 0 });
+  });
+
+  it("runs on a database from before migration 0022, which has no app tokens", async () => {
+    const statements = restoreSql("revoke-restored-auth.sql");
+    const line = statements.split("\n").find((text) => text.includes("app_tokens"));
+    expect(line).toMatch(/^DO \$\$ BEGIN IF to_regclass\('public\.app_tokens'\) IS NOT NULL THEN /);
+    await database.db.execute(sql`alter table app_tokens rename to app_tokens_hidden`);
+    await database.db.execute(sql`alter table app_link_codes rename to app_link_codes_hidden`);
+    try {
+      await run(database, statements);
+    } finally {
+      await database.db.execute(sql`alter table app_tokens_hidden rename to app_tokens`);
+      await database.db.execute(sql`alter table app_link_codes_hidden rename to app_link_codes`);
+    }
+  });
+
   it("runs on a database from before migration 0019, which has no Health export tokens", async () => {
     const statements = restoreSql("revoke-restored-auth.sql");
     const health = statements.split("\n").find((line) => line.includes("health_tokens"));

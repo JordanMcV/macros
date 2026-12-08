@@ -576,6 +576,79 @@ export const healthTokens = pgTable(
   ],
 );
 
+// A one-time code from the /app/link page, exchanged once by the iPhone app for an app token. Only
+// the SHA-256 digest of the code is stored. challenge is the app's PKCE S256 challenge. It is valid for 60 seconds, and only while its auth epoch is the user's.
+export const appLinkCodes = pgTable(
+  "app_link_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    codeDigest: text("code_digest").notNull().unique(),
+    challenge: text("challenge").notNull(),
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("app_link_codes_code_digest_check", sql`${table.codeDigest} ~ '^[0-9a-f]{64}$'`),
+    check("app_link_codes_challenge_check", sql`${table.challenge} ~ '^[A-Za-z0-9_-]{43}$'`),
+    index("app_link_codes_user_id_idx").on(table.userId),
+  ],
+);
+
+// An iPhone app token. Like a Health export token, only its SHA-256 digest is stored, and it is live
+// while it is not revoked and its auth epoch is the user's.
+export const appTokens = pgTable(
+  "app_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tokenDigest: text("token_digest").notNull().unique(),
+    deviceName: text("device_name").notNull(),
+    authEpoch: bigint("auth_epoch", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("app_tokens_token_digest_check", sql`${table.tokenDigest} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "app_tokens_device_name_check",
+      sql`length(${table.deviceName}) between 1 and 100 and ${table.deviceName} = btrim(${table.deviceName})`,
+    ),
+    index("app_tokens_user_id_idx").on(table.userId),
+  ],
+);
+
+// Daily activity totals that the iPhone app reads from Apple Health and uploads. Each value is null
+// when Health has none.
+export const healthDayMetrics = pgTable(
+  "health_day_metrics",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    activeKcal: doublePrecision("active_kcal"),
+    basalKcal: doublePrecision("basal_kcal"),
+    steps: doublePrecision("steps"),
+    weightKg: doublePrecision("weight_kg"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ name: "health_day_metrics_pkey", columns: [table.userId, table.localDate] }),
+    check("health_day_metrics_active_kcal_check", finiteNonNegative(table.activeKcal)),
+    check("health_day_metrics_basal_kcal_check", finiteNonNegative(table.basalKcal)),
+    check("health_day_metrics_steps_check", finiteNonNegative(table.steps)),
+    check("health_day_metrics_weight_kg_check", finiteNonNegative(table.weightKg)),
+  ],
+);
+
 // One row per sync source (SDD 10.1, 11.4). The cursor moves only with contiguous terminal units;
 // cursor_seq is the seq of the last unit it covers. open_gaps lists skipped intervals that still need
 // a re-seed. The breaker uses consecutive_failures and next_allowed_at (SDD 11.5).
