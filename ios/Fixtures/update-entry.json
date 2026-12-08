@@ -1,0 +1,113 @@
+{
+  "date": "2026-11-04",
+  "days": [
+    {
+      "date": "2026-11-04",
+      "totals": {
+        "entries": 2,
+        "nutrients": {
+          "fat_g": {
+            "kind": "complete",
+            "value": 7.1
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "energy_kj": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 19.3
+          },
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 328
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 45.5
+          }
+        }
+      },
+      "remaining": {
+        "fat_g": {
+          "food": 7.1,
+          "goal": 70,
+          "exercise": 0,
+          "remaining": 62.9,
+          "unknown_entries": 0
+        },
+        "protein_g": {
+          "food": 19.3,
+          "goal": 120,
+          "exercise": 0,
+          "remaining": 100.7,
+          "unknown_entries": 0
+        },
+        "energy_kcal": {
+          "food": 328,
+          "goal": 2000,
+          "exercise": 0,
+          "remaining": 1672,
+          "unknown_entries": 0
+        },
+        "carbohydrate_g": {
+          "food": 45.5,
+          "goal": 250,
+          "exercise": 0,
+          "remaining": 204.5,
+          "unknown_entries": 0
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "meal": "dinner",
+      "client": "ios",
+      "food_id": "bd290258-e92d-487c-b259-945f79346874",
+      "version": 2,
+      "entry_id": "2b23a3b9-a06d-48f3-adf8-79f976c16d56",
+      "quantity": {
+        "millilitres": 300
+      },
+      "nutrients": {
+        "fat_g": 4.5,
+        "salt_g": null,
+        "fibre_g": null,
+        "sugars_g": null,
+        "energy_kj": null,
+        "protein_g": 10.2,
+        "energy_kcal": 138,
+        "saturates_g": null,
+        "carbohydrate_g": 15
+      },
+      "conversion": {
+        "via": "direct",
+        "basis": "volume",
+        "amount": 300,
+        "serving_id": null,
+        "grams_per_ml": null
+      },
+      "food_label": "Low fat milk",
+      "serving_label": null
+    }
+  ],
+  "time_zone": "Europe/London",
+  "operation_id": "42af6ea8-0793-4157-8a14-45ea1c3016bd"
+}

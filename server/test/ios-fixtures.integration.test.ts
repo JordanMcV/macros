@@ -161,6 +161,73 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
     const changes = expectOk("changes", await get("/api/diary/changes"), "GET", "/api/diary/changes");
     expect(changes.dates).toEqual([DAY]);
 
+    // The other writes the app sends, on another date, so the day above stays as it is.
+    const OTHER = "2026-11-04";
+    const copied = expectOk(
+      "copy-meal",
+      await post("/api/diary/copy-meal", {
+        idempotency_key: idempotencyKey(),
+        from_date: DAY,
+        to_date: OTHER,
+        meal: "dinner",
+      }),
+      "POST",
+      "/api/diary/copy-meal",
+    );
+    const [first, second] = copied.items as { entry_id: string; version: number }[];
+    if (!first || !second) throw new Error("copy-meal copied fewer than two entries");
+    const updated = expectOk(
+      "update-entry",
+      await post("/api/diary/update-entry", {
+        idempotency_key: idempotencyKey(),
+        entry_id: first.entry_id,
+        version: first.version,
+        quantity: { millilitres: 300 },
+      }),
+      "POST",
+      "/api/diary/update-entry",
+    );
+    const conflict = await post("/api/diary/update-entry", {
+      idempotency_key: idempotencyKey(),
+      entry_id: first.entry_id,
+      version: first.version,
+      meal: "lunch",
+    });
+    expect(conflict.status).toBe(409);
+    expect(responseProblems("POST", "/api/diary/update-entry", conflict.status, conflict.body)).toEqual([]);
+    saved.set("error-version-conflict", conflict.body);
+    expect(updated.items[0].version).toBe(first.version + 1);
+    const deleted = expectOk(
+      "delete-entries",
+      await post("/api/diary/delete-entries", {
+        idempotency_key: idempotencyKey(),
+        entry_ids: [second.entry_id],
+      }),
+      "POST",
+      "/api/diary/delete-entries",
+    );
+    expectOk(
+      "undo",
+      await post("/api/diary/undo", {
+        idempotency_key: idempotencyKey(),
+        operation_id: deleted.operation_id,
+      }),
+      "POST",
+      "/api/diary/undo",
+    );
+    expectOk(
+      "log-saved-meal",
+      await post("/api/diary/log-saved-meal", {
+        idempotency_key: idempotencyKey(),
+        saved_meal_id: meal.body.saved_meal.saved_meal_id,
+        version: meal.body.saved_meal.version,
+        date: OTHER,
+        diary_meal: "breakfast",
+      }),
+      "POST",
+      "/api/diary/log-saved-meal",
+    );
+
     // Errors the app maps.
     const forbidden = await get("/api/account");
     expect(forbidden.status).toBe(403);

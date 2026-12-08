@@ -2,7 +2,7 @@
   "foods": [
     {
       "food": {
-        "food_id": "d64d38eb-367c-4195-929e-08d3bf29c272",
+        "food_id": "1fea07e1-0a3f-43d3-b197-b0e6c96c204a",
         "name": "Wholemeal bread",
         "brand": "Brennans",
         "barcode": null,
@@ -20,7 +20,7 @@
         },
         "servings": [
           {
-            "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+            "serving_id": "495502ab-fd48-46ce-9721-ba79f3e08987",
             "label": "1 slice (40 g)",
             "grams": 40,
             "ml": null
@@ -38,12 +38,12 @@
       "last_quantity": {
         "grams": 80
       },
-      "last_logged_at": "2026-12-08T15:30:16.291Z",
+      "last_logged_at": "2026-12-08T15:37:18.750Z",
       "times_logged": 2
     },
     {
       "food": {
-        "food_id": "228db8b7-d8ca-4f36-9199-8e0480f253b3",
+        "food_id": "bd290258-e92d-487c-b259-945f79346874",
         "name": "Low fat milk",
         "brand": null,
         "barcode": null,
@@ -61,7 +61,7 @@
         },
         "servings": [
           {
-            "serving_id": "557342bc-26b2-4a4b-a708-6fbc3e524843",
+            "serving_id": "8d92280c-46f8-41ea-9775-a57d4469a741",
             "label": "1 cup",
             "grams": 258,
             "ml": 250
@@ -79,12 +79,12 @@
       "last_quantity": {
         "millilitres": 250
       },
-      "last_logged_at": "2026-12-08T15:30:16.291Z",
+      "last_logged_at": "2026-12-08T15:37:18.750Z",
       "times_logged": 1
     },
     {
       "food": {
-        "food_id": "3590fe4b-3e02-4390-b6df-2bdbbe1d3b5f",
+        "food_id": "8917dc9f-e725-4e90-9328-5ba0d2cfc1e6",
         "name": "Granny's brown bread",
         "brand": null,
         "barcode": null,
@@ -102,7 +102,7 @@
         },
         "servings": [
           {
-            "serving_id": "b7425a8c-de84-4b30-b1f4-77cad97df9ac",
+            "serving_id": "eadeea21-955f-499c-8bf4-6433a98eeaa6",
             "label": "1 slice",
             "grams": 45,
             "ml": null
@@ -120,10 +120,10 @@
         "logged_before": true
       },
       "last_quantity": {
-        "serving_id": "b7425a8c-de84-4b30-b1f4-77cad97df9ac",
+        "serving_id": "eadeea21-955f-499c-8bf4-6433a98eeaa6",
         "count": 1
       },
-      "last_logged_at": "2026-12-08T15:30:16.285Z",
+      "last_logged_at": "2026-12-08T15:37:18.743Z",
       "times_logged": 1
     }
   ]

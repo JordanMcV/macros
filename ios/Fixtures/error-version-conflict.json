@@ -1,0 +1,5 @@
+{
+  "error": "version_conflict",
+  "message": "The entry changed since you read it. Read it again.",
+  "current_version": 2
+}

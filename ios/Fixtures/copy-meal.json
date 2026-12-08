@@ -1,0 +1,143 @@
+{
+  "date": "2026-11-04",
+  "days": [
+    {
+      "date": "2026-11-04",
+      "totals": {
+        "entries": 2,
+        "nutrients": {
+          "fat_g": {
+            "kind": "complete",
+            "value": 6.3
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "energy_kj": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 17.6
+          },
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 305
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 43
+          }
+        }
+      },
+      "remaining": {
+        "fat_g": {
+          "food": 6.3,
+          "goal": 70,
+          "exercise": 0,
+          "remaining": 63.7,
+          "unknown_entries": 0
+        },
+        "protein_g": {
+          "food": 17.6,
+          "goal": 120,
+          "exercise": 0,
+          "remaining": 102.4,
+          "unknown_entries": 0
+        },
+        "energy_kcal": {
+          "food": 305,
+          "goal": 2000,
+          "exercise": 0,
+          "remaining": 1695,
+          "unknown_entries": 0
+        },
+        "carbohydrate_g": {
+          "food": 43,
+          "goal": 250,
+          "exercise": 0,
+          "remaining": 207,
+          "unknown_entries": 0
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "meal": "dinner",
+      "client": "ios",
+      "food_id": "bd290258-e92d-487c-b259-945f79346874",
+      "version": 1,
+      "entry_id": "2b23a3b9-a06d-48f3-adf8-79f976c16d56",
+      "quantity": {
+        "millilitres": 250
+      },
+      "nutrients": {
+        "fat_g": 3.8,
+        "salt_g": null,
+        "fibre_g": null,
+        "sugars_g": null,
+        "energy_kj": null,
+        "protein_g": 8.5,
+        "energy_kcal": 115,
+        "saturates_g": null,
+        "carbohydrate_g": 12.5
+      },
+      "conversion": {
+        "via": "direct",
+        "basis": "volume",
+        "amount": 250,
+        "serving_id": null,
+        "grams_per_ml": null
+      },
+      "food_label": "Low fat milk",
+      "serving_label": null
+    },
+    {
+      "meal": "dinner",
+      "client": "ios",
+      "food_id": "1fea07e1-0a3f-43d3-b197-b0e6c96c204a",
+      "version": 1,
+      "entry_id": "867b79d4-81ed-46c9-baaa-c8947e1aad51",
+      "quantity": {
+        "grams": 80
+      },
+      "nutrients": {
+        "fat_g": 2.6,
+        "salt_g": null,
+        "fibre_g": null,
+        "sugars_g": null,
+        "energy_kj": null,
+        "protein_g": 9.1,
+        "energy_kcal": 190,
+        "saturates_g": null,
+        "carbohydrate_g": 30.5
+      },
+      "conversion": {
+        "via": "direct",
+        "basis": "mass",
+        "amount": 80,
+        "serving_id": null,
+        "grams_per_ml": null
+      },
+      "food_label": "Wholemeal bread, Brennans",
+      "serving_label": null
+    }
+  ],
+  "time_zone": "Europe/London",
+  "operation_id": "c9956a72-fd17-448c-a20c-0707946aaa31"
+}
