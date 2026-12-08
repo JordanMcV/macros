@@ -9,6 +9,19 @@ struct DiaryStoreTests {
         DiaryStore(api: api, toasts: ToastCenter()) { "2026-11-10" }
     }
 
+    @Test func theFirstSelectedDateFollowsTheProfileZoneUnlessTheUserPickedOne() {
+        var today = "2026-11-10"
+        let store = DiaryStore(api: StubAPI(), toasts: ToastCenter()) { today }
+        today = "2026-11-11"
+        store.profileLoaded()
+        #expect(store.selectedDate == "2026-11-11")
+
+        store.selectedDate = "2026-11-01"
+        today = "2026-11-12"
+        store.profileLoaded()
+        #expect(store.selectedDate == "2026-11-01")
+    }
+
     @Test func aFailedNotesSaveKeepsTheTextAndTheNextSaveSendsIt() async {
         let api = StubAPI()
         await api.failSetDay(times: 2)

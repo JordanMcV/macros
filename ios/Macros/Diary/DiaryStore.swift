@@ -17,7 +17,11 @@ struct AddTarget: Identifiable, Hashable {
 final class DiaryStore {
     private(set) var days: [IsoDate: Day] = [:]
     private(set) var loadErrors: [IsoDate: Error] = [:]
-    var selectedDate: IsoDate
+    var selectedDate: IsoDate {
+        didSet { if !settingDefault { userPickedDate = true } }
+    }
+    @ObservationIgnored private var userPickedDate = false
+    @ObservationIgnored private var settingDefault = false
     var addTarget: AddTarget?
     // Notes the user wrote that the server does not have yet, by date.
     private(set) var unsavedNotes: [IsoDate: String] = [:]
@@ -39,6 +43,15 @@ final class DiaryStore {
     }
 
     var todayDate: IsoDate { today() }
+
+    // The store starts before the profile, so its first "today" is the phone's. Once the profile
+    // time zone is known, today moves to the profile's date, unless the user picked a date.
+    func profileLoaded() {
+        guard !userPickedDate else { return }
+        settingDefault = true
+        selectedDate = today()
+        settingDefault = false
+    }
 
     func load(_ date: IsoDate) async {
         do {

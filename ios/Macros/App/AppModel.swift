@@ -131,6 +131,7 @@ final class AppModel {
             let me = try await api.me()
             self.me = me
             noteTimeZone(me.timeZone)
+            diary.profileLoaded()
             reachable = true
             phase = .signedIn
             if !wasSignedIn { await didSignIn() }
