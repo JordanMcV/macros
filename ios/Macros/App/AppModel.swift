@@ -17,10 +17,15 @@ final class AppModel {
     private(set) var me: AppMe?
     private(set) var reachable = true
     var signInError: String?
+    // Set when a sign-out could not unlink this iPhone on the server yet.
+    private(set) var signOutNotice: String?
     var signingIn = false
 
     let api: any MacrosAPI
     let tokenStore: TokenStore
+    // A signed-out token the server has not revoked yet. The app retries until it has.
+    let pendingRevocation: TokenStore
+    private let revoke: @Sendable (String) async throws -> Void
     let toasts = ToastCenter()
     let isSample: Bool
     private let defaults: UserDefaults
@@ -31,9 +36,12 @@ final class AppModel {
 
     init(
         api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        revoke: @escaping @Sendable (String) async throws -> Void = { try await LiveAPI.revoke(token: $0) }
     ) {
         self.tokenStore = tokenStore
+        pendingRevocation = TokenStore(service: tokenStore.service, account: "pending-revocation")
+        self.revoke = revoke
         self.isSample = isSample
         self.defaults = defaults
         self.api = api ?? LiveAPI(token: { [tokenStore] in tokenStore.load() })
@@ -93,11 +101,25 @@ final class AppModel {
         default: break
         }
         #endif
+        await retryRevocation()
         guard isSample || tokenStore.load() != nil else {
             phase = .signedOut
             return
         }
         await refreshMe()
+    }
+
+    func retryRevocation() async {
+        guard let token = pendingRevocation.load() else { return }
+        do {
+            try await revoke(token)
+        } catch APIError.unauthenticated {
+            // Already revoked, for example on the web Account page.
+        } catch {
+            return
+        }
+        pendingRevocation.delete()
+        signOutNotice = nil
     }
 
     func refreshMe() async {
@@ -150,7 +172,15 @@ final class AppModel {
     }
 
     func signOut() async {
-        try? await api.revokeToken()
+        if let token = tokenStore.load(), !isSample {
+            do {
+                try await revoke(token)
+            } catch APIError.unauthenticated {
+            } catch {
+                pendingRevocation.save(token)
+                signOutNotice = "This iPhone is signed out, but macros could not unlink it yet. The app tries again when it reaches macros."
+            }
+        }
         tokenStore.delete()
         me = nil
         phase = .signedOut
@@ -183,6 +213,7 @@ final class AppModel {
 
     // Return to the foreground: entries logged through Claude or the web show up, and reach Health.
     func becameActive() async {
+        await retryRevocation()
         guard phase == .signedIn else {
             if phase == .offline { await refreshMe() }
             return

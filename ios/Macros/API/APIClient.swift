@@ -114,6 +114,16 @@ final class LiveAPI: MacrosAPI {
         return try await send(request, session: session)
     }
 
+    // Revokes a token this app no longer holds as its own: the one kept after a sign-out that
+    // could not reach the server.
+    static func revoke(
+        token: String, baseURL: URL = AppConfig.serverURL, session: URLSession = cookielessSession
+    ) async throws {
+        struct Empty: Codable {}
+        let request = try makeRequest(baseURL: baseURL, method: "POST", path: "/api/app/token/revoke", body: Empty(), token: token)
+        let _: Empty = try await send(request, session: session)
+    }
+
     func me() async throws -> AppMe { try await get("/api/app/me") }
 
     func revokeToken() async throws {

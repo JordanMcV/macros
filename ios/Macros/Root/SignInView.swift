@@ -30,6 +30,12 @@ struct SignInView: View {
                 Text("Opens macros in a secure Safari window.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if let notice = app.signOutNotice {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
                 if let error = app.signInError {
                     Text(error)
                         .font(.footnote)
