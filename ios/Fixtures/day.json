@@ -1,0 +1,428 @@
+{
+  "date": "2026-11-02",
+  "time_zone": "Europe/London",
+  "meals": {
+    "breakfast": {
+      "entries": [
+        {
+          "entry_id": "66395d20-9e28-448c-b3a7-e6c1a10f15c3",
+          "version": 1,
+          "meal": "breakfast",
+          "food_id": "d64d38eb-367c-4195-929e-08d3bf29c272",
+          "food_label": "Wholemeal bread, Brennans",
+          "serving_label": "1 slice (40 g)",
+          "quantity": {
+            "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+            "count": 2
+          },
+          "conversion": {
+            "basis": "mass",
+            "amount": 80,
+            "via": "serving",
+            "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+            "grams_per_ml": null
+          },
+          "nutrients": {
+            "energy_kcal": 190,
+            "energy_kj": null,
+            "fat_g": 2.6,
+            "saturates_g": null,
+            "carbohydrate_g": 30.5,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 9.1,
+            "salt_g": null
+          },
+          "client": "ios"
+        }
+      ],
+      "totals": {
+        "entries": 1,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 190
+          },
+          "energy_kj": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 2.6
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 30.5
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 9.1
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          }
+        }
+      }
+    },
+    "lunch": {
+      "entries": [
+        {
+          "entry_id": "3d92e8b4-210b-4033-9155-d6a20c4c3a3b",
+          "version": 1,
+          "meal": "lunch",
+          "food_id": "3590fe4b-3e02-4390-b6df-2bdbbe1d3b5f",
+          "food_label": "Granny's brown bread",
+          "serving_label": "1 slice",
+          "quantity": {
+            "serving_id": "b7425a8c-de84-4b30-b1f4-77cad97df9ac",
+            "count": 1
+          },
+          "conversion": {
+            "basis": "mass",
+            "amount": 45,
+            "via": "serving",
+            "serving_id": "b7425a8c-de84-4b30-b1f4-77cad97df9ac",
+            "grams_per_ml": null
+          },
+          "nutrients": {
+            "energy_kcal": 110,
+            "energy_kj": 460,
+            "fat_g": 1.5,
+            "saturates_g": null,
+            "carbohydrate_g": 19,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 4,
+            "salt_g": null
+          },
+          "client": "ios"
+        }
+      ],
+      "totals": {
+        "entries": 1,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 110
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 460
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 1.5
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 19
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 4
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          }
+        }
+      }
+    },
+    "dinner": {
+      "entries": [
+        {
+          "entry_id": "460e703e-9647-44c9-aaef-403c2d8eecb9",
+          "version": 1,
+          "meal": "dinner",
+          "food_id": "d64d38eb-367c-4195-929e-08d3bf29c272",
+          "food_label": "Wholemeal bread, Brennans",
+          "serving_label": null,
+          "quantity": {
+            "grams": 80
+          },
+          "conversion": {
+            "basis": "mass",
+            "amount": 80,
+            "via": "direct",
+            "serving_id": null,
+            "grams_per_ml": null
+          },
+          "nutrients": {
+            "energy_kcal": 190,
+            "energy_kj": null,
+            "fat_g": 2.6,
+            "saturates_g": null,
+            "carbohydrate_g": 30.5,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 9.1,
+            "salt_g": null
+          },
+          "client": "ios"
+        },
+        {
+          "entry_id": "94f29ca6-0233-4512-bd44-0a182155b45e",
+          "version": 1,
+          "meal": "dinner",
+          "food_id": "228db8b7-d8ca-4f36-9199-8e0480f253b3",
+          "food_label": "Low fat milk",
+          "serving_label": null,
+          "quantity": {
+            "millilitres": 250
+          },
+          "conversion": {
+            "basis": "volume",
+            "amount": 250,
+            "via": "direct",
+            "serving_id": null,
+            "grams_per_ml": null
+          },
+          "nutrients": {
+            "energy_kcal": 115,
+            "energy_kj": null,
+            "fat_g": 3.8,
+            "saturates_g": null,
+            "carbohydrate_g": 12.5,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 8.5,
+            "salt_g": null
+          },
+          "client": "ios"
+        }
+      ],
+      "totals": {
+        "entries": 2,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 305
+          },
+          "energy_kj": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 6.3
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 43
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 17.6
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 2
+          }
+        }
+      }
+    },
+    "snacks": {
+      "entries": [
+        {
+          "entry_id": "bb4482b7-150e-4132-a40c-66264556f5cb",
+          "version": 1,
+          "meal": "snacks",
+          "food_id": null,
+          "food_label": "Biscuit",
+          "serving_label": null,
+          "quantity": null,
+          "conversion": null,
+          "nutrients": {
+            "energy_kcal": 80,
+            "energy_kj": 335,
+            "fat_g": null,
+            "saturates_g": null,
+            "carbohydrate_g": null,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 1,
+            "salt_g": null
+          },
+          "client": "ios"
+        }
+      ],
+      "totals": {
+        "entries": 1,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 80
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 335
+          },
+          "fat_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "carbohydrate_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 1
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 1
+          }
+        }
+      }
+    }
+  },
+  "totals": {
+    "entries": 5,
+    "nutrients": {
+      "energy_kcal": {
+        "kind": "complete",
+        "value": 686
+      },
+      "energy_kj": {
+        "kind": "at_least",
+        "value": 795,
+        "unknown_entries": 3
+      },
+      "fat_g": {
+        "kind": "at_least",
+        "value": 10.4,
+        "unknown_entries": 1
+      },
+      "saturates_g": {
+        "kind": "unknown",
+        "unknown_entries": 5
+      },
+      "carbohydrate_g": {
+        "kind": "at_least",
+        "value": 92.5,
+        "unknown_entries": 1
+      },
+      "sugars_g": {
+        "kind": "unknown",
+        "unknown_entries": 5
+      },
+      "fibre_g": {
+        "kind": "unknown",
+        "unknown_entries": 5
+      },
+      "protein_g": {
+        "kind": "complete",
+        "value": 31.7
+      },
+      "salt_g": {
+        "kind": "unknown",
+        "unknown_entries": 5
+      }
+    }
+  },
+  "goal": {
+    "energy_kcal": 2000,
+    "protein_g": 120,
+    "carbohydrate_g": 250,
+    "fat_g": 70
+  },
+  "remaining": {
+    "energy_kcal": {
+      "goal": 2000,
+      "food": 686,
+      "exercise": 350,
+      "remaining": 1664,
+      "unknown_entries": 0
+    },
+    "protein_g": {
+      "goal": 120,
+      "food": 31.7,
+      "exercise": 0,
+      "remaining": 88.3,
+      "unknown_entries": 0
+    },
+    "carbohydrate_g": {
+      "goal": 250,
+      "food": 92.5,
+      "exercise": 0,
+      "remaining": 157.5,
+      "unknown_entries": 1
+    },
+    "fat_g": {
+      "goal": 70,
+      "food": 10.4,
+      "exercise": 0,
+      "remaining": 59.6,
+      "unknown_entries": 1
+    }
+  },
+  "water_ml": 1500,
+  "exercise_kcal": null,
+  "exercise_source": "health",
+  "activity": {
+    "active_kcal": 350,
+    "basal_kcal": 1600,
+    "steps": 8421,
+    "weight_kg": 72.5
+  },
+  "notes": null,
+  "completed": false,
+  "edited_after_completion": false,
+  "health": {
+    "claimed_at": null,
+    "changed_since_claim": false,
+    "has_live_token": false,
+    "resendable": false
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "date": "2026-11-02",
+  "days": [
+    {
+      "date": "2026-11-02",
+      "totals": {
+        "entries": 5,
+        "nutrients": {
+          "fat_g": {
+            "kind": "at_least",
+            "value": 10.4,
+            "unknown_entries": 1
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "energy_kj": {
+            "kind": "at_least",
+            "value": 795,
+            "unknown_entries": 3
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 31.7
+          },
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 686
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "carbohydrate_g": {
+            "kind": "at_least",
+            "value": 92.5,
+            "unknown_entries": 1
+          }
+        }
+      },
+      "remaining": {
+        "fat_g": {
+          "food": 10.4,
+          "goal": 70,
+          "exercise": 0,
+          "remaining": 59.6,
+          "unknown_entries": 1
+        },
+        "protein_g": {
+          "food": 31.7,
+          "goal": 120,
+          "exercise": 0,
+          "remaining": 88.3,
+          "unknown_entries": 0
+        },
+        "energy_kcal": {
+          "food": 686,
+          "goal": 2000,
+          "exercise": 0,
+          "remaining": 1314,
+          "unknown_entries": 0
+        },
+        "carbohydrate_g": {
+          "food": 92.5,
+          "goal": 250,
+          "exercise": 0,
+          "remaining": 157.5,
+          "unknown_entries": 1
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "meal": "snacks",
+      "client": "ios",
+      "food_id": null,
+      "version": 1,
+      "entry_id": "bb4482b7-150e-4132-a40c-66264556f5cb",
+      "quantity": null,
+      "nutrients": {
+        "fat_g": null,
+        "salt_g": null,
+        "fibre_g": null,
+        "sugars_g": null,
+        "energy_kj": 335,
+        "protein_g": 1,
+        "energy_kcal": 80,
+        "saturates_g": null,
+        "carbohydrate_g": null
+      },
+      "conversion": null,
+      "food_label": "Biscuit",
+      "serving_label": null
+    }
+  ],
+  "time_zone": "Europe/London",
+  "operation_id": "a4209998-f5d0-4f52-8be3-6f4c50bca245"
+}

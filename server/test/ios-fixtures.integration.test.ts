@@ -1,0 +1,178 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { responseProblems } from "../../web/src/test/contract.ts";
+import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
+import { idempotencyKey, seedFoods } from "./diary-fixtures.ts";
+import { appRequest, fixtureMetadataFetch, issueAppLinkCode, pkcePair, seedUser, signIn } from "./flows.ts";
+import { type Stack, startStack } from "./stack.ts";
+
+// The iPhone app's contract fixtures (ios/Fixtures/README.md): real responses of the routes the app
+// calls, through the public app with an app token. Every run checks them against the web contract
+// schemas; IOS_FIXTURES=write also saves them for the Swift tests.
+const FIXTURES = fileURLToPath(new URL("../../ios/Fixtures/", import.meta.url));
+const WRITE = process.env.IOS_FIXTURES === "write";
+
+const DAY = "2026-11-02";
+const EMPTY_DAY = "2026-11-03";
+
+describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`, () => {
+  let database: TestDatabase;
+  let stack: Stack;
+  const saved = new Map<string, unknown>();
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    stack = await startStack(database.db, {}, { fetchClientMetadataResource: fixtureMetadataFetch().fetch });
+  }, 120_000);
+  afterAll(async () => {
+    await stack?.close();
+    await database?.close();
+    if (!WRITE) return;
+    mkdirSync(FIXTURES, { recursive: true });
+    for (const [name, body] of saved)
+      writeFileSync(`${FIXTURES}${name}.json`, `${JSON.stringify(body, null, 2)}\n`);
+  });
+
+  it("captures every response the app decodes", async () => {
+    const food = await seedFoods(database.db);
+    const { authenticator } = await seedUser(database.db, { name: "Sam" });
+    const browser = stack.browser();
+    expect((await signIn(browser, authenticator)).status).toBe(200);
+
+    const expectOk = (name: string, res: { status: number; body: unknown }, method: string, path: string) => {
+      expect(res.status, `${name}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+      expect(responseProblems(method, path.split("?")[0] ?? path, res.status, res.body)).toEqual([]);
+      saved.set(name, res.body);
+      return res.body as any;
+    };
+
+    // Sign-in: the code from the link page, exchanged by the app.
+    const pkce = pkcePair();
+    const issued = await issueAppLinkCode(browser, authenticator, pkce.challenge, "fixture-state");
+    const code = new URL(issued.body.redirect).searchParams.get("code");
+    const exchange = await appRequest(stack.publicApp, undefined, "/api/app/token", {
+      body: { code, verifier: pkce.verifier, device_name: "Sam's iPhone" },
+    });
+    const { token } = expectOk("app-token", exchange, "POST", "/api/app/token");
+    const get = (path: string) => appRequest(stack.publicApp, token, path);
+    const post = (path: string, body: unknown) => appRequest(stack.publicApp, token, path, { body });
+    expectOk("app-me", await get("/api/app/me"), "GET", "/api/app/me");
+
+    // The web sets the goal and creates the custom food and the saved meal (P2 in the app).
+    expect(
+      (
+        await browser.json("/api/goals", {
+          idempotency_key: idempotencyKey(),
+          effective_from: "2026-01-01",
+          energy_kcal: 2000,
+          protein_g: 120,
+          carbohydrate_g: 250,
+          fat_g: 70,
+        })
+      ).status,
+    ).toBe(200);
+    const custom = await browser.json("/api/foods", {
+      idempotency_key: idempotencyKey(),
+      name: "Granny's brown bread",
+      values_per: "serving",
+      serving: { label: "1 slice", grams: 45 },
+      nutrients: { energy_kcal: 110, protein_g: 4, carbohydrate_g: 19, fat_g: 1.5 },
+    });
+    expect(custom.status).toBe(200);
+    const meal = await browser.json("/api/saved-meals", {
+      idempotency_key: idempotencyKey(),
+      name: "Toast and milk",
+      items: [
+        { food_id: food.bread, serving_id: food.slice, count: 2 },
+        { food_id: food.milk, millilitres: 200 },
+      ],
+    });
+    expect(meal.status, JSON.stringify(meal.body)).toBe(200);
+
+    // A day with entries in several meals, a quick add, water, and Health activity.
+    for (const [meal, items] of [
+      ["breakfast", [{ food_id: food.bread, serving_id: food.slice, count: 2 }]],
+      [
+        "lunch",
+        [
+          {
+            food_id: custom.body.food.food_id,
+            serving_id: custom.body.food.servings[0].serving_id,
+            count: 1,
+          },
+        ],
+      ],
+      [
+        "dinner",
+        [
+          { food_id: food.milk, millilitres: 250 },
+          { food_id: food.bread, grams: 80 },
+        ],
+      ],
+    ] as const) {
+      const logged = await post("/api/diary/log-foods", {
+        idempotency_key: idempotencyKey(),
+        date: DAY,
+        meal,
+        items,
+      });
+      if (meal === "breakfast") expectOk("log-foods", logged, "POST", "/api/diary/log-foods");
+      else expect(logged.status, JSON.stringify(logged.body)).toBe(200);
+    }
+    expectOk(
+      "quick-add",
+      await post("/api/diary/quick-add", {
+        idempotency_key: idempotencyKey(),
+        date: DAY,
+        meal: "snacks",
+        label: "Biscuit",
+        energy_kcal: 80,
+        protein_g: 1,
+      }),
+      "POST",
+      "/api/diary/quick-add",
+    );
+    expectOk(
+      "set-day",
+      await post("/api/diary/set-day", { idempotency_key: idempotencyKey(), date: DAY, water_ml: 1500 }),
+      "POST",
+      "/api/diary/set-day",
+    );
+    const metrics = await appRequest(stack.publicApp, token, `/api/health/days/${DAY}`, {
+      method: "PUT",
+      body: { active_kcal: 350, basal_kcal: 1600, steps: 8421, weight_kg: 72.5 },
+    });
+    expect(metrics.status).toBe(204);
+
+    expectOk("day", await get(`/api/diary/days/${DAY}`), "GET", `/api/diary/days/${DAY}`);
+    expectOk("day-empty", await get(`/api/diary/days/${EMPTY_DAY}`), "GET", `/api/diary/days/${EMPTY_DAY}`);
+    expectOk("foods-search", await get("/api/foods/search?q=bread"), "GET", "/api/foods/search");
+    expectOk("foods-recent", await get("/api/foods/recent"), "GET", "/api/foods/recent");
+    expectOk("foods-frequent", await get("/api/foods/frequent"), "GET", "/api/foods/frequent");
+    expectOk("foods-mine", await get("/api/foods/mine"), "GET", "/api/foods/mine");
+    expectOk("saved-meals", await get("/api/saved-meals"), "GET", "/api/saved-meals");
+    expectOk(
+      "saved-meal",
+      await get(`/api/saved-meals/${meal.body.saved_meal.saved_meal_id}`),
+      "GET",
+      "/api/saved-meals/x",
+    );
+    const changes = expectOk("changes", await get("/api/diary/changes"), "GET", "/api/diary/changes");
+    expect(changes.dates).toEqual([DAY]);
+
+    // Errors the app maps.
+    const forbidden = await get("/api/account");
+    expect(forbidden.status).toBe(403);
+    saved.set("error-forbidden-for-app-token", forbidden.body);
+    const used = await appRequest(stack.publicApp, undefined, "/api/app/token", {
+      body: { code, verifier: pkce.verifier, device_name: "Sam's iPhone" },
+    });
+    expect(used.status).toBe(400);
+    saved.set("error-invalid-code", used.body);
+    expect((await post("/api/app/token/revoke", {})).status).toBe(204);
+    const revoked = await get("/api/app/me");
+    expect(revoked.status).toBe(401);
+    saved.set("error-unauthenticated", revoked.body);
+  });
+});

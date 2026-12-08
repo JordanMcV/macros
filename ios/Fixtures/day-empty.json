@@ -1,0 +1,272 @@
+{
+  "date": "2026-11-03",
+  "time_zone": "Europe/London",
+  "meals": {
+    "breakfast": {
+      "entries": [],
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      }
+    },
+    "lunch": {
+      "entries": [],
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      }
+    },
+    "dinner": {
+      "entries": [],
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      }
+    },
+    "snacks": {
+      "entries": [],
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      }
+    }
+  },
+  "totals": {
+    "entries": 0,
+    "nutrients": {
+      "energy_kcal": {
+        "kind": "complete",
+        "value": 0
+      },
+      "energy_kj": {
+        "kind": "complete",
+        "value": 0
+      },
+      "fat_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "saturates_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "carbohydrate_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "sugars_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "fibre_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "protein_g": {
+        "kind": "complete",
+        "value": 0
+      },
+      "salt_g": {
+        "kind": "complete",
+        "value": 0
+      }
+    }
+  },
+  "goal": {
+    "energy_kcal": 2000,
+    "protein_g": 120,
+    "carbohydrate_g": 250,
+    "fat_g": 70
+  },
+  "remaining": {
+    "energy_kcal": {
+      "goal": 2000,
+      "food": 0,
+      "exercise": 0,
+      "remaining": 2000,
+      "unknown_entries": 0
+    },
+    "protein_g": {
+      "goal": 120,
+      "food": 0,
+      "exercise": 0,
+      "remaining": 120,
+      "unknown_entries": 0
+    },
+    "carbohydrate_g": {
+      "goal": 250,
+      "food": 0,
+      "exercise": 0,
+      "remaining": 250,
+      "unknown_entries": 0
+    },
+    "fat_g": {
+      "goal": 70,
+      "food": 0,
+      "exercise": 0,
+      "remaining": 70,
+      "unknown_entries": 0
+    }
+  },
+  "water_ml": null,
+  "exercise_kcal": null,
+  "exercise_source": null,
+  "activity": null,
+  "notes": null,
+  "completed": false,
+  "edited_after_completion": false,
+  "health": {
+    "claimed_at": null,
+    "changed_since_claim": false,
+    "has_live_token": false,
+    "resendable": false
+  }
+}

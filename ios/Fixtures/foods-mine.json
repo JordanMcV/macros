@@ -1,0 +1,40 @@
+{
+  "foods": [
+    {
+      "food_id": "3590fe4b-3e02-4390-b6df-2bdbbe1d3b5f",
+      "name": "Granny's brown bread",
+      "brand": null,
+      "barcode": null,
+      "basis": "mass",
+      "per_100": {
+        "energy_kcal": 244,
+        "energy_kj": 1023,
+        "fat_g": 3.3,
+        "saturates_g": null,
+        "carbohydrate_g": 42.2,
+        "sugars_g": null,
+        "fibre_g": null,
+        "protein_g": 8.9,
+        "salt_g": null
+      },
+      "servings": [
+        {
+          "serving_id": "b7425a8c-de84-4b30-b1f4-77cad97df9ac",
+          "label": "1 slice",
+          "grams": 45,
+          "ml": null
+        }
+      ],
+      "source": "custom",
+      "source_revision": null,
+      "food_revision": "b52656a7255cfacbc2a3edbd0608b604",
+      "preparation": "as_sold",
+      "quality_notes": [
+        "Your custom food",
+        "4 of 9 nutrients unknown",
+        "Derived: energy_kj"
+      ],
+      "logged_before": true
+    }
+  ]
+}

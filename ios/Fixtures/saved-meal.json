@@ -1,0 +1,160 @@
+{
+  "saved_meal_id": "0a40600b-0cf3-46d1-a6f6-c2674e92d756",
+  "name": "Toast and milk",
+  "version": 1,
+  "items": [
+    {
+      "item_id": "7254663b-de44-4b35-a246-64dcfa12c640",
+      "position": 0,
+      "food_id": "d64d38eb-367c-4195-929e-08d3bf29c272",
+      "food_label": "Wholemeal bread, Brennans",
+      "serving_label": "1 slice (40 g)",
+      "quantity": {
+        "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+        "count": 2
+      },
+      "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
+      "revision_changed": false,
+      "unavailable": null,
+      "conversion": {
+        "basis": "mass",
+        "amount": 80,
+        "via": "serving",
+        "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+        "grams_per_ml": null
+      },
+      "nutrients": {
+        "energy_kcal": 190,
+        "energy_kj": null,
+        "fat_g": 2.6,
+        "saturates_g": null,
+        "carbohydrate_g": 30.5,
+        "sugars_g": null,
+        "fibre_g": null,
+        "protein_g": 9.1,
+        "salt_g": null
+      },
+      "servings": [
+        {
+          "serving_id": "0bcb7c61-743c-4fef-b68c-1d2c55419341",
+          "label": "1 slice (40 g)",
+          "grams": 40,
+          "ml": null
+        }
+      ],
+      "basis": "mass",
+      "per_100": {
+        "energy_kcal": 238,
+        "energy_kj": null,
+        "fat_g": 3.2,
+        "saturates_g": null,
+        "carbohydrate_g": 38.1,
+        "sugars_g": null,
+        "fibre_g": null,
+        "protein_g": 11.4,
+        "salt_g": null
+      }
+    },
+    {
+      "item_id": "cc8b45fb-c7eb-4cac-923b-b02f7961fc12",
+      "position": 1,
+      "food_id": "228db8b7-d8ca-4f36-9199-8e0480f253b3",
+      "food_label": "Low fat milk",
+      "serving_label": null,
+      "quantity": {
+        "millilitres": 200
+      },
+      "food_revision": "1a75b01f47e81c97f2ba250924a9a707",
+      "revision_changed": false,
+      "unavailable": null,
+      "conversion": {
+        "basis": "volume",
+        "amount": 200,
+        "via": "direct",
+        "serving_id": null,
+        "grams_per_ml": null
+      },
+      "nutrients": {
+        "energy_kcal": 92,
+        "energy_kj": null,
+        "fat_g": 3,
+        "saturates_g": null,
+        "carbohydrate_g": 10,
+        "sugars_g": null,
+        "fibre_g": null,
+        "protein_g": 6.8,
+        "salt_g": null
+      },
+      "servings": [
+        {
+          "serving_id": "557342bc-26b2-4a4b-a708-6fbc3e524843",
+          "label": "1 cup",
+          "grams": 258,
+          "ml": 250
+        }
+      ],
+      "basis": "volume",
+      "per_100": {
+        "energy_kcal": 46,
+        "energy_kj": null,
+        "fat_g": 1.5,
+        "saturates_g": null,
+        "carbohydrate_g": 5,
+        "sugars_g": null,
+        "fibre_g": null,
+        "protein_g": 3.4,
+        "salt_g": null
+      }
+    }
+  ],
+  "totals": {
+    "items": 2,
+    "unavailable_items": 0,
+    "nutrients": {
+      "energy_kcal": {
+        "kind": "complete",
+        "value": 282
+      },
+      "energy_kj": {
+        "kind": "unknown",
+        "unknown_items": 2,
+        "unavailable_items": 0
+      },
+      "fat_g": {
+        "kind": "complete",
+        "value": 5.6
+      },
+      "saturates_g": {
+        "kind": "unknown",
+        "unknown_items": 2,
+        "unavailable_items": 0
+      },
+      "carbohydrate_g": {
+        "kind": "complete",
+        "value": 40.5
+      },
+      "sugars_g": {
+        "kind": "unknown",
+        "unknown_items": 2,
+        "unavailable_items": 0
+      },
+      "fibre_g": {
+        "kind": "unknown",
+        "unknown_items": 2,
+        "unavailable_items": 0
+      },
+      "protein_g": {
+        "kind": "complete",
+        "value": 15.9
+      },
+      "salt_g": {
+        "kind": "unknown",
+        "unknown_items": 2,
+        "unavailable_items": 0
+      }
+    }
+  },
+  "loggable": true,
+  "created_at": "2026-12-08T15:30:16.262Z",
+  "updated_at": "2026-12-08T15:30:16.262Z"
+}
