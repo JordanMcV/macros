@@ -174,8 +174,10 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       "POST",
       "/api/diary/copy-meal",
     );
-    const [first, second] = copied.items as { entry_id: string; version: number }[];
-    if (!first || !second) throw new Error("copy-meal copied fewer than two entries");
+    const items = copied.items as { entry_id: string; version: number; food_id: string }[];
+    const first = items.find((item) => item.food_id === food.milk);
+    const second = items.find((item) => item.food_id === food.bread);
+    if (!first || !second) throw new Error("copy-meal did not copy the milk and the bread");
     const updated = expectOk(
       "update-entry",
       await post("/api/diary/update-entry", {

@@ -1,18 +1,18 @@
 {
   "saved_meals": [
     {
-      "saved_meal_id": "f90d3b59-37fa-49fe-9407-d445d03f4bab",
+      "saved_meal_id": "eb90c1c2-2ff8-4f40-bb39-54580ed9d59c",
       "name": "Toast and milk",
       "version": 1,
       "items": [
         {
-          "item_id": "9f2ce646-3c47-4f18-86c2-09cb2970d98e",
+          "item_id": "44c8bc71-74ef-4032-b91a-3474092b5dc2",
           "position": 0,
-          "food_id": "1fea07e1-0a3f-43d3-b197-b0e6c96c204a",
+          "food_id": "e2368cfd-36bf-4b40-869f-f808a6a5672d",
           "food_label": "Wholemeal bread, Brennans",
           "serving_label": "1 slice (40 g)",
           "quantity": {
-            "serving_id": "495502ab-fd48-46ce-9721-ba79f3e08987",
+            "serving_id": "bf42403a-cefe-4488-ae84-3c8fe9e45721",
             "count": 2
           },
           "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
@@ -22,7 +22,7 @@
             "basis": "mass",
             "amount": 80,
             "via": "serving",
-            "serving_id": "495502ab-fd48-46ce-9721-ba79f3e08987",
+            "serving_id": "bf42403a-cefe-4488-ae84-3c8fe9e45721",
             "grams_per_ml": null
           },
           "nutrients": {
@@ -38,9 +38,9 @@
           }
         },
         {
-          "item_id": "061e1103-b5ae-4a4d-9825-b663d7f14228",
+          "item_id": "ae7292cd-92be-4d7b-88d7-a741d29c5b82",
           "position": 1,
-          "food_id": "bd290258-e92d-487c-b259-945f79346874",
+          "food_id": "e6b01f90-18ef-4b77-ad74-b8a6fed09983",
           "food_label": "Low fat milk",
           "serving_label": null,
           "quantity": {
@@ -117,8 +117,8 @@
         }
       },
       "loggable": true,
-      "created_at": "2026-12-08T15:37:18.722Z",
-      "updated_at": "2026-12-08T15:37:18.722Z"
+      "created_at": "2026-12-08T15:38:35.604Z",
+      "updated_at": "2026-12-08T15:38:35.604Z"
     }
   ],
   "total": 1
