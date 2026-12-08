@@ -8,21 +8,19 @@ struct FixtureDecodingTests {
         "day-empty": { try JSON.decoder.decode(Day.self, from: $0) },
         "log-foods": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
         "quick-add": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
-        "update-entry": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
-        "delete-entries": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
-        "copy-meal": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
-        "undo": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
-        "log-saved-meal": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
         "set-day": { try JSON.decoder.decode(SetDayResult.self, from: $0) },
         "foods-search": { try JSON.decoder.decode(FoodSearchResult.self, from: $0) },
         "foods-recent": { try JSON.decoder.decode(RecentFoods.self, from: $0) },
         "foods-frequent": { try JSON.decoder.decode(RecentFoods.self, from: $0) },
         "foods-mine": { try JSON.decoder.decode(FoodSearchResult.self, from: $0) },
         "saved-meals": { try JSON.decoder.decode(SavedMealList.self, from: $0) },
+        "saved-meal": { try JSON.decoder.decode(SavedMeal.self, from: $0) },
         "app-token": { try JSON.decoder.decode(TokenResponse.self, from: $0) },
         "app-me": { try JSON.decoder.decode(AppMe.self, from: $0) },
-        "diary-changes": { try JSON.decoder.decode(DiaryChanges.self, from: $0) },
-        "error-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "changes": { try JSON.decoder.decode(DiaryChanges.self, from: $0) },
+        "error-forbidden-for-app-token": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "error-invalid-code": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "error-unauthenticated": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
     ]
 
     @Test func everyFixtureHasADecoder() {
@@ -39,18 +37,19 @@ struct FixtureDecodingTests {
 
     @Test func dayHasMealsTotalsAndActivity() throws {
         let day = try Fixture.decode(Day.self, "day")
-        #expect(day.date == "2026-11-11")
-        #expect(day.meals.breakfast.entries.first?.foodLabel == "Porridge oats")
-        #expect(day.meals.breakfast.entries.first?.quantity == .grams(50))
-        #expect(day.meals.lunch.entries.first?.quantity == .serving(id: "7c2b3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", count: 2))
-        #expect(day.meals.dinner.entries.first?.quantity == nil)
-        #expect(day.totals.nutrients.energyKcal == .complete(1229))
-        #expect(day.totals.nutrients.proteinG == .atLeast(14.3, unknownEntries: 1))
-        #expect(day.meals.dinner.totals.nutrients.fatG == .unknown(unknownEntries: 1))
-        #expect(day.remaining?.energyKcal?.remaining == 1291)
-        #expect(day.remaining?.fatG == nil)
-        #expect(day.goal?.fatG == nil)
-        #expect(day.activity?.steps == 8412)
+        #expect(day.date == "2026-11-02")
+        #expect(day.meals.breakfast.entries.first?.quantity == .serving(id: "0bcb7c61-743c-4fef-b68c-1d2c55419341", count: 2))
+        #expect(day.meals.dinner.entries.first?.quantity == .grams(80))
+        #expect(day.meals.dinner.entries.last?.quantity == .millilitres(250))
+        #expect(day.meals.snacks.entries.first?.quantity == nil)
+        #expect(day.totals.nutrients.energyKcal == .complete(686))
+        #expect(day.totals.nutrients.fatG == .atLeast(10.4, unknownEntries: 1))
+        #expect(day.meals.snacks.totals.nutrients.fatG == .unknown(unknownEntries: 1))
+        #expect(day.remaining?.energyKcal?.remaining == 1664)
+        #expect(day.remaining?.energyKcal?.exercise == 350)
+        #expect(day.goal?.fatG == 70)
+        #expect(day.activity?.steps == 8421)
+        #expect(day.exerciseKcal == nil)
         #expect(day.exerciseSource == .health)
     }
 
@@ -65,21 +64,29 @@ struct FixtureDecodingTests {
 
     @Test func foodHasServingsAndPer100() throws {
         let foods = try Fixture.decode(FoodSearchResult.self, "foods-search").foods
-        #expect(foods[0].per100.energyKcal == 240)
+        #expect(foods[0].per100.energyKcal == 238)
         #expect(foods[0].servings[0].grams == 40)
-        #expect(foods[1].basis == .volume)
-        #expect(foods[1].source == .cofid)
+        #expect(foods[0].source == .off)
+        #expect(foods[1].source == .custom)
     }
 
     @Test func writeResultsCarryTheOperation() throws {
-        let undo = try Fixture.decode(DiaryWriteResult.self, "undo")
-        #expect(undo.undoneOperationId == "4fa0b0b6-0a5c-4fce-9e87-5b6c7d8e9fa5")
         let logged = try Fixture.decode(DiaryWriteResult.self, "log-foods")
         #expect(logged.items.first?.revisionChanged == false)
+        #expect(logged.days.first?.date == "2026-11-02")
+
+        var object = try JSONSerialization.jsonObject(with: Fixture.data("log-foods")) as! [String: Any]
+        object["undone_operation_id"] = "4fa0b0b6-0a5c-4fce-9e87-5b6c7d8e9fa5"
+        let undo = try JSON.decoder.decode(DiaryWriteResult.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(undo.undoneOperationId == "4fa0b0b6-0a5c-4fce-9e87-5b6c7d8e9fa5")
     }
 
-    @Test func versionConflictCarriesTheCurrentVersion() throws {
-        let error = LiveAPI.mapError(status: 409, data: try Fixture.data("error-version-conflict"))
-        #expect(error == .server(status: 409, code: "version_conflict", currentVersion: 4))
+    @Test func versionConflictCarriesTheCurrentVersion() {
+        let body = Data(#"{"error":"version_conflict","current_version":4}"#.utf8)
+        #expect(LiveAPI.mapError(status: 409, data: body) == .server(status: 409, code: "version_conflict", currentVersion: 4))
+    }
+
+    @Test func unauthenticatedFixtureMapsToSignOut() throws {
+        #expect(LiveAPI.mapError(status: 401, data: try Fixture.data("error-unauthenticated")) == .unauthenticated)
     }
 }
