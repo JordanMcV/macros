@@ -210,3 +210,71 @@ export async function stepUp(
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return authenticator.get(res.body.options);
 }
+
+// The iPhone app's PKCE pair (RFC 7636, S256).
+export function pkcePair() {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+}
+
+type AppRequestable = {
+  request: (path: string, init?: RequestInit, env?: object) => Response | Promise<Response>;
+};
+
+// Each call gets its own address unless the test names one, so per-IP limits stay out of the way.
+const randomAppIp = () => `198.20.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+
+// A request the way the iPhone app sends it: the token, JSON, and no cookies or browser headers.
+export async function appRequest(
+  app: AppRequestable,
+  token: string | undefined,
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string>; ip?: string } = {},
+) {
+  const res = await app.request(
+    path,
+    {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      headers: {
+        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        ...init.headers,
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    },
+    { incoming: { socket: { remoteAddress: init.ip ?? randomAppIp() } } },
+  );
+  return { status: res.status, headers: res.headers, body: (await res.json().catch(() => null)) as any };
+}
+
+// The /app/link page's request for a code, after step-up, from a signed-in browser.
+export async function issueAppLinkCode(
+  browser: TestBrowser,
+  authenticator: SoftAuthenticator,
+  challenge: string,
+  state = "state-1",
+) {
+  return browser.json("/api/app/link-codes", {
+    challenge,
+    state,
+    step_up: await stepUp(browser, authenticator, "app_link.create"),
+  });
+}
+
+// The whole link flow: a code from the signed-in browser, exchanged by the app for a token.
+export async function linkApp(
+  app: AppRequestable,
+  browser: TestBrowser,
+  authenticator: SoftAuthenticator,
+  deviceName = "Sam's iPhone",
+) {
+  const pkce = pkcePair();
+  const issued = await issueAppLinkCode(browser, authenticator, pkce.challenge);
+  expect(issued.status, JSON.stringify(issued.body)).toBe(201);
+  const code = new URL(issued.body.redirect).searchParams.get("code") ?? "";
+  const exchanged = await appRequest(app, undefined, "/api/app/token", {
+    body: { code, verifier: pkce.verifier, device_name: deviceName },
+  });
+  expect(exchanged.status, JSON.stringify(exchanged.body)).toBe(200);
+  return exchanged.body as { token: string; token_id: string; user: { id: string; name: string } };
+}

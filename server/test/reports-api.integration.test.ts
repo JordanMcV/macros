@@ -43,6 +43,7 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
         timeZone: "Europe/London",
         role: "member",
         authEpoch: 0,
+        appTokenId: null,
       }),
       timeZone: "Europe/London",
       now: () => new Date(),

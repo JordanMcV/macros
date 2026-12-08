@@ -4,6 +4,7 @@ import { accountRoutes } from "./accounts/account.ts";
 import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
+import { appRoutes } from "./api/app.ts";
 import { diaryRoutes } from "./api/diary.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
@@ -60,6 +61,7 @@ export const PUBLIC_ROUTES = [
   "/foods/new",
   "/goals",
   "/reports",
+  "/app/link",
   "/assets/",
   "/favicon.svg",
   // The consent page's data (plan step 1.11).
@@ -84,6 +86,9 @@ export const PUBLIC_ROUTES = [
   "/api/reports",
   // The Apple Health shortcut, with a Health export token only (SDD 12.3).
   "/api/health-export/claim",
+  // The iPhone app: its sign-in link and code exchange, and the Health values it uploads.
+  "/api/app/",
+  "/api/health/days/",
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -137,6 +142,7 @@ export function createPublicApp(deps: AppDeps) {
   app.route("/", reportRoutes(deps));
   app.route("/", healthRoutes(deps));
   app.route("/", healthClaimRoutes(deps));
+  app.route("/", appRoutes(deps));
   mountSpa(app, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));

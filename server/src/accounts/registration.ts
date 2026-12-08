@@ -7,6 +7,7 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
+import { revokeAllAppTokens } from "../app-tokens/tokens.ts";
 import { audit } from "../audit.ts";
 import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
 import { lockUserTokenRows, revokeAllGrants } from "../auth/grants.ts";
@@ -220,8 +221,8 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     throw new RedemptionError(409, "invalid_link");
   }
   if (link.kind === "recovery") {
-    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, Health export tokens, and open
-    // device links all go,
+    // Account reset (SDD 9.1): old passkeys, sessions, OAuth grants, Health export tokens, app tokens,
+    // and open device links all go,
     // and the new epoch makes anything already in flight for this account useless.
     await bumpEpoch(tx, token.sub);
     await tx.delete(passkey).where(eq(passkey.userId, token.sub));
@@ -229,6 +230,7 @@ async function applyLink(tx: Tx, config: Config, token: ContextToken, link: Link
     await tx.delete(session).where(eq(session.userId, token.sub));
     await revokeAllGrants(tx, token.sub, "recovery");
     await revokeAllHealthTokens(tx, token.sub);
+    await revokeAllAppTokens(tx, token.sub);
     await tx
       .update(accountLinks)
       .set({ consumedAt: sql`now()` })

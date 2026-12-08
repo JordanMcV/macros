@@ -19,6 +19,9 @@ export type AuditKind =
   | "account.enabled"
   | "account.health_token_created"
   | "account.health_token_revoked"
+  | "account.app_link_code_issued"
+  | "account.app_token_created"
+  | "account.app_token_revoked"
   | "health.claim_cleared"
   | "auth.sign_in";
 

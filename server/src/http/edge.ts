@@ -60,9 +60,23 @@ export function routeAllowlist(entries: readonly string[]): MiddlewareHandler {
 // Server-to-server endpoints, authenticated by client credentials, PKCE, or a bearer token. The
 // Health export claim comes from Apple Shortcuts, which sends no browser headers, and accepts no
 // cookies (SDD 12.3).
-const CROSS_SITE_ALLOWED = new Set(["/oauth2/token", "/oauth2/revoke", "/mcp", "/api/health-export/claim"]);
+// The iPhone app's code exchange is the same: no cookie, PKCE.
+const CROSS_SITE_ALLOWED = new Set([
+  "/oauth2/token",
+  "/oauth2/revoke",
+  "/mcp",
+  "/api/health-export/claim",
+  "/api/app/token",
+]);
 // GETs that write state: this one stores a challenge row and replaces the challenge cookie.
 const STATE_CHANGING_GETS = new Set(["/passkey/generate-authenticate-options"]);
+
+// The iPhone app sends an app token and no cookies. A browser on another site cannot add an
+// Authorization header without a CORS preflight, which this server never grants, so such a request
+// cannot carry a user's cookie or be forged by a page. requireUser checks the token.
+function bearerWithoutCookie(c: Context, path: string) {
+  return path.startsWith("/api/") && !!c.req.header("authorization") && !c.req.raw.headers.has("cookie");
+}
 
 // SDD 9.2: browser requests that change state must come from one of our own pages.
 export function fetchMetadataGuard(allowedOrigins: readonly string[]): MiddlewareHandler {
@@ -71,7 +85,7 @@ export function fetchMetadataGuard(allowedOrigins: readonly string[]): Middlewar
     const method = c.req.method;
     const safeMethod = method === "GET" || method === "HEAD" || method === "OPTIONS";
     const guarded = safeMethod ? STATE_CHANGING_GETS.has(path) : !CROSS_SITE_ALLOWED.has(path);
-    if (!guarded) return next();
+    if (!guarded || bearerWithoutCookie(c, path)) return next();
 
     const site = c.req.header("sec-fetch-site");
     const origin = c.req.header("origin");
@@ -144,6 +158,8 @@ export const PER_IP_RULES: RateRule[] = [
       post(["/passkey/verify-authentication"])(method, path),
   },
   { name: "consent", limit: 20, windowMs: 60_000, matches: post(["/oauth2/consent"]) },
+  // The iPhone app's link: issuing a code needs a session and step-up; the exchange needs the code.
+  { name: "app-link", limit: 10, windowMs: 60_000, matches: post(["/api/app/link-codes", "/api/app/token"]) },
   {
     name: "link-redemption",
     limit: 10,

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { revokeAllAppTokens } from "../app-tokens/tokens.ts";
 import { audit } from "../audit.ts";
 import { bumpEpoch, lockProfile } from "../auth/epoch.ts";
 import { lockUserTokenRows, revokeAllGrants } from "../auth/grants.ts";
@@ -42,6 +43,7 @@ export async function disableUser(
       await tx.delete(session).where(eq(session.userId, targetId));
       await revokeAllGrants(tx, targetId, "suspended", null);
       await revokeAllHealthTokens(tx, targetId);
+      await revokeAllAppTokens(tx, targetId);
       await audit(tx, { kind: "account.disabled", userId: targetId, actorId: null, meta: HOST });
       return "disabled";
     }),

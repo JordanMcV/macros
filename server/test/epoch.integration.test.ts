@@ -156,6 +156,7 @@ describe.skipIf(!testDatabaseKind)(`auth epoch races (${testDatabaseKind})`, () 
         timeZone: me.time_zone,
         role: me.role,
         authEpoch: (await profileOf(userId))?.authEpoch ?? 0,
+        appTokenId: null,
       };
       return { userId, user, assertion };
     }

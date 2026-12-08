@@ -30,6 +30,15 @@ describe("log", () => {
     });
   });
 
+  it("redacts the iPhone app's PKCE verifier, state, and redirect URL, which carries a code", () => {
+    expect(redact({ verifier: "v", state: "s", redirect: "macros-app://link?code=c", app_id: "a" })).toEqual({
+      verifier: "[redacted]",
+      state: "[redacted]",
+      redirect: "[redacted]",
+      app_id: "a",
+    });
+  });
+
   it("carries request_id, user_id, and client from the context", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});

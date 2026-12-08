@@ -29,6 +29,8 @@ export const STEP_UP_ACTIONS = [
   "grant.revoke",
   "export",
   "health_token.create",
+  "app_link.create",
+  "app_token.revoke",
 ] as const;
 export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];
 

@@ -20,9 +20,12 @@ export interface UserScope {
 export type Executor = Pick<Db, "select" | "insert" | "update" | "delete" | "execute" | "transaction">;
 
 export const WEB_CLIENT = "web";
+export const IOS_CLIENT = "ios";
 
+// The web app's routes serve the browser and the iPhone app. Entries the app writes show "ios".
 export function webScope(user: SessionUser): UserScope {
-  return { userId: user.id, client: WEB_CLIENT, clientLabel: "web", grantId: null };
+  const client = user.appTokenId ? IOS_CLIENT : WEB_CLIENT;
+  return { userId: user.id, client, clientLabel: client, grantId: null };
 }
 
 // The transport passes the verified client_id (from the token's azp) and the client's display name.
@@ -32,7 +35,7 @@ export function mcpScope(
   clientId: string,
   clientLabel: string,
 ): UserScope {
-  if (clientId === WEB_CLIENT || clientId.trim() === "") {
+  if (clientId === WEB_CLIENT || clientId === IOS_CLIENT || clientId.trim() === "") {
     throw new Error(`Invalid MCP client id: ${JSON.stringify(clientId)}`);
   }
   return {

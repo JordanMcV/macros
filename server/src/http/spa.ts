@@ -17,6 +17,7 @@ export const SPA_PATHS = [
   "/foods/new",
   "/goals",
   "/reports",
+  "/app/link",
 ];
 
 // Pages with a date segment. The pattern takes the YYYY-MM-DD shape only; the SPA checks the date.
