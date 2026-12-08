@@ -1,0 +1,115 @@
+import SwiftUI
+
+enum AppTab: Hashable {
+    case diary, foods, reports, settings, add
+}
+
+struct MainView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(DiaryStore.self) private var store
+    @State private var tab: AppTab = .diary
+    @State private var webPage: WebPage?
+
+    var body: some View {
+        @Bindable var store = store
+        TabView(selection: selection) {
+            Tab("Diary", systemImage: "book.closed", value: AppTab.diary) {
+                DiaryScreen()
+            }
+            Tab("Foods", systemImage: "fork.knife", value: AppTab.foods) {
+                WebTab(title: "Foods", path: "/foods")
+            }
+            Tab("Reports", systemImage: "chart.bar", value: AppTab.reports) {
+                WebTab(title: "Reports", path: "/reports")
+            }
+            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                SettingsScreen()
+            }
+            // The prominent role puts this tab apart, as the glass button beside the tab bar. Choosing
+            // it opens Add food and keeps the current tab.
+            Tab("Add food", systemImage: "plus", value: AppTab.add, role: .prominent) {
+                Color.clear
+            }
+        }
+        .tabViewBottomAccessory(isEnabled: app.toasts.current != nil) {
+            UndoBar()
+        }
+        .sheet(item: $store.addTarget) { target in
+            AddFoodSheet(target: target)
+        }
+        .sheet(item: $webPage) { page in
+            SafariView(url: page.url).ignoresSafeArea()
+        }
+        .environment(\.openWeb, OpenWebAction { webPage = WebPage(path: $0) })
+        .task { await openSampleScreen() }
+    }
+
+    private var selection: Binding<AppTab> {
+        Binding(
+            get: { tab },
+            set: { next in
+                if next == .add {
+                    let date = tab == .diary ? store.selectedDate : store.todayDate
+                    store.addTarget = AddTarget(date: date, meal: store.defaultMeal())
+                } else {
+                    tab = next
+                }
+            })
+    }
+}
+
+struct UndoBar: View {
+    @Environment(AppModel.self) private var app
+    @Environment(DiaryStore.self) private var store
+
+    var body: some View {
+        if let toast = app.toasts.current {
+            HStack(spacing: 10) {
+                Image(systemName: toast.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(toast.isError ? Color.destructive : Color.success)
+                Text(toast.message)
+                    .font(.subheadline)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let action = toast.action {
+                    Button(actionTitle(action)) {
+                        app.toasts.dismiss()
+                        Task { await store.perform(action) }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderless)
+                }
+            }
+            .padding(.horizontal, 16)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+
+    private func actionTitle(_ action: ToastCenter.Toast.Action) -> String {
+        if case .redo = action { return "Redo" }
+        return "Undo"
+    }
+}
+
+extension MainView {
+    // Sample mode: open the screen that -screen names.
+    func openSampleScreen() async {
+        #if DEBUG
+        guard let screen = SampleScreen.current else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        switch screen {
+        case .addFood, .foodSheet, .meals, .scan:
+            store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
+        case .quickAdd:
+            store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
+        case .undo:
+            app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))
+        case .settings, .health:
+            tab = .settings
+        default:
+            break
+        }
+        #endif
+    }
+}

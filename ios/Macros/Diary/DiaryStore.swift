@@ -1,0 +1,145 @@
+import Foundation
+import Observation
+
+// What the Add food sheet logs to.
+struct AddTarget: Identifiable, Hashable {
+    var date: IsoDate
+    var meal: Meal
+
+    var id: String { "\(date)-\(meal.rawValue)" }
+}
+
+// The diary screens' shared state: the days loaded so far, the selected date, and every write.
+// Each write shows its result in the undo bar, reloads the days it touched, and tells the Health
+// sync which dates changed.
+@MainActor
+@Observable
+final class DiaryStore {
+    private(set) var days: [IsoDate: Day] = [:]
+    private(set) var loadErrors: [IsoDate: Error] = [:]
+    var selectedDate: IsoDate
+    var addTarget: AddTarget?
+
+    let api: any MacrosAPI
+    let toasts: ToastCenter
+    private let today: () -> IsoDate
+    var onDatesChanged: ([IsoDate]) -> Void = { _ in }
+    var onReachability: (Bool) -> Void = { _ in }
+    var onUnauthenticated: () -> Void = {}
+
+    init(api: any MacrosAPI, toasts: ToastCenter, today: @escaping () -> IsoDate) {
+        self.api = api
+        self.toasts = toasts
+        self.today = today
+        selectedDate = today()
+    }
+
+    var todayDate: IsoDate { today() }
+
+    func load(_ date: IsoDate) async {
+        do {
+            let day = try await api.day(date)
+            days[date] = day
+            loadErrors[date] = nil
+            onReachability(true)
+        } catch {
+            loadErrors[date] = error
+            report(error)
+        }
+    }
+
+    func reload(_ dates: [IsoDate]) async {
+        for date in Set(dates) where days[date] != nil || date == selectedDate {
+            await load(date)
+        }
+    }
+
+    // The meal the glass "+" button adds to, by the time of day.
+    func defaultMeal(at date: Date = .now) -> Meal {
+        let hour = Calendar.current.component(.hour, from: date)
+        switch hour {
+        case ..<11: return .breakfast
+        case ..<15: return .lunch
+        case ..<17: return .snacks
+        case ..<21: return .dinner
+        default: return .snacks
+        }
+    }
+
+    // MARK: Writes
+
+    // Runs a write. On success it shows `message` with Undo (when undoable), reloads the touched
+    // dates and returns nil. On failure it returns the error text for the form, after reloading the
+    // day when the answer means the day changed or the write may have gone through.
+    @discardableResult
+    func write(
+        _ dates: [IsoDate],
+        undoable: Bool = true,
+        message: @escaping (DiaryWriteResult) -> String?,
+        _ send: @escaping () async throws -> DiaryWriteResult
+    ) async -> String? {
+        do {
+            let result = try await send()
+            onReachability(true)
+            if let text = message(result) {
+                toasts.show(text, action: undoable ? .undo(operationId: result.operationId) : nil)
+            }
+            let touched = dates + [result.date] + result.days.map(\.date)
+            await reload(touched)
+            onDatesChanged(Array(Set(touched)))
+            return nil
+        } catch {
+            report(error)
+            if let apiError = error as? APIError, apiError.isAmbiguous || ErrorText.isStale(error) {
+                await reload(dates)
+            }
+            return ErrorText.describe(error)
+        }
+    }
+
+    @discardableResult
+    func setDay(_ body: SetDayRequest, message: String?) async -> String? {
+        do {
+            _ = try await api.setDay(body)
+            onReachability(true)
+            if let message { toasts.show(message) }
+            await load(body.date)
+            onDatesChanged([body.date])
+            return nil
+        } catch {
+            report(error)
+            if (error as? APIError)?.isAmbiguous == true { await load(body.date) }
+            let text = ErrorText.describe(error)
+            toasts.show(text, isError: true)
+            return text
+        }
+    }
+
+    func perform(_ action: ToastCenter.Toast.Action) async {
+        let operationId: String
+        let isRedo: Bool
+        switch action {
+        case .undo(let id): (operationId, isRedo) = (id, false)
+        case .redo(let id): (operationId, isRedo) = (id, true)
+        }
+        do {
+            let result = try await api.undo(UndoRequest(operationId: operationId))
+            toasts.show(isRedo ? "Redone." : "Undone.", action: isRedo ? nil : .redo(operationId: result.operationId))
+            let touched = [result.date] + result.days.map(\.date)
+            await reload(touched)
+            onDatesChanged(touched)
+        } catch {
+            report(error)
+            toasts.show(ErrorText.describe(error), isError: true)
+            if ErrorText.isStale(error) { await reload([selectedDate]) }
+        }
+    }
+
+    private func report(_ error: Error) {
+        switch error as? APIError {
+        case .offline: onReachability(false)
+        case .unauthenticated: onUnauthenticated()
+        default: break
+        }
+    }
+}

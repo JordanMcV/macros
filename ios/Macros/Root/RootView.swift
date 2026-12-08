@@ -22,8 +22,3 @@ struct RootView: View {
     }
 }
 
-struct MainView: View {
-    var body: some View {
-        Text("Diary")
-    }
-}

@@ -1,0 +1,19 @@
+import Foundation
+
+// DEBUG launch argument `-screen <name>`: opens one screen at launch in sample mode, for
+// screenshots. Release builds always start normally.
+enum SampleScreen: String {
+    case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, undo, settings, health, signIn, offline, scan, meals
+
+    static var current: SampleScreen? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("-sample"), let index = arguments.firstIndex(of: "-screen"),
+            arguments.indices.contains(index + 1)
+        else { return nil }
+        return SampleScreen(rawValue: arguments[index + 1])
+        #else
+        return nil
+        #endif
+    }
+}

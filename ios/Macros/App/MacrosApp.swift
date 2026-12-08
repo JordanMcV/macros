@@ -8,6 +8,7 @@ struct MacrosApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                .environment(app.diary)
                 .task { await app.start() }
         }
     }
@@ -15,6 +16,11 @@ struct MacrosApp: App {
 
 extension AppModel {
     static func launchModel() -> AppModel {
-        AppModel()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sample") {
+            return AppModel(api: SampleAPI(today: Dates.isoDate(of: .now, in: .current)), isSample: true)
+        }
+        #endif
+        return AppModel()
     }
 }

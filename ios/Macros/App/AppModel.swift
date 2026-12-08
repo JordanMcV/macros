@@ -23,11 +23,19 @@ final class AppModel {
     let tokenStore: TokenStore
     let toasts = ToastCenter()
     let isSample: Bool
+    @ObservationIgnored private(set) lazy var diary: DiaryStore = makeDiary()
 
     init(api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false) {
         self.tokenStore = tokenStore
         self.isSample = isSample
         self.api = api ?? LiveAPI(token: { [tokenStore] in tokenStore.load() })
+    }
+
+    private func makeDiary() -> DiaryStore {
+        let store = DiaryStore(api: api, toasts: toasts) { [unowned self] in self.today }
+        store.onReachability = { [unowned self] in self.noteReachable($0) }
+        store.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
+        return store
     }
 
     var timeZone: TimeZone {
@@ -37,6 +45,13 @@ final class AppModel {
     var today: IsoDate { Dates.isoDate(of: .now, in: timeZone) }
 
     func start() async {
+        #if DEBUG
+        switch SampleScreen.current {
+        case .signIn: phase = .signedOut; return
+        case .offline: phase = .offline; return
+        default: break
+        }
+        #endif
         guard isSample || tokenStore.load() != nil else {
             phase = .signedOut
             return

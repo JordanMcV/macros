@@ -28,7 +28,7 @@ struct ValueUnit: View {
     var font: Font = .figure(.callout)
 
     var body: some View {
-        (Text(value) + Text(" \(unit)").foregroundStyle(.secondary))
+        Text("\(value) \(Text(unit).foregroundStyle(.secondary))")
             .font(font)
             .monospacedDigit()
             .lineLimit(1)

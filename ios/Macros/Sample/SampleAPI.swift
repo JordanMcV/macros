@@ -1,0 +1,239 @@
+#if DEBUG
+import Foundation
+
+// An in-memory server for sample mode (-sample): previews, screenshots and UI work without the
+// tailnet. Writes change the sample diary, and undo restores it.
+actor SampleAPI: MacrosAPI {
+    private var entries: [IsoDate: [Entry]] = [:]
+    private var details: [IsoDate: (water: Double?, exercise: Double?, notes: String?, completed: Bool)] = [:]
+    private var history: [String: [IsoDate: [Entry]]] = [:]
+    private let today: IsoDate
+    private let goal = GoalValues(energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70)
+
+    init(today: IsoDate) {
+        self.today = today
+        entries[today] = SampleData.todayEntries
+        entries[Dates.addDays(today, -1)] = SampleData.yesterdayEntries
+        details[today] = (750, nil, nil, false)
+    }
+
+    func me() async throws -> AppMe {
+        AppMe(user: AppUser(id: "sample", name: "Sample User"), tokenId: "sample", timeZone: TimeZone.current.identifier)
+    }
+
+    func revokeToken() async throws {}
+
+    func day(_ date: IsoDate) async throws -> Day {
+        try await Task.sleep(for: .milliseconds(80))
+        return makeDay(date)
+    }
+
+    func changes(since: String?) async throws -> DiaryChanges {
+        DiaryChanges(dates: entries.keys.sorted(), now: ISO8601DateFormatter().string(from: .now))
+    }
+
+    func putHealthDay(_ date: IsoDate, _ body: HealthDayRequest) async throws {}
+
+    func logFoods(_ body: LogFoodsRequest) async throws -> DiaryWriteResult {
+        let foods = SampleData.foods
+        let items = body.items.compactMap { item -> Entry? in
+            guard let food = foods.first(where: { $0.foodId == item.foodId }),
+                case .success(let nutrients) = FoodMath.preview(food: food, quantity: item.quantity)
+            else { return nil }
+            let servingLabel: String? =
+                if case .serving(let id, _) = item.quantity { food.servings.first { $0.servingId == id }?.label } else { nil }
+            let amount = (try? FoodMath.resolve(basis: food.basis, servings: food.servings, quantity: item.quantity).get()) ?? 0
+            return Entry(
+                entryId: UUID().uuidString.lowercased(), version: 1, meal: body.meal, foodId: food.foodId,
+                foodLabel: food.name, servingLabel: servingLabel, quantity: item.quantity,
+                conversion: Conversion(basis: food.basis, amount: amount, via: "serving", servingId: nil, gramsPerMl: nil),
+                nutrients: nutrients, client: "ios", revisionChanged: false)
+        }
+        return record(body.date) { $0.append(contentsOf: items) }
+    }
+
+    func quickAdd(_ body: QuickAddRequest) async throws -> DiaryWriteResult {
+        let entry = Entry(
+            entryId: UUID().uuidString.lowercased(), version: 1, meal: body.meal, foodId: nil, foodLabel: body.label,
+            servingLabel: nil, quantity: nil, conversion: nil,
+            nutrients: Nutrients(
+                energyKcal: body.energyKcal, fatG: body.fatG, carbohydrateG: body.carbohydrateG, proteinG: body.proteinG),
+            client: "ios")
+        return record(body.date) { $0.append(entry) }
+    }
+
+    func updateEntry(_ body: UpdateEntryRequest) async throws -> DiaryWriteResult {
+        guard let date = entries.first(where: { $0.value.contains { $0.entryId == body.entryId } })?.key else {
+            throw APIError.server(status: 404, code: "not_found", currentVersion: nil)
+        }
+        return record(date) { list in
+            guard let index = list.firstIndex(where: { $0.entryId == body.entryId }) else { return }
+            var entry = list[index]
+            if let quantity = body.quantity, let old = entry.quantity,
+                let nutrients = FoodMath.rescale(entry.nutrients, from: old, to: quantity)
+            {
+                if let conversion = entry.conversion {
+                    entry.conversion?.amount = conversion.amount * quantity.amount / old.amount
+                }
+                entry.quantity = quantity
+                entry.nutrients = nutrients
+            }
+            if let meal = body.meal { entry.meal = meal }
+            entry.version += 1
+            list[index] = entry
+        }
+    }
+
+    func deleteEntries(_ body: DeleteEntriesRequest) async throws -> DiaryWriteResult {
+        let date = entries.first { $0.value.contains { body.entryIds.contains($0.entryId) } }?.key ?? today
+        return record(date) { $0.removeAll { body.entryIds.contains($0.entryId) } }
+    }
+
+    func copyMeal(_ body: CopyMealRequest) async throws -> DiaryWriteResult {
+        let copied = (entries[body.fromDate] ?? []).filter { body.meal == nil || $0.meal == body.meal }.map { entry in
+            var copy = entry
+            copy.entryId = UUID().uuidString.lowercased()
+            copy.version = 1
+            copy.meal = body.toMeal ?? entry.meal
+            copy.client = "ios"
+            return copy
+        }
+        return record(body.toDate) { $0.append(contentsOf: copied) }
+    }
+
+    func setDay(_ body: SetDayRequest) async throws -> SetDayResult {
+        var detail = details[body.date] ?? (nil, nil, nil, false)
+        if let water = body.waterMl { detail.water = water }
+        if let exercise = body.exerciseKcal { detail.exercise = exercise }
+        if let completed = body.completed { detail.completed = completed }
+        switch body.notes {
+        case .set(let text): detail.notes = text
+        case .clear: detail.notes = nil
+        case nil: break
+        }
+        details[body.date] = detail
+        let day = makeDay(body.date)
+        return SetDayResult(
+            operationId: UUID().uuidString.lowercased(), date: body.date, timeZone: day.timeZone, waterMl: detail.water,
+            exerciseKcal: detail.exercise, completed: detail.completed, editedAfterCompletion: false,
+            day: DaySummary(date: body.date, totals: day.totals, remaining: day.remaining))
+    }
+
+    func undo(_ body: UndoRequest) async throws -> DiaryWriteResult {
+        guard let snapshot = history.removeValue(forKey: body.operationId) else {
+            throw APIError.server(status: 409, code: "already_undone", currentVersion: nil)
+        }
+        let date = snapshot.keys.first ?? today
+        return record(date) { $0 = snapshot[date] ?? [] }
+    }
+
+    func logSavedMeal(_ body: LogSavedMealRequest) async throws -> DiaryWriteResult {
+        guard let meal = SampleData.savedMeals.first(where: { $0.savedMealId == body.savedMealId }) else {
+            throw APIError.server(status: 404, code: "not_found", currentVersion: nil)
+        }
+        let items = meal.items.map { item in
+            Entry(
+                entryId: UUID().uuidString.lowercased(), version: 1, meal: body.diaryMeal, foodId: item.foodId,
+                foodLabel: item.foodLabel, servingLabel: item.servingLabel, quantity: item.quantity,
+                conversion: item.conversion, nutrients: item.nutrients ?? Nutrients(), client: "ios")
+        }
+        return record(body.date) { $0.append(contentsOf: items) }
+    }
+
+    func createSavedMeal(_ body: CreateSavedMealRequest) async throws -> CreateSavedMealResult {
+        var meal = SampleData.savedMeals[0]
+        meal.name = body.name
+        return CreateSavedMealResult(operationId: UUID().uuidString.lowercased(), savedMeal: meal, quickAddEntryIds: [])
+    }
+
+    func searchFoods(_ text: String) async throws -> [Food] {
+        try await Task.sleep(for: .milliseconds(150))
+        if text.allSatisfy(\.isNumber) { return SampleData.foods.filter { $0.barcode == text } }
+        let words = text.lowercased().split(separator: " ")
+        return SampleData.foods.filter { food in
+            let haystack = [food.name, food.brand ?? ""].joined(separator: " ").lowercased()
+            return words.allSatisfy { haystack.contains($0) }
+        }
+    }
+
+    func recentFoods() async throws -> [RecentFood] {
+        SampleData.foods.prefix(4).map {
+            RecentFood(food: $0, lastQuantity: $0.servings.first.map { .serving(id: $0.servingId, count: 1) } ?? .grams(100), lastLoggedAt: "")
+        }
+    }
+
+    func frequentFoods() async throws -> [RecentFood] {
+        try await recentFoods().reversed().map { var food = $0; food.timesLogged = 12; return food }
+    }
+
+    func myFoods() async throws -> [Food] { [] }
+
+    func savedMeals() async throws -> [SavedMeal] { SampleData.savedMeals }
+
+    // MARK: Day building
+
+    private func record(_ date: IsoDate, _ change: (inout [Entry]) -> Void) -> DiaryWriteResult {
+        let operationId = UUID().uuidString.lowercased()
+        history[operationId] = [date: entries[date] ?? []]
+        var list = entries[date] ?? []
+        let before = Set(list.map(\.self))
+        change(&list)
+        entries[date] = list
+        let day = makeDay(date)
+        return DiaryWriteResult(
+            operationId: operationId, date: date, timeZone: day.timeZone, items: list.filter { !before.contains($0) },
+            days: [DaySummary(date: date, totals: day.totals, remaining: day.remaining)])
+    }
+
+    private func makeDay(_ date: IsoDate) -> Day {
+        let list = entries[date] ?? []
+        var meals = DayMeals(
+            breakfast: MealSection(entries: [], totals: Self.totals([])),
+            lunch: MealSection(entries: [], totals: Self.totals([])),
+            dinner: MealSection(entries: [], totals: Self.totals([])),
+            snacks: MealSection(entries: [], totals: Self.totals([])))
+        for meal in Meal.allCases {
+            let mealEntries = list.filter { $0.meal == meal }
+            meals[meal] = MealSection(entries: mealEntries, totals: Self.totals(mealEntries))
+        }
+        let totals = Self.totals(list)
+        let detail = details[date] ?? (nil, nil, nil, false)
+        let isToday = date == today
+        let activity = isToday ? Activity(activeKcal: 320, basalKcal: 1650, steps: 8412, weightKg: nil) : nil
+        let exercise = detail.exercise ?? activity?.activeKcal ?? 0
+        let source: ExerciseSource? = detail.exercise != nil ? .manual : activity != nil ? .health : nil
+        func remaining(_ key: NutrientKey) -> RemainingValue? {
+            guard let target = goal[key] else { return nil }
+            let total = totals.nutrients[key]
+            let food = total.value ?? 0
+            let unknown: Int = if case .atLeast(_, let count) = total { count } else if case .unknown(let count) = total { count } else { 0 }
+            let burn = key == .energyKcal ? exercise : 0
+            return RemainingValue(goal: target, food: food, exercise: burn, remaining: target - food + burn, unknownEntries: unknown)
+        }
+        return Day(
+            date: date, timeZone: TimeZone.current.identifier, meals: meals, totals: totals, goal: goal,
+            remaining: Remaining(
+                energyKcal: remaining(.energyKcal), proteinG: remaining(.proteinG),
+                carbohydrateG: remaining(.carbohydrateG), fatG: remaining(.fatG)),
+            waterMl: detail.water, exerciseKcal: detail.exercise, notes: detail.notes, completed: detail.completed,
+            editedAfterCompletion: false, activity: activity, exerciseSource: source)
+    }
+
+    static func totals(_ entries: [Entry]) -> Totals {
+        func summary(_ key: NutrientKey) -> TotalSummary {
+            let values = entries.map { $0.nutrients[key] }
+            let known = values.compactMap { $0 }
+            let unknown = values.count - known.count
+            if unknown == 0 { return .complete(known.reduce(0, +)) }
+            if known.isEmpty { return .unknown(unknownEntries: unknown) }
+            return .atLeast(known.reduce(0, +), unknownEntries: unknown)
+        }
+        return Totals(
+            entries: entries.count,
+            nutrients: NutrientTotals(
+                energyKcal: summary(.energyKcal), energyKj: summary(.energyKj), fatG: summary(.fatG),
+                saturatesG: summary(.saturatesG), carbohydrateG: summary(.carbohydrateG), sugarsG: summary(.sugarsG),
+                fibreG: summary(.fibreG), proteinG: summary(.proteinG), saltG: summary(.saltG)))
+    }
+}
+#endif
