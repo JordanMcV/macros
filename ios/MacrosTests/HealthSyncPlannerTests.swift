@@ -70,6 +70,16 @@ struct HealthSyncPlannerTests {
         #expect(actions == [.deleteFood(entryId: "gone")])
     }
 
+    @Test func replacesASampleSetInAnotherTimeZone() {
+        var record = record("a", version: 1, date: day1)
+        record.timeZone = "America/New_York"
+        let actions = HealthSyncPlanner.plan(
+            days: [ServerDay(date: day1, entries: [makeEntry("a", version: 1)], waterMl: nil)], food: [record], water: [])
+        #expect(actions.first == .deleteFood(entryId: "a"))
+        guard case .saveFood(let spec) = actions.last else { Issue.record("expected a save"); return }
+        #expect(spec.timeZone == testZone)
+    }
+
     @Test func deletesARemovedEntry() {
         let actions = HealthSyncPlanner.plan(
             days: [ServerDay(date: day1, entries: [makeEntry("a")], waterMl: nil)],
@@ -177,7 +187,7 @@ struct HealthSyncPlannerTests {
             let records = try await store.records(dates: [day1, day2], entryIds: ["a", "b", "c"])
             let actions = HealthSyncPlanner.plan(days: days, food: records.food, water: records.water)
             if pass == 1 { #expect(actions.isEmpty) }
-            try await store.apply(actions, timeZone: .current)
+            try await store.apply(actions)
         }
         let food = await store.food
         #expect(Set(food.keys) == ["a", "b", "c"])

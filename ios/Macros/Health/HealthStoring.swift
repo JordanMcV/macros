@@ -9,7 +9,7 @@ protocol HealthStoring: Sendable {
     func records(dates: [IsoDate], entryIds: [String]) async throws -> (food: [HealthFoodRecord], water: [HealthWaterRecord])
     // Every date that has a food or water sample written by this app.
     func ownDates() async throws -> [IsoDate]
-    func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws
+    func apply(_ actions: [HealthAction]) async throws
     func activity(date: IsoDate, timeZone: TimeZone) async throws -> HealthDayRequest
 }
 

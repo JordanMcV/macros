@@ -23,6 +23,7 @@ final class HealthSync {
     private let pause: (Duration) async throws -> Void
     private var queued: Set<IsoDate> = []
     var onUnauthenticated: (() -> Void)?
+    var onTimeZone: ((String) -> Void)?
 
     private enum Key {
         static let enabled = "health.enabled"
@@ -174,14 +175,18 @@ final class HealthSync {
     private func sync(batch: [IsoDate], read: inout [IsoDate: ServerDay]) async throws {
         var days: [ServerDay] = []
         for date in batch {
-            if read[date] == nil { read[date] = ServerDay(try await api.day(date)) }
+            if read[date] == nil {
+                let day = try await api.day(date)
+                onTimeZone?(day.timeZone)
+                read[date] = ServerDay(day)
+            }
             days.append(read[date]!)
         }
         let entryIds = days.flatMap { $0.entries.map(\.entryId) }
         let records = try await store.records(dates: batch, entryIds: entryIds)
         let actions = HealthSyncPlanner.plan(days: days, food: records.food, water: records.water)
         if !actions.isEmpty {
-            try await store.apply(actions, timeZone: timeZone())
+            try await store.apply(actions)
         }
     }
 

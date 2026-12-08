@@ -27,13 +27,13 @@ actor FakeHealthStore: HealthStoring {
         let ids = Set(entryIds)
         let complete = food.values
             .filter { dateSet.contains($0.date) || ids.contains($0.entryId) }
-            .map { HealthFoodRecord(entryId: $0.entryId, version: $0.version, date: $0.date) }
+            .map { HealthFoodRecord(entryId: $0.entryId, version: $0.version, date: $0.date, timeZone: $0.timeZone) }
         let orphans = members
             .filter { food[$0.key] == nil && (dateSet.contains($0.value) || ids.contains($0.key)) }
-            .map { HealthFoodRecord(entryId: $0.key, version: 0, date: $0.value, complete: false) }
+            .map { HealthFoodRecord(entryId: $0.key, version: 0, date: $0.value, timeZone: nil, complete: false) }
         let waterRecords = water.values
             .filter { dateSet.contains($0.date) }
-            .map { HealthWaterRecord(date: $0.date, version: $0.version, millilitres: $0.millilitres) }
+            .map { HealthWaterRecord(date: $0.date, version: $0.version, millilitres: $0.millilitres, timeZone: $0.timeZone) }
         return (complete + orphans, waterRecords)
     }
 
@@ -41,7 +41,7 @@ actor FakeHealthStore: HealthStoring {
         Array(Set(food.values.map(\.date)).union(members.values).union(water.keys)).sorted()
     }
 
-    func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
+    func apply(_ actions: [HealthAction]) async throws {
         applied.append(actions)
         var foodDeletes: Set<String> = []
         var waterDeletes: Set<IsoDate> = []

@@ -15,12 +15,15 @@ struct FoodSampleSpec: Hashable, Sendable {
     var meal: Meal
     var label: String
     var values: [HealthNutrient: Double]
+    // The profile time zone of the day: the sample time is the meal's hour in it.
+    var timeZone: String
 }
 
 struct WaterSampleSpec: Hashable, Sendable {
     var date: IsoDate
     var version: Int
     var millilitres: Double
+    var timeZone: String
 
     var syncIdentifier: String { HealthWaterRecord.syncIdentifier(date) }
 }
@@ -31,6 +34,8 @@ struct HealthFoodRecord: Hashable, Sendable {
     var entryId: String
     var version: Int
     var date: IsoDate
+    // The time zone the sample time was set in; a sample in another zone is at the wrong time.
+    var timeZone: String?
     var complete = true
 }
 
@@ -38,6 +43,7 @@ struct HealthWaterRecord: Hashable, Sendable {
     var date: IsoDate
     var version: Int
     var millilitres: Double
+    var timeZone: String?
 
     static func syncIdentifier(_ date: IsoDate) -> String { "water-\(date)" }
 }
@@ -53,15 +59,17 @@ struct ServerDay: Hashable, Sendable {
     var date: IsoDate
     var entries: [Entry]
     var waterMl: Double?
+    var timeZone: String
 
-    init(date: IsoDate, entries: [Entry], waterMl: Double?) {
+    init(date: IsoDate, entries: [Entry], waterMl: Double?, timeZone: String) {
         self.date = date
         self.entries = entries
         self.waterMl = waterMl
+        self.timeZone = timeZone
     }
 
     init(_ day: Day) {
-        self.init(date: day.date, entries: day.meals.all, waterMl: day.waterMl)
+        self.init(date: day.date, entries: day.meals.all, waterMl: day.waterMl, timeZone: day.timeZone)
     }
 }
 
@@ -76,7 +84,7 @@ enum HealthSyncPlanner {
         var desired: [String: FoodSampleSpec] = [:]
         for day in days {
             for entry in day.entries {
-                if let spec = spec(for: entry, date: day.date) { desired[entry.entryId] = spec }
+                if let spec = spec(for: entry, date: day.date, timeZone: day.timeZone) { desired[entry.entryId] = spec }
             }
         }
         var existing: [String: HealthFoodRecord] = [:]
@@ -96,11 +104,14 @@ enum HealthSyncPlanner {
                 saves.append(.saveFood(spec))
                 continue
             }
-            if record.complete && record.version == spec.version && record.date == spec.date { continue }
+            let sameZone = record.timeZone == spec.timeZone
+            if record.complete && sameZone && record.version == spec.version && record.date == spec.date { continue }
             // A higher version replaces the sample by its sync identifier. Anything else (an older
-            // server version, the same version on another date, or left-over nutrient samples)
-            // needs a delete first.
-            if !record.complete || record.version >= spec.version { deletes.append(.deleteFood(entryId: spec.entryId)) }
+            // server version, the same version on another date or in another time zone, or
+            // left-over nutrient samples) needs a delete first.
+            if !record.complete || !sameZone || record.version >= spec.version {
+                deletes.append(.deleteFood(entryId: spec.entryId))
+            }
             saves.append(.saveFood(spec))
         }
         // Removed entries, and entries moved to a date outside this run.
@@ -114,15 +125,19 @@ enum HealthSyncPlanner {
             let current = waterByDate[day.date]
             if millilitres <= 0 {
                 if current != nil { deletes.append(.deleteWater(date: day.date)) }
-            } else if current?.millilitres != millilitres {
-                saves.append(.saveWater(WaterSampleSpec(date: day.date, version: (current?.version ?? 0) + 1, millilitres: millilitres)))
+            } else if current?.millilitres != millilitres || current?.timeZone != day.timeZone {
+                saves.append(
+                    .saveWater(
+                        WaterSampleSpec(
+                            date: day.date, version: (current?.version ?? 0) + 1, millilitres: millilitres,
+                            timeZone: day.timeZone)))
             }
         }
         return deletes.sorted(by: order) + saves.sorted(by: order)
     }
 
     // The Health values of an entry. Nil when it knows none, so nothing goes to Health.
-    static func spec(for entry: Entry, date: IsoDate) -> FoodSampleSpec? {
+    static func spec(for entry: Entry, date: IsoDate, timeZone: String) -> FoodSampleSpec? {
         let n = entry.nutrients
         let pairs: [(HealthNutrient, Double?)] = [
             (.energyKcal, n.energyKcal), (.proteinG, n.proteinG), (.carbohydrateG, n.carbohydrateG), (.fatG, n.fatG),
@@ -136,11 +151,15 @@ enum HealthSyncPlanner {
         guard !values.isEmpty else { return nil }
         return FoodSampleSpec(
             entryId: entry.entryId, version: entry.version, date: date, meal: entry.meal, label: entry.foodLabel,
-            values: values)
+            values: values, timeZone: timeZone)
     }
 
     // The meal's usual time on the date, in the profile time zone, so Health's daily total lands on
     // the diary day.
+    static func sampleTime(date: IsoDate, meal: Meal?, timeZone: String) -> Date {
+        sampleTime(date: date, meal: meal, timeZone: TimeZone(identifier: timeZone) ?? .gmt)
+    }
+
     static func sampleTime(date: IsoDate, meal: Meal?, timeZone: TimeZone) -> Date {
         let hour =
             switch meal {

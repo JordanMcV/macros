@@ -23,13 +23,19 @@ final class AppModel {
     let tokenStore: TokenStore
     let toasts = ToastCenter()
     let isSample: Bool
+    private let defaults: UserDefaults
+    private static let timeZoneKey = "profile.timeZone"
     @ObservationIgnored private(set) lazy var diary: DiaryStore = makeDiary()
     @ObservationIgnored private(set) lazy var health = makeHealth()
     var showsHealthOnboarding = false
 
-    init(api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false) {
+    init(
+        api: (any MacrosAPI)? = nil, tokenStore: TokenStore = TokenStore(), isSample: Bool = false,
+        defaults: UserDefaults = .standard
+    ) {
         self.tokenStore = tokenStore
         self.isSample = isSample
+        self.defaults = defaults
         self.api = api ?? LiveAPI(token: { [tokenStore] in tokenStore.load() })
     }
 
@@ -37,6 +43,7 @@ final class AppModel {
         let store = DiaryStore(api: api, toasts: toasts) { [unowned self] in self.today }
         store.onReachability = { [unowned self] in self.noteReachable($0) }
         store.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
+        store.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
         return store
     }
@@ -56,11 +63,24 @@ final class AppModel {
             api: api, store: store, defaults: defaults, timeZone: { [unowned self] in self.timeZone },
             today: { [unowned self] in self.today })
         health.onUnauthenticated = { [unowned self] in self.handleUnauthenticated() }
+        health.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         return health
     }
 
+    // The profile time zone. It is stored, because a background launch has no profile yet; the
+    // phone's own zone is used only before the first profile read.
     var timeZone: TimeZone {
-        me.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current
+        storedTimeZone ?? .current
+    }
+
+    var storedTimeZone: TimeZone? {
+        me.flatMap { TimeZone(identifier: $0.timeZone) }
+            ?? defaults.string(forKey: Self.timeZoneKey).flatMap { TimeZone(identifier: $0) }
+    }
+
+    func noteTimeZone(_ identifier: String) {
+        guard TimeZone(identifier: identifier) != nil, defaults.string(forKey: Self.timeZoneKey) != identifier else { return }
+        defaults.set(identifier, forKey: Self.timeZoneKey)
     }
 
     var today: IsoDate { Dates.isoDate(of: .now, in: timeZone) }
@@ -83,7 +103,9 @@ final class AppModel {
     func refreshMe() async {
         do {
             let wasSignedIn = phase == .signedIn
-            me = try await api.me()
+            let me = try await api.me()
+            self.me = me
+            noteTimeZone(me.timeZone)
             reachable = true
             phase = .signedIn
             if !wasSignedIn { await didSignIn() }
@@ -174,6 +196,16 @@ final class AppModel {
     func backgroundRefresh() async {
         BackgroundRefresh.schedule()
         guard phase == .signedIn || tokenStore.load() != nil, !isSample else { return }
+        guard await ensureTimeZone() else { return }
         await health.syncAll()
+    }
+
+    // Health samples get the meal's hour in the profile zone, so no sync runs without it.
+    func ensureTimeZone() async -> Bool {
+        if storedTimeZone != nil { return true }
+        guard let me = try? await api.me() else { return false }
+        self.me = me
+        noteTimeZone(me.timeZone)
+        return true
     }
 }

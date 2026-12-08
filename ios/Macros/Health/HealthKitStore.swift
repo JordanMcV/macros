@@ -11,6 +11,7 @@ final class HealthKitStore: HealthStoring {
         static let entry = "MacrosEntry"
         static let date = "MacrosDate"
         static let meal = "MacrosMeal"
+        static let zone = "MacrosTimeZone"
     }
 
     private static let nutrientTypes: [HealthNutrient: (HKQuantityTypeIdentifier, HKUnit)] = [
@@ -65,7 +66,8 @@ final class HealthKitStore: HealthStoring {
                 let date = metadata[Meta.date] as? String
             else { return nil }
             let version = (metadata[HKMetadataKeySyncVersion] as? NSNumber)?.intValue ?? 0
-            return HealthFoodRecord(entryId: id, version: version, date: date)
+            return HealthFoodRecord(
+                entryId: id, version: version, date: date, timeZone: metadata[Meta.zone] as? String)
         }
         let food = complete + (try await orphans(matching: foodPredicate, skipping: Set(complete.map(\.entryId))))
 
@@ -77,7 +79,8 @@ final class HealthKitStore: HealthStoring {
             guard let date = sample.metadata?[Meta.date] as? String else { return nil }
             let version = (sample.metadata?[HKMetadataKeySyncVersion] as? NSNumber)?.intValue ?? 0
             return HealthWaterRecord(
-                date: date, version: version, millilitres: sample.quantity.doubleValue(for: .literUnit(with: .milli)))
+                date: date, version: version, millilitres: sample.quantity.doubleValue(for: .literUnit(with: .milli)),
+                timeZone: sample.metadata?[Meta.zone] as? String)
         }
         return (food, water)
     }
@@ -93,7 +96,7 @@ final class HealthKitStore: HealthStoring {
                 guard let id = sample.metadata?[Meta.entry] as? String, !ids.contains(id),
                     let date = sample.metadata?[Meta.date] as? String
                 else { continue }
-                found[id] = HealthFoodRecord(entryId: id, version: 0, date: date, complete: false)
+                found[id] = HealthFoodRecord(entryId: id, version: 0, date: date, timeZone: nil, complete: false)
             }
         }
         return Array(found.values)
@@ -118,7 +121,7 @@ final class HealthKitStore: HealthStoring {
         return dates.sorted()
     }
 
-    func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
+    func apply(_ actions: [HealthAction]) async throws {
         var foodDeletes: [String] = []
         var waterDeletes: [IsoDate] = []
         var saves: [HKSample] = []
@@ -128,12 +131,12 @@ final class HealthKitStore: HealthStoring {
                 foodDeletes.append(id)
             case .saveFood(let spec):
                 foodDeletes.append(spec.entryId)
-                if let correlation = correlation(for: spec, timeZone: timeZone) { saves.append(correlation) }
+                if let correlation = correlation(for: spec) { saves.append(correlation) }
             case .deleteWater(let date):
                 waterDeletes.append(date)
             case .saveWater(let spec):
                 waterDeletes.append(spec.date)
-                saves.append(waterSample(for: spec, timeZone: timeZone))
+                saves.append(waterSample(for: spec))
             }
         }
         let own = HKQuery.predicateForObjects(from: HKSource.default())
@@ -159,8 +162,8 @@ final class HealthKitStore: HealthStoring {
         }
     }
 
-    private func correlation(for spec: FoodSampleSpec, timeZone: TimeZone) -> HKCorrelation? {
-        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: spec.meal, timeZone: timeZone)
+    private func correlation(for spec: FoodSampleSpec) -> HKCorrelation? {
+        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: spec.meal, timeZone: spec.timeZone)
         let sampleMetadata: [String: Any] = [Meta.entry: spec.entryId, Meta.date: spec.date]
         let samples: Set<HKSample> = Set(
             spec.values.compactMap { key, value -> HKSample? in
@@ -177,12 +180,13 @@ final class HealthKitStore: HealthStoring {
             Meta.entry: spec.entryId,
             Meta.date: spec.date,
             Meta.meal: spec.meal.rawValue,
+            Meta.zone: spec.timeZone,
         ]
         return HKCorrelation(type: Self.foodCorrelation, start: time, end: time, objects: samples, metadata: metadata)
     }
 
-    private func waterSample(for spec: WaterSampleSpec, timeZone: TimeZone) -> HKQuantitySample {
-        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: nil, timeZone: timeZone)
+    private func waterSample(for spec: WaterSampleSpec) -> HKQuantitySample {
+        let time = HealthSyncPlanner.sampleTime(date: spec.date, meal: nil, timeZone: spec.timeZone)
         return HKQuantitySample(
             type: Self.water, quantity: HKQuantity(unit: .literUnit(with: .milli), doubleValue: spec.millilitres),
             start: time, end: time,
@@ -190,6 +194,7 @@ final class HealthKitStore: HealthStoring {
                 HKMetadataKeySyncIdentifier: spec.syncIdentifier,
                 HKMetadataKeySyncVersion: NSNumber(value: spec.version),
                 Meta.date: spec.date,
+                Meta.zone: spec.timeZone,
             ])
     }
 

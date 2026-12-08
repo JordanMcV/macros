@@ -26,6 +26,7 @@ final class DiaryStore {
     var onDatesChanged: ([IsoDate]) -> Void = { _ in }
     var onReachability: (Bool) -> Void = { _ in }
     var onUnauthenticated: () -> Void = {}
+    var onTimeZone: (String) -> Void = { _ in }
 
     init(api: any MacrosAPI, toasts: ToastCenter, today: @escaping () -> IsoDate) {
         self.api = api
@@ -39,6 +40,7 @@ final class DiaryStore {
     func load(_ date: IsoDate) async {
         do {
             let day = try await api.day(date)
+            onTimeZone(day.timeZone)
             days[date] = day
             loadErrors[date] = nil
             onReachability(true)

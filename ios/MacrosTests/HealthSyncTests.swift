@@ -10,14 +10,14 @@ actor StubAPI: MacrosAPI {
     private(set) var dayRequests: [IsoDate] = []
     private(set) var healthDays: [IsoDate: HealthDayRequest] = [:]
 
-    func setDay(_ date: IsoDate, entries: [Entry], water: Double? = nil) {
+    func setDay(_ date: IsoDate, entries: [Entry], water: Double? = nil, timeZone: String = testZone) {
         let empty = MealSection(entries: [], totals: SampleTotals.zero)
         var meals = DayMeals(breakfast: empty, lunch: empty, dinner: empty, snacks: empty)
         for meal in Meal.allCases {
             meals[meal] = MealSection(entries: entries.filter { $0.meal == meal }, totals: SampleTotals.zero)
         }
         days[date] = Day(
-            date: date, timeZone: "Europe/Dublin", meals: meals, totals: SampleTotals.zero, goal: nil, remaining: nil,
+            date: date, timeZone: timeZone, meals: meals, totals: SampleTotals.zero, goal: nil, remaining: nil,
             waterMl: water, exerciseKcal: nil, notes: nil, completed: false, editedAfterCompletion: false)
     }
 
@@ -51,7 +51,9 @@ actor StubAPI: MacrosAPI {
 
     func putHealthDay(_ date: IsoDate, _ body: HealthDayRequest) async throws { healthDays[date] = body }
 
-    func me() async throws -> AppMe { fatalError() }
+    func me() async throws -> AppMe {
+        AppMe(user: AppUser(id: "u", name: "Sam"), tokenId: "t", timeZone: "Pacific/Auckland")
+    }
     func revokeToken() async throws {}
     func logFoods(_ body: LogFoodsRequest) async throws -> DiaryWriteResult { fatalError() }
     func quickAdd(_ body: QuickAddRequest) async throws -> DiaryWriteResult { fatalError() }
@@ -260,6 +262,25 @@ struct HealthSyncTests {
         #expect(await store.members["gone"] == nil)
         #expect(await store.food["a"] != nil)
         #expect(await store.members["a"] == "2026-11-10")
+    }
+
+    @Test func aSampleWrittenInTheWrongTimeZoneIsReplaced() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        var wrong = FoodSampleSpec(entryId: "a", version: 1, date: "2026-11-10", meal: .lunch, label: "x", values: [.energyKcal: 100, .proteinG: 5])
+        wrong.timeZone = "America/New_York"
+        await store.seed(wrong)
+        await store.seed(WaterSampleSpec(date: "2026-11-10", version: 1, millilitres: 500, timeZone: "America/New_York"))
+        await api.setDay("2026-11-10", entries: [makeEntry("a")], water: 500, timeZone: "Pacific/Auckland")
+        let (sync, _) = makeSync(api, store)
+        var reported: [String] = []
+        sync.onTimeZone = { reported.append($0) }
+
+        await sync.sync(dates: ["2026-11-10"])
+
+        #expect(await store.food["a"]?.timeZone == "Pacific/Auckland")
+        #expect(await store.water["2026-11-10"]?.timeZone == "Pacific/Auckland")
+        #expect(reported == ["Pacific/Auckland"])
     }
 
     @Test func aWriteSyncsOnlyItsDates() async {

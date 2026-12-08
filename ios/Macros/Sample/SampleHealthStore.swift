@@ -15,9 +15,11 @@ actor SampleHealthStore: HealthStoring {
     func records(dates: [IsoDate], entryIds: [String]) async throws -> (food: [HealthFoodRecord], water: [HealthWaterRecord]) {
         (
             food.values.filter { dates.contains($0.date) || entryIds.contains($0.entryId) }
-                .map { HealthFoodRecord(entryId: $0.entryId, version: $0.version, date: $0.date) },
+                .map { HealthFoodRecord(entryId: $0.entryId, version: $0.version, date: $0.date, timeZone: $0.timeZone) },
             water.values.filter { dates.contains($0.date) }
-                .map { HealthWaterRecord(date: $0.date, version: $0.version, millilitres: $0.millilitres) }
+                .map {
+                    HealthWaterRecord(date: $0.date, version: $0.version, millilitres: $0.millilitres, timeZone: $0.timeZone)
+                }
         )
     }
 
@@ -25,7 +27,7 @@ actor SampleHealthStore: HealthStoring {
         Array(Set(food.values.map(\.date)).union(water.keys)).sorted()
     }
 
-    func apply(_ actions: [HealthAction], timeZone: TimeZone) async throws {
+    func apply(_ actions: [HealthAction]) async throws {
         for action in actions {
             switch action {
             case .deleteFood(let id): food[id] = nil
