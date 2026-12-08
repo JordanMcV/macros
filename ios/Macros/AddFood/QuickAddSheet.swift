@@ -9,6 +9,7 @@ struct QuickAddSheet: View {
     @State private var energy = ""
     @State private var error: String?
     @State private var sending = false
+    @State private var retry = WriteRetry<QuickAddRequest>()
     @FocusState private var labelFocused: Bool
 
     private var energyValue: Double? { Double(energy.replacingOccurrences(of: ",", with: ".")) }
@@ -70,12 +71,14 @@ struct QuickAddSheet: View {
     private func submit() {
         guard valid, let energyValue else { return }
         sending = true
-        let body = QuickAddRequest(
-            date: target.date, meal: target.meal, label: label.trimmingCharacters(in: .whitespaces), energyKcal: energyValue)
+        let body = retry.request(
+            for: QuickAddRequest(
+                date: target.date, meal: target.meal, label: label.trimmingCharacters(in: .whitespaces),
+                energyKcal: energyValue))
         let mealName = target.meal.lowercased
         Task {
             error = await store.write([target.date], message: { _ in "Quick added \(body.label) to \(mealName)." }) {
-                try await store.api.quickAdd(body)
+                try await retry.send(body, store.api.quickAdd)
             }
             sending = false
             if error == nil {

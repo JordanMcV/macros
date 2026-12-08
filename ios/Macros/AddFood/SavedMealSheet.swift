@@ -65,6 +65,7 @@ struct SavedMealSheet: View {
     @Environment(\.openWeb) private var openWeb
     @State private var error: String?
     @State private var sending = false
+    @State private var retry = WriteRetry<LogSavedMealRequest>()
 
     var body: some View {
         NavigationStack {
@@ -135,12 +136,14 @@ struct SavedMealSheet: View {
     private func log() {
         sending = true
         let meal = savedMeal
-        let body = LogSavedMealRequest(savedMealId: meal.savedMealId, version: meal.version, date: target.date, diaryMeal: target.meal)
+        let body = retry.request(
+            for: LogSavedMealRequest(
+                savedMealId: meal.savedMealId, version: meal.version, date: target.date, diaryMeal: target.meal))
         Task {
             error = await store.write([target.date], message: { result in
                 "Logged \(meal.name), \(SavedMealText.items(result.items.count))."
             }) {
-                try await store.api.logSavedMeal(body)
+                try await retry.send(body, store.api.logSavedMeal)
             }
             sending = false
             if error == nil {

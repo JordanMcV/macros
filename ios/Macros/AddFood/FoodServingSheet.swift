@@ -39,6 +39,7 @@ struct FoodServingSheet: View {
     @State private var amount = ""
     @State private var error: String?
     @State private var sending = false
+    @State private var retry = WriteRetry<LogFoodsRequest>()
 
     private var food: Food { listed.food }
     private var basisLabel: String { food.basis == .mass ? "Grams" : "Millilitres" }
@@ -155,16 +156,17 @@ struct FoodServingSheet: View {
         sending = true
         let name = food.name
         let mealName = target.meal.lowercased
-        let body = LogFoodsRequest(
-            date: target.date, meal: target.meal,
-            items: [LogFoodItem(foodId: food.foodId, foodRevision: food.foodRevision, quantity: quantity)])
+        let body = retry.request(
+            for: LogFoodsRequest(
+                date: target.date, meal: target.meal,
+                items: [LogFoodItem(foodId: food.foodId, foodRevision: food.foodRevision, quantity: quantity)]))
         Task {
             error = await store.write([target.date], message: { result in
                 result.items.contains { $0.revisionChanged == true }
                     ? "Added \(name) to \(mealName). Its values changed since the search."
                     : "Added \(name) to \(mealName)."
             }) {
-                try await store.api.logFoods(body)
+                try await retry.send(body, store.api.logFoods)
             }
             sending = false
             if error == nil {
