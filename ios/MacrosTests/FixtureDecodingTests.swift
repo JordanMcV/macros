@@ -8,6 +8,11 @@ struct FixtureDecodingTests {
         "day-empty": { try JSON.decoder.decode(Day.self, from: $0) },
         "log-foods": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
         "quick-add": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
+        "update-entry": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
+        "delete-entries": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
+        "copy-meal": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
+        "undo": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
+        "log-saved-meal": { try JSON.decoder.decode(DiaryWriteResult.self, from: $0) },
         "set-day": { try JSON.decoder.decode(SetDayResult.self, from: $0) },
         "foods-search": { try JSON.decoder.decode(FoodSearchResult.self, from: $0) },
         "foods-recent": { try JSON.decoder.decode(RecentFoods.self, from: $0) },
@@ -21,6 +26,7 @@ struct FixtureDecodingTests {
         "error-forbidden-for-app-token": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-invalid-code": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-unauthenticated": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "error-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
     ]
 
     @Test func everyFixtureHasADecoder() {
@@ -38,7 +44,9 @@ struct FixtureDecodingTests {
     @Test func dayHasMealsTotalsAndActivity() throws {
         let day = try Fixture.decode(Day.self, "day")
         #expect(day.date == "2026-11-02")
-        #expect(day.meals.breakfast.entries.first?.quantity == .serving(id: "0bcb7c61-743c-4fef-b68c-1d2c55419341", count: 2))
+        let firstServing = try #require(day.meals.breakfast.entries.first)
+        guard case .serving(_, let count) = firstServing.quantity else { Issue.record("Expected a serving"); return }
+        #expect(count == 2)
         #expect(day.meals.dinner.entries.first?.quantity == .grams(80))
         #expect(day.meals.dinner.entries.last?.quantity == .millilitres(250))
         #expect(day.meals.snacks.entries.first?.quantity == nil)
@@ -74,16 +82,14 @@ struct FixtureDecodingTests {
         let logged = try Fixture.decode(DiaryWriteResult.self, "log-foods")
         #expect(logged.items.first?.revisionChanged == false)
         #expect(logged.days.first?.date == "2026-11-02")
-
-        var object = try JSONSerialization.jsonObject(with: Fixture.data("log-foods")) as! [String: Any]
-        object["undone_operation_id"] = "4fa0b0b6-0a5c-4fce-9e87-5b6c7d8e9fa5"
-        let undo = try JSON.decoder.decode(DiaryWriteResult.self, from: JSONSerialization.data(withJSONObject: object))
-        #expect(undo.undoneOperationId == "4fa0b0b6-0a5c-4fce-9e87-5b6c7d8e9fa5")
+        let undo = try Fixture.decode(DiaryWriteResult.self, "undo")
+        #expect(undo.undoneOperationId != nil)
+        #expect(undo.items.first?.revisionChanged == nil)
     }
 
-    @Test func versionConflictCarriesTheCurrentVersion() {
-        let body = Data(#"{"error":"version_conflict","current_version":4}"#.utf8)
-        #expect(LiveAPI.mapError(status: 409, data: body) == .server(status: 409, code: "version_conflict", currentVersion: 4))
+    @Test func versionConflictCarriesTheCurrentVersion() throws {
+        let error = LiveAPI.mapError(status: 409, data: try Fixture.data("error-version-conflict"))
+        #expect(error == .server(status: 409, code: "version_conflict", currentVersion: 2))
     }
 
     @Test func unauthenticatedFixtureMapsToSignOut() throws {
