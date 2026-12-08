@@ -168,6 +168,7 @@ final class HealthSync {
             progress = total > HealthSyncPlanner.recentDays ? (0, total) : nil
             for batch in batches {
                 do {
+                    try Task.checkCancellation()
                     try await syncPacing(batch: batch)
                     done += batch.count
                     if progress != nil { progress = (done, total) }
@@ -231,7 +232,7 @@ final class HealthSync {
         guard enabled, store.isAvailable else { return }
         var uploaded = defaults.dictionary(forKey: Key.uploaded) as? [String: String] ?? [:]
         let zone = timeZone()
-        for offset in 0..<Self.activityDays {
+        for offset in 0..<Self.activityDays where !Task.isCancelled {
             let date = Dates.addDays(today(), -offset)
             do {
                 let values = try await store.activity(date: date, timeZone: zone)

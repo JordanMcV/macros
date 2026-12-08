@@ -6,6 +6,16 @@ struct LiveAPITests {
     private static let meBody = Data(#"{"user":{"id":"u","name":"Sam"},"token_id":"t","time_zone":"Europe/Dublin"}"#.utf8)
     private static let limited = Data(#"{"error":"rate_limited"}"#.utf8)
 
+    @Test func aCancelledRequestStopsWithoutARetry() async {
+        let stub = StubURLProtocol.api { _ in (0, [:], Data()) }
+        let task = Task { try await stub.api.me() }
+        while StubURLProtocol.requests(to: stub.host) == 0 { await Task.yield() }
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(StubURLProtocol.requests(to: stub.host) == 1)
+    }
+
     @Test func aRateLimitHoldsEveryLaterRequestUntilRetryAfter() async throws {
         let stub = StubURLProtocol.api { _ in (429, ["Retry-After": "30"], Self.limited) }
 

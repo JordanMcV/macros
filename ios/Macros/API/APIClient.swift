@@ -238,6 +238,10 @@ final class LiveAPI: MacrosAPI {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            // A cancelled task (an expiring background refresh) stops; it is not a lost network.
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
             throw APIError.offline
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.offline }

@@ -313,6 +313,21 @@ struct HealthSyncTests {
         #expect(await api.sinceValues == [nil, "now-1"])
     }
 
+    @Test func anExpiringBackgroundTaskStopsBetweenBatches() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let dates = Dates.days(from: "2026-01-01", to: "2026-02-09")
+        for (index, date) in dates.enumerated() { await api.setDay(date, entries: [makeEntry("e\(index)")]) }
+        let (sync, _) = makeSync(api, store)
+        await store.setDuringApply { withUnsafeCurrentTask { $0?.cancel() } }
+
+        await Task { await sync.sync(dates: dates) }.value
+
+        #expect(await store.applied.count == 1)
+        #expect(sync.pendingDates.count == dates.count)
+        #expect(sync.lastError == nil)
+    }
+
     @Test func aWriteSyncsOnlyItsDates() async {
         let api = StubAPI()
         let store = FakeHealthStore()

@@ -147,16 +147,20 @@ final class HealthKitStore: HealthStoring {
             // Members first, the correlation last: if this stops halfway, the correlation is still
             // there, so the next run finds the entry and deletes it again.
             for type in Self.foodTypes {
+                try Task.checkCancellation()
                 _ = try await store.deleteObjects(of: type, predicate: predicate)
             }
+            try Task.checkCancellation()
             _ = try await store.deleteObjects(of: Self.foodCorrelation, predicate: predicate)
         }
+        try Task.checkCancellation()
         if !waterDeletes.isEmpty {
             let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
                 own, HKQuery.predicateForObjects(withMetadataKey: Meta.date, allowedValues: waterDeletes),
             ])
             _ = try await store.deleteObjects(of: Self.water, predicate: predicate)
         }
+        try Task.checkCancellation()
         if !saves.isEmpty {
             try await store.save(saves)
         }

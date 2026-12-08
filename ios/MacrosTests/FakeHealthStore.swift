@@ -81,6 +81,7 @@ actor FakeHealthStore: HealthStoring {
 
     private func check(_ step: Step) throws {
         if failBefore == step { throw APIError.offline }
+        if step != .deleteMembers { try Task.checkCancellation() }
     }
 
     func activity(date: IsoDate, timeZone: TimeZone) async throws -> HealthDayRequest {
