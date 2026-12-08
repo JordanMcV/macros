@@ -144,4 +144,21 @@ enum Format {
     }
 
     static func ml(_ value: Double) -> String { "\(number(value, decimals: 0)) ml" }
+
+    // "Just now" under a minute, "5 min ago" within a day, else the date and time.
+    static func lastSync(_ date: Date, now: Date = .now, timeZone: TimeZone = .current) -> String {
+        let age = now.timeIntervalSince(date)
+        if age < 60 { return "Just now" }
+        if age < 24 * 60 * 60 {
+            let relative = RelativeDateTimeFormatter()
+            relative.locale = Locale(identifier: "en_GB")
+            relative.unitsStyle = .abbreviated
+            return relative.localizedString(for: date, relativeTo: now)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "d MMM, HH:mm"
+        return formatter.string(from: date)
+    }
 }

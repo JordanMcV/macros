@@ -70,7 +70,7 @@ struct SettingsScreen: View {
                     if health.running {
                         Text("Syncing")
                     } else if let lastSync = health.lastSync {
-                        Text(lastSync.timeIntervalSinceNow > -60 ? "Just now" : Self.relative.localizedString(for: lastSync, relativeTo: .now))
+                        Text(Format.lastSync(lastSync))
                     } else {
                         Text("Never")
                     }
@@ -93,13 +93,6 @@ struct SettingsScreen: View {
             Text("Apple Health")
         }
     }
-
-    private static let relative: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.unitsStyle = .abbreviated
-        return formatter
-    }()
 }
 
 struct StatusRow: View {

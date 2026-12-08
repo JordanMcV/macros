@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Macros
 
@@ -32,6 +33,15 @@ struct FormatTests {
         #expect(note == "Protein is unknown for 2 entries and fat for every entry, so those totals are minimums.")
         #expect(Format.unknownNote([(.energyKcal, .complete(1))]) == nil)
         #expect(Format.unknowns(Nutrients(energyKcal: 1, carbohydrateG: 1)) == "protein and fat unknown")
+    }
+
+    @Test func lastSyncReadsAsPast() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let zone = TimeZone(identifier: "Europe/London")!
+        #expect(Format.lastSync(now.addingTimeInterval(-20), now: now) == "Just now")
+        #expect(Format.lastSync(now.addingTimeInterval(5), now: now) == "Just now")
+        #expect(Format.lastSync(now.addingTimeInterval(-300), now: now) == "5 min ago")
+        #expect(Format.lastSync(now.addingTimeInterval(-3 * 86_400), now: now, timeZone: zone) == "12 Jan, 08:00")
     }
 }
 
