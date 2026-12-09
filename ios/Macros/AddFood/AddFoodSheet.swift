@@ -27,7 +27,6 @@ struct ListedFood: Identifiable, Hashable {
 
 struct AddFoodSheet: View {
     @Environment(DiaryStore.self) private var store
-    @Environment(\.openWeb) private var openWeb
     @State private var meal: Meal
     @State private var tab: FoodTab = .search
     @State private var text = ""
@@ -35,6 +34,7 @@ struct AddFoodSheet: View {
     @State private var selected: ListedFood?
     @State private var savedMeal: SavedMeal?
     @State private var quickAdding = false
+    @State private var creating = false
     @State private var scanning = false
     @State private var scanned: String?
     let date: IsoDate
@@ -85,10 +85,22 @@ struct AddFoodSheet: View {
                 FoodServingSheet(listed: listed, target: target) { store.addTarget = nil }
             }
             .sheet(item: $savedMeal) { savedMeal in
-                SavedMealSheet(savedMeal: savedMeal, target: target) { store.addTarget = nil }
+                SavedMealSheet(savedMeal: savedMeal, target: target) {
+                    store.addTarget = nil
+                } onChanged: {
+                    model.savedMealsChanged()
+                    Task { await model.load(tab: .meals, text: "", api: store.api) }
+                }
             }
             .sheet(isPresented: $quickAdding) {
                 QuickAddSheet(target: target) { store.addTarget = nil }
+            }
+            .sheet(isPresented: $creating) {
+                CreateFoodSheet(target: target, barcode: scanned, fromScan: scanned != nil && model.loadedTerm == scanned) {
+                    model.foodCreated()
+                } onLogged: {
+                    store.addTarget = nil
+                }
             }
             .fullScreenCover(isPresented: $scanning) {
                 ScanView(target: target) { result in
@@ -106,34 +118,7 @@ struct AddFoodSheet: View {
     // MARK: Parts
 
     private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(FoodTab.allCases) { option in
-                        chip(option)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-        }
-        .scrollClipDisabled()
-        .textCase(nil)
-        .listRowInsets(EdgeInsets())
-        .padding(.bottom, 6)
-    }
-
-    @ViewBuilder private func chip(_ option: FoodTab) -> some View {
-        if option == tab {
-            Button(option.label) { tab = option }
-                .buttonStyle(.glassProminent)
-                .font(.subheadline.weight(.semibold))
-                .accessibilityAddTraits(.isSelected)
-        } else {
-            Button(option.label) { tab = option }
-                .buttonStyle(.glass)
-                .font(.subheadline)
-                .foregroundStyle(Color(.label))
-        }
+        FoodTabChips(tabs: FoodTab.allCases, selection: $tab)
     }
 
     @ViewBuilder private var content: some View {
@@ -149,33 +134,14 @@ struct AddFoodSheet: View {
         if let scanned, tab == .search, model.loadedTerm == scanned, items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("No food has barcode \(scanned)").font(.headline)
-                Text("Create it from the label, and the barcode is filled in for next time.")
+                Text("Create it from the label and the next scan finds it.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             Button("Scan again") { scanning = true }
-        } else if model.loading && items.isEmpty {
-            ProgressView().frame(maxWidth: .infinity)
-        } else if let error = model.error {
-            Text(error).foregroundStyle(Color.destructive)
-        } else if items.isEmpty {
-            Text(emptyText(listed: model.listed(tab: tab)))
-                .foregroundStyle(.secondary)
+            Button("Create a food") { creating = true }
         } else {
-            ForEach(items) { listed in
-                Button { selected = listed } label: { FoodRow(food: listed.food) }
-                    .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func emptyText(listed: [ListedFood]) -> String {
-        switch tab {
-        case .search:
-            filter.count < 2 ? "Type at least 2 letters, or a barcode." : "No foods match. Try fewer words, or create the food."
-        case _ where !listed.isEmpty: "No foods here match your search. Try the Search tab."
-        case .mine: "You have no foods of your own yet."
-        default: "Nothing logged yet."
+            FoodResults(model: model, tab: tab, filter: filter, items: items) { selected = $0 }
         }
     }
 
@@ -214,15 +180,11 @@ struct AddFoodSheet: View {
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
             }
-            Button {
-                var path = "/foods/new?date=\(date)&meal=\(meal.rawValue)"
-                if let scanned { path += "&barcode=\(scanned)" }
-                openWeb(path)
-            } label: {
+            Button { creating = true } label: {
                 HStack {
                     Text("Create a food")
                     Spacer()
-                    Image(systemName: "arrow.up.forward.square").foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
             }
         }
@@ -317,6 +279,10 @@ final class FoodLists {
         }
     }
 
+    // The next visit to My foods or Meals loads them again.
+    func foodCreated() { mine = nil }
+    func savedMealsChanged() { savedMealsLoaded = false }
+
     func setScanResults(_ code: String, _ foods: [Food]) {
         search = foods
         loadedTerm = code
@@ -343,6 +309,77 @@ final class FoodLists {
             }
         }
         return filter.isEmpty ? listed : listed.filter { matches(filter, [$0.food.name, $0.food.brand, $0.food.barcode]) }
+    }
+}
+
+struct FoodTabChips: View {
+    let tabs: [FoodTab]
+    @Binding var selection: FoodTab
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(tabs) { option in
+                        chip(option)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .scrollClipDisabled()
+        .textCase(nil)
+        .listRowInsets(EdgeInsets())
+        .padding(.bottom, 6)
+    }
+
+    @ViewBuilder private func chip(_ option: FoodTab) -> some View {
+        if option == selection {
+            Button(option.label) { selection = option }
+                .buttonStyle(.glassProminent)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isSelected)
+        } else {
+            Button(option.label) { selection = option }
+                .buttonStyle(.glass)
+                .font(.subheadline)
+                .foregroundStyle(Color(.label))
+        }
+    }
+}
+
+// The rows of a food tab: loading, error, empty text or the foods.
+struct FoodResults: View {
+    let model: FoodLists
+    let tab: FoodTab
+    let filter: String
+    let items: [ListedFood]
+    let onSelect: (ListedFood) -> Void
+
+    var body: some View {
+        if model.loading && items.isEmpty {
+            ProgressView().frame(maxWidth: .infinity)
+        } else if let error = model.error {
+            Text(error).foregroundStyle(Color.destructive)
+        } else if items.isEmpty {
+            Text(emptyText(listed: model.listed(tab: tab)))
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(items) { listed in
+                Button { onSelect(listed) } label: { FoodRow(food: listed.food) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func emptyText(listed: [ListedFood]) -> String {
+        switch tab {
+        case .search:
+            filter.count < 2 ? "Type at least 2 letters, or a barcode." : "No foods match. Try fewer words, or create the food."
+        case _ where !listed.isEmpty: "No foods here match your search. Try the Search tab."
+        case .mine: "You have no foods of your own yet."
+        default: "Nothing logged yet."
+        }
     }
 }
 

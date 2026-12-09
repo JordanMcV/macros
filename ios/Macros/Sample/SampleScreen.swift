@@ -4,6 +4,7 @@ import Foundation
 // screenshots. Release builds always start normally.
 enum SampleScreen: String {
     case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, undo, settings, health, signIn, offline, scan, meals
+    case foods, foodsSaved, createFood, createFoodScan, foodCreated, savedMealEdit, savedMealConflict, savedMealDelete
 
     static var current: SampleScreen? {
         #if DEBUG

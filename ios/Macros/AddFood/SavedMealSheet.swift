@@ -57,15 +57,24 @@ enum SavedMealText {
 }
 
 struct SavedMealSheet: View {
-    let savedMeal: SavedMeal
     let target: AddTarget
     let onLogged: () -> Void
+    // After an edit or a delete, so Add food lists the saved meals again.
+    let onChanged: () -> Void
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openWeb) private var openWeb
+    @State private var savedMeal: SavedMeal
+    @State private var editing = false
     @State private var error: String?
     @State private var sending = false
     @State private var retry = WriteRetry<LogSavedMealRequest>()
+
+    init(savedMeal: SavedMeal, target: AddTarget, onLogged: @escaping () -> Void, onChanged: @escaping () -> Void = {}) {
+        _savedMeal = State(initialValue: savedMeal)
+        self.target = target
+        self.onLogged = onLogged
+        self.onChanged = onChanged
+    }
 
     var body: some View {
         NavigationStack {
@@ -109,7 +118,17 @@ struct SavedMealSheet: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Edit") { openWeb("/foods/saved-meals/\(savedMeal.savedMealId)") }
+                    Button("Edit") { editing = true }
+                }
+            }
+            .navigationDestination(isPresented: $editing) {
+                SavedMealEditor(savedMealId: savedMeal.savedMealId) { saved in
+                    savedMeal = saved
+                    error = nil
+                    onChanged()
+                } onDeleted: {
+                    onChanged()
+                    dismiss()
                 }
             }
             .safeAreaBar(edge: .bottom) {

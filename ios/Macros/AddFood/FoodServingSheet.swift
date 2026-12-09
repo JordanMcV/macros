@@ -29,19 +29,45 @@ enum FoodUnit: Hashable {
     }
 }
 
+// Logs a food to a meal, or, for the saved meal editor, picks a quantity of it.
 struct FoodServingSheet: View {
+    enum Purpose {
+        case log(choosesMeal: Bool, onLogged: () -> Void)
+        case pick(label: String, onPick: (Quantity) -> Void)
+    }
+
     let listed: ListedFood
     let target: AddTarget
-    let onLogged: () -> Void
+    let purpose: Purpose
+    private var subtitle: String?
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var meal: Meal
     @State private var unit: FoodUnit = .basis
     @State private var amount = ""
     @State private var error: String?
     @State private var sending = false
     @State private var retry = WriteRetry<LogFoodsRequest>()
 
+    init(listed: ListedFood, target: AddTarget, choosesMeal: Bool = false, onLogged: @escaping () -> Void) {
+        self.listed = listed
+        self.target = target
+        purpose = .log(choosesMeal: choosesMeal, onLogged: onLogged)
+        _meal = State(initialValue: target.meal)
+    }
+
+    init(listed: ListedFood, actionLabel: String, subtitle: String? = nil, onPick: @escaping (Quantity) -> Void) {
+        self.listed = listed
+        self.subtitle = subtitle
+        target = AddTarget(date: "", meal: .breakfast)
+        purpose = .pick(label: actionLabel, onPick: onPick)
+        _meal = State(initialValue: .breakfast)
+    }
+
     private var food: Food { listed.food }
+    private var choosesMeal: Bool {
+        if case .log(true, _) = purpose { true } else { false }
+    }
     private var basisLabel: String { food.basis == .mass ? "Grams" : "Millilitres" }
     private var lastServing: String { food.servings.first?.servingId ?? "" }
 
@@ -56,6 +82,14 @@ struct FoodServingSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if choosesMeal {
+                    Section {
+                        Picker("Meal", selection: $meal) {
+                            ForEach(Meal.allCases) { Text($0.label).tag($0) }
+                        }
+                        LabeledContent("Date", value: Dates.longText(target.date))
+                    }
+                }
                 if !food.servings.isEmpty {
                     Section {
                         Picker("Amount by", selection: modeBinding) {
@@ -106,7 +140,7 @@ struct FoodServingSheet: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                Button(action: log) {
+                Button(action: primary) {
                     Text(logLabel)
                         .font(.headline)
                         .monospacedDigit()
@@ -127,12 +161,17 @@ struct FoodServingSheet: View {
     }
 
     private var meta: String {
-        [Format.foodMeta(food), listed.barcodeMatch ? "Barcode match" : food.loggedBefore ? "Logged before" : nil]
+        if let subtitle { return subtitle }
+        return [Format.foodMeta(food), listed.barcodeMatch ? "Barcode match" : food.loggedBefore ? "Logged before" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     private var logLabel: String {
-        let base = "Add to \(target.meal.lowercased)"
+        let base: String =
+            switch purpose {
+            case .log: "Add to \(meal.lowercased)"
+            case .pick(let label, _): label
+            }
         guard case .success(let (_, nutrients)) = choice, let energy = nutrients.energyKcal else { return base }
         return "\(base) · \(Format.kcal(energy)) kcal"
     }
@@ -151,14 +190,24 @@ struct FoodServingSheet: View {
         Binding(get: { id }, set: { unit = .serving($0); amount = "1" })
     }
 
-    private func log() {
+    private func primary() {
         guard case .success(let (quantity, _)) = choice else { return }
+        switch purpose {
+        case .log(_, let onLogged): log(quantity, onLogged: onLogged)
+        case .pick(_, let onPick):
+            dismiss()
+            onPick(quantity)
+        }
+    }
+
+    private func log(_ quantity: Quantity, onLogged: @escaping () -> Void) {
         sending = true
         let name = food.name
-        let mealName = target.meal.lowercased
+        let meal = meal
+        let mealName = meal.lowercased
         let body = retry.request(
             for: LogFoodsRequest(
-                date: target.date, meal: target.meal,
+                date: target.date, meal: meal,
                 items: [LogFoodItem(foodId: food.foodId, foodRevision: food.foodRevision, quantity: quantity)]))
         Task {
             error = await store.write([target.date], message: { result in
