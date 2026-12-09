@@ -17,7 +17,7 @@ struct MainView: View {
                 DiaryScreen()
             }
             Tab("Foods", systemImage: "fork.knife", value: AppTab.foods) {
-                WebTab(title: "Foods", path: "/foods")
+                FoodsScreen()
             }
             Tab("Reports", systemImage: "chart.bar", value: AppTab.reports) {
                 WebTab(title: "Reports", path: "/reports")
@@ -105,6 +105,8 @@ extension MainView {
             app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))
         case .settings, .health:
             tab = .settings
+        case .foods, .foodsSaved, .createFood, .createFoodScan, .foodCreated, .savedMealEdit, .savedMealConflict, .savedMealDelete:
+            tab = .foods
         default:
             break
         }
