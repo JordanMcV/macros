@@ -3,11 +3,11 @@ import SwiftUI
 struct DayContent: View {
     let date: IsoDate
     @Environment(DiaryStore.self) private var store
-    @Environment(\.openWeb) private var openWeb
     @State private var editing: Entry?
     @State private var mealAction: MealActionTarget?
     @State private var deleting: Entry?
     @State private var rowFrames = RowFrames()
+    @State private var showsGoals = false
 
     var body: some View {
         Group {
@@ -40,6 +40,7 @@ struct DayContent: View {
             EntryEditSheet(entry: entry, date: date)
         }
         .mealActionSheets($mealAction)
+        .navigationDestination(isPresented: $showsGoals) { GoalsScreen() }
         .confirmationDialog(
             deleting.map { "Delete \($0.foodLabel)?" } ?? "Delete entry?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -70,7 +71,7 @@ struct DayContent: View {
                 Section { OfflineBanner { Task { await store.load(date) } } }
             }
             Section {
-                DaySummaryView(day: day) { openWeb("/goals") }
+                DaySummaryView(day: day) { showsGoals = true }
             }
             ActivitySection(day: day)
             ForEach(Meal.allCases) { meal in
@@ -279,13 +280,14 @@ struct OfflineBanner: View {
 
 struct LoadFailure: View {
     let error: Error
+    var title = "The day did not load"
     let retry: () -> Void
 
     var body: some View {
         let offline = (error as? APIError) == .offline
         ContentUnavailableView {
             Label(
-                offline ? ErrorText.offlineTitle : "The day did not load",
+                offline ? ErrorText.offlineTitle : title,
                 systemImage: offline ? "wifi.slash" : "exclamationmark.triangle")
         } description: {
             Text(offline ? ErrorText.offlineMessage : ErrorText.describe(error))

@@ -20,7 +20,7 @@ struct MainView: View {
                 WebTab(title: "Foods", path: "/foods")
             }
             Tab("Reports", systemImage: "chart.bar", value: AppTab.reports) {
-                WebTab(title: "Reports", path: "/reports")
+                ReportsScreen()
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsScreen()
@@ -103,8 +103,10 @@ extension MainView {
             store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
         case .undo:
             app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))
-        case .settings, .health:
+        case .settings, .health, .goals, .goalsBackdated:
             tab = .settings
+        case .reports, .reports30, .reports90:
+            tab = .reports
         default:
             break
         }

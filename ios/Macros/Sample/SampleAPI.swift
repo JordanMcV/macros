@@ -7,11 +7,14 @@ actor SampleAPI: MacrosAPI {
     private var entries: [IsoDate: [Entry]] = [:]
     private var details: [IsoDate: (water: Double?, exercise: Double?, notes: String?, completed: Bool)] = [:]
     private var history: [String: [IsoDate: [Entry]]] = [:]
-    private let today: IsoDate
+    let today: IsoDate
     private let goal = GoalValues(energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70)
+    // Goal rows, newest first; SampleReports.swift serves them.
+    var goalRows: [GoalRow]
 
     init(today: IsoDate) {
         self.today = today
+        goalRows = SampleReports.goalRows(today: today)
         entries[today] = SampleData.todayEntries
         entries[Dates.addDays(today, -1)] = SampleData.yesterdayEntries
         details[today] = (750, nil, nil, false)

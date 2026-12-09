@@ -6,10 +6,14 @@ struct SettingsScreen: View {
     @Environment(\.openWeb) private var openWeb
     @Environment(\.openURL) private var openURL
     @State private var confirmingSignOut = false
+    @State private var path: [SettingsPage] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
+                Section {
+                    NavigationLink("Goals", value: SettingsPage.goals)
+                }
                 healthSection
                 if health.enabled {
                     Section("Writes") {
@@ -41,8 +45,6 @@ struct SettingsScreen: View {
                         .foregroundStyle(Color.destructive)
                 }
                 Section("On the web") {
-                    Button("Goals") { openWeb("/goals") }
-                    Button("Reports") { openWeb("/reports") }
                     Button("Saved meals") { openWeb("/foods?tab=saved") }
                 }
             }
@@ -55,7 +57,17 @@ struct SettingsScreen: View {
             } message: {
                 Text("Apple Health keeps what macros wrote.")
             }
+            .navigationDestination(for: SettingsPage.self) { page in
+                switch page {
+                case .goals: GoalsScreen()
+                }
+            }
             .task { await health.refreshAccess() }
+            .task {
+                #if DEBUG
+                if [.goals, .goalsBackdated].contains(SampleScreen.current) { path = [.goals] }
+                #endif
+            }
         }
     }
 
@@ -95,6 +107,10 @@ struct SettingsScreen: View {
             Text("Apple Health")
         }
     }
+}
+
+enum SettingsPage: Hashable {
+    case goals
 }
 
 struct StatusRow: View {

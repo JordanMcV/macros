@@ -27,6 +27,8 @@ final class DiaryStore {
     private(set) var unsavedNotes: [IsoDate: String] = [:]
     private(set) var failedNotes: Set<IsoDate> = []
     private var notesInFlight: Set<IsoDate> = []
+    // Counts the changes made in this app, so screens that summarise many days (Reports) reload.
+    private(set) var revision = 0
 
     let api: any MacrosAPI
     let toasts: ToastCenter
@@ -104,7 +106,7 @@ final class DiaryStore {
             }
             let touched = dates + [result.date] + result.days.map(\.date)
             await reload(touched)
-            onDatesChanged(Array(Set(touched)))
+            changed(Array(Set(touched)))
             return nil
         } catch {
             report(error)
@@ -122,7 +124,7 @@ final class DiaryStore {
             onReachability(true)
             if let message { toasts.show(message) }
             await load(body.date)
-            onDatesChanged([body.date])
+            changed([body.date])
             return nil
         } catch {
             report(error)
@@ -169,12 +171,23 @@ final class DiaryStore {
             toasts.show(isRedo ? "Redone." : "Undone.", action: isRedo ? nil : .redo(operationId: result.operationId))
             let touched = [result.date] + result.days.map(\.date)
             await reload(touched)
-            onDatesChanged(touched)
+            changed(touched)
         } catch {
             report(error)
             toasts.show(ErrorText.describe(error), isError: true)
             if ErrorText.isStale(error) { await reload([selectedDate]) }
         }
+    }
+
+    // A new goal changes the remaining values of the days from its start, and the reports.
+    func goalChanged() async {
+        revision += 1
+        await reload([selectedDate])
+    }
+
+    private func changed(_ dates: [IsoDate]) {
+        revision += 1
+        onDatesChanged(dates)
     }
 
     private func report(_ error: Error) {
