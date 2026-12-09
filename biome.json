@@ -7,7 +7,13 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!server/src/db/auth-schema.ts", "!**/drizzle/meta", "!ios/Fixtures"]
+    "includes": [
+      "**",
+      "!server/src/db/auth-schema.ts",
+      "!**/drizzle/meta",
+      "!ios/Fixtures",
+      "!ios/**/*.xcassets"
+    ]
   },
   "formatter": {
     "enabled": true,
