@@ -41,6 +41,19 @@ struct ReportsScreen: View {
                 .listRowBackground(Color.clear)
             }
             if let report, loadedFor?.hasPrefix(from) == true {
+                // A failed refresh keeps the last report, and says it may be out of date.
+                if let error {
+                    Section {
+                        if (error as? APIError) == .offline {
+                            OfflineBanner { Task { await load() } }
+                        } else {
+                            OfflineBanner(
+                                title: "The report did not refresh", message: ErrorText.describe(error),
+                                systemImage: "exclamationmark.triangle"
+                            ) { Task { await load() } }
+                        }
+                    }
+                }
                 ReportSections(report: report, today: today, period: period)
             } else if let error {
                 Section {

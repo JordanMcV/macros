@@ -262,14 +262,17 @@ struct EntryRow: View {
 }
 
 struct OfflineBanner: View {
+    var title = ErrorText.offlineTitle
+    var message = ErrorText.offlineMessage
+    var systemImage = "wifi.slash"
     let retry: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "wifi.slash").foregroundStyle(.secondary)
+            Image(systemName: systemImage).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(ErrorText.offlineTitle).font(.subheadline.weight(.semibold))
-                Text(ErrorText.offlineMessage).font(.footnote).foregroundStyle(.secondary)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(message).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
             Button("Try again", action: retry)
