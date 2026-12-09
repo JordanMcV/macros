@@ -53,7 +53,9 @@ final class AppModel {
     }
 
     private func makeDiary() -> DiaryStore {
-        let store = DiaryStore(api: api, toasts: toasts) { [unowned self] in self.today }
+        let store = DiaryStore(api: api, toasts: toasts, timeZone: { [unowned self] in self.timeZone }) { [unowned self] in
+            self.today
+        }
         store.onReachability = { [unowned self] in self.noteReachable($0) }
         store.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }

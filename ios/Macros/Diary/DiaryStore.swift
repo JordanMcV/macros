@@ -34,13 +34,18 @@ final class DiaryStore {
     let api: any MacrosAPI
     let toasts: ToastCenter
     private let today: () -> IsoDate
+    private let timeZone: () -> TimeZone
     var onDatesChanged: ([IsoDate]) -> Void = { _ in }
     var onReachability: (Bool) -> Void = { _ in }
     var onTimeZone: (String) -> Void = { _ in }
 
-    init(api: any MacrosAPI, toasts: ToastCenter, today: @escaping () -> IsoDate) {
+    init(
+        api: any MacrosAPI, toasts: ToastCenter, timeZone: @escaping () -> TimeZone = { .current },
+        today: @escaping () -> IsoDate
+    ) {
         self.api = api
         self.toasts = toasts
+        self.timeZone = timeZone
         self.today = today
         selectedDate = today()
     }
@@ -75,9 +80,12 @@ final class DiaryStore {
         }
     }
 
-    // The meal the glass "+" button adds to, by the time of day.
+    // The meal the glass "+" button and the Foods tab add to, by the time of day in the profile zone,
+    // the zone of the date they add to.
     func defaultMeal(at date: Date = .now) -> Meal {
-        let hour = Calendar.current.component(.hour, from: date)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone()
+        let hour = calendar.component(.hour, from: date)
         switch hour {
         case ..<11: return .breakfast
         case ..<15: return .lunch

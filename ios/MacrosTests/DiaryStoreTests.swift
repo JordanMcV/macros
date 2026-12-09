@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Macros
 
@@ -20,6 +21,17 @@ struct DiaryStoreTests {
         today = "2026-11-12"
         store.profileLoaded()
         #expect(store.selectedDate == "2026-11-01")
+    }
+
+    @Test func theDefaultMealFollowsTheHourInTheProfileZone() throws {
+        var zone = try #require(TimeZone(identifier: "Europe/Dublin"))
+        let store = DiaryStore(api: StubAPI(), toasts: ToastCenter(), timeZone: { zone }) { "2026-11-10" }
+        let instant = try #require(ISO8601DateFormatter().date(from: "2026-11-10T08:00:00Z"))
+        #expect(store.defaultMeal(at: instant) == .breakfast)
+        zone = try #require(TimeZone(identifier: "Pacific/Auckland"))
+        #expect(store.defaultMeal(at: instant) == .snacks)
+        zone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        #expect(store.defaultMeal(at: instant) == .dinner)
     }
 
     @Test func aFailedNotesSaveKeepsTheTextAndTheNextSaveSendsIt() async {
