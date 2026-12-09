@@ -75,6 +75,7 @@ final class AppModel {
             api: api, store: store, defaults: defaults, timeZone: { [unowned self] in self.timeZone },
             today: { [unowned self] in self.today })
         health.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
+        health.onActivityUploaded = { [unowned self] in self.diary.serverMayHaveChanged() }
         return health
     }
 
@@ -223,6 +224,7 @@ final class AppModel {
             return
         }
         await diary.load(diary.selectedDate)
+        diary.serverMayHaveChanged()
         guard !isSample else { return }
         await health.refreshAccess()
         await health.syncAll()

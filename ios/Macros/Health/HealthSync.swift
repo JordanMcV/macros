@@ -25,6 +25,7 @@ final class HealthSync {
     private var fullSync: Task<Void, Never>?
     private var fullSyncAgain = false
     var onTimeZone: ((String) -> Void)?
+    var onActivityUploaded: () -> Void = {}
 
     private enum Key {
         static let enabled = "health.enabled"
@@ -230,6 +231,8 @@ final class HealthSync {
     func uploadActivity() async {
         guard enabled, store.isAvailable else { return }
         var uploaded = defaults.dictionary(forKey: Key.uploaded) as? [String: String] ?? [:]
+        var sent = false
+        defer { if sent { onActivityUploaded() } }
         let zone = timeZone()
         for offset in 0..<Self.activityDays where !Task.isCancelled {
             let date = Dates.addDays(today(), -offset)
@@ -239,6 +242,7 @@ final class HealthSync {
                 guard uploaded[date] != fingerprint else { continue }
                 try await api.putHealthDay(date, values)
                 uploaded[date] = fingerprint
+                sent = true
             } catch {
                 fail(error)
                 break

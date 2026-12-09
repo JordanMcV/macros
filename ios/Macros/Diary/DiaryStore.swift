@@ -27,7 +27,8 @@ final class DiaryStore {
     private(set) var unsavedNotes: [IsoDate: String] = [:]
     private(set) var failedNotes: Set<IsoDate> = []
     private var notesInFlight: Set<IsoDate> = []
-    // Counts the changes made in this app, so screens that summarise many days (Reports) reload.
+    // Counts the changes that screens summarising many days (Reports, Goals) reload for: writes in
+    // this app, a return to the foreground, and Health activity uploads.
     private(set) var revision = 0
 
     let api: any MacrosAPI
@@ -183,6 +184,11 @@ final class DiaryStore {
     func goalChanged() async {
         revision += 1
         await reload([selectedDate])
+    }
+
+    // The server may hold changes made elsewhere: through Claude, the web, or a Health upload.
+    func serverMayHaveChanged() {
+        revision += 1
     }
 
     private func changed(_ dates: [IsoDate]) {
