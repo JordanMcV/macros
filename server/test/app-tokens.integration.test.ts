@@ -35,10 +35,15 @@ describe("the app token route allow list", () => {
     ["POST", "/api/diary/undo"],
     ["GET", "/api/foods/search"],
     ["GET", "/api/foods/mine"],
+    ["POST", "/api/foods"],
     ["GET", "/api/saved-meals"],
     ["POST", "/api/saved-meals"],
     ["GET", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
+    ["PATCH", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
+    ["DELETE", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
     ["GET", "/api/goals"],
+    ["GET", "/api/goals/impact"],
+    ["POST", "/api/goals"],
     ["GET", "/api/reports"],
     ["GET", "/api/app/me"],
     ["POST", "/api/app/token/revoke"],
@@ -56,9 +61,14 @@ describe("the app token route allow list", () => {
     ["POST", "/api/app/link-codes"],
     ["POST", "/api/diary/days/2026-03-01/health-resend"],
     ["GET", "/api/consent"],
-    ["POST", "/api/foods"],
-    ["POST", "/api/goals"],
-    ["PATCH", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
+    ["PATCH", "/api/foods"],
+    ["POST", "/api/foods/mine"],
+    ["PATCH", "/api/goals"],
+    ["POST", "/api/goals/impact"],
+    ["PATCH", "/api/saved-meals"],
+    ["DELETE", "/api/saved-meals"],
+    ["PATCH", "/api/saved-meals/not-a-saved-meal-id"],
+    ["POST", "/api/saved-meals/0b6b5b2e-4c2f-4d8f-9b0a-3f1d2c4e5a6b"],
     ["DELETE", "/api/diary/days/2026-03-01"],
     ["GET", "/api/diary/days/2026-03-01/extra"],
   ])("refuses %s %s", (method, path) => {
@@ -307,10 +317,8 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
       ["POST", "/api/app/link-codes"],
       ["GET", "/api/consent"],
       ["POST", "/api/diary/days/2026-03-01/health-resend"],
-      ["POST", "/api/foods"],
-      ["POST", "/api/goals"],
-      ["PATCH", `/api/saved-meals/${randomUUID()}`],
-      ["DELETE", `/api/saved-meals/${randomUUID()}`],
+      ["GET", "/api/account/export"],
+      ["POST", `/api/account/health-tokens/${randomUUID()}/revoke`],
     ])("answers 403 forbidden_for_app_token on %s %s", async (method, path) => {
       const { authenticator, browser } = await signedIn();
       const { token } = await linkApp(stack.publicApp, browser, authenticator);
@@ -319,7 +327,7 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
       expect(res.body).toEqual({ error: "forbidden_for_app_token" });
     });
 
-    it("creates a saved meal, and still may not edit or delete one", async () => {
+    it("creates, edits and deletes a saved meal, with the same version conflicts as the web", async () => {
       const { authenticator, browser } = await signedIn();
       const { token } = await linkApp(stack.publicApp, browser, authenticator);
       const created = await request(token, "/api/saved-meals", {
@@ -331,14 +339,104 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
       });
       expect(created.status, JSON.stringify(created.body)).toBe(200);
       const id = created.body.saved_meal.saved_meal_id;
+      const path = `/api/saved-meals/${id}`;
+
+      const edited = await request(token, path, {
+        method: "PATCH",
+        body: { version: 1, name: "Toast and jam" },
+      });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect(edited.body).toMatchObject({ name: "Toast and jam", version: 2 });
+
       for (const [method, body] of [
         ["PATCH", { version: 1, name: "Other" }],
         ["DELETE", { version: 1 }],
       ] as const) {
-        const res = await request(token, `/api/saved-meals/${id}`, { method, body });
-        expect(res.status, method).toBe(403);
-        expect(res.body).toEqual({ error: "forbidden_for_app_token" });
+        const app = await request(token, path, { method, body });
+        const web = await browser.fetch(path, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(app.status, method).toBe(409);
+        expect(web.status, method).toBe(409);
+        expect(app.body).toEqual(await web.json());
+        expect(app.body).toMatchObject({ error: "version_conflict", current_version: 2 });
       }
+
+      const deleted = await request(token, path, { method: "DELETE", body: { version: 2 } });
+      expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+      expect(deleted.body).toEqual({ saved_meal_id: id, version: 3, deleted: true });
+      expect((await request(token, path)).status).toBe(404);
+    });
+
+    it("creates a food once per idempotency key, as the web does", async () => {
+      const { authenticator, browser } = await signedIn();
+      const { token } = await linkApp(stack.publicApp, browser, authenticator);
+      const food = (name: string) => ({
+        idempotency_key: idempotencyKey(),
+        name,
+        values_per: "100g",
+        nutrients: { energy_kcal: 250, protein_g: 9 },
+      });
+      const outcomes = async (send: (body: unknown) => Promise<{ status: number; body: any }>, body: any) => {
+        const first = await send(body);
+        const replay = await send(body);
+        const changed = await send({ ...body, name: `${body.name} 2` });
+        expect(replay.body).toEqual(first.body);
+        return [first.status, replay.status, changed.status, changed.body.error];
+      };
+      const app = await outcomes((body) => request(token, "/api/foods", { body }), food("App loaf"));
+      const web = await outcomes((body) => browser.json("/api/foods", body), food("Web loaf"));
+      expect(app).toEqual([200, 200, 409, "idempotency_conflict"]);
+      expect(app).toEqual(web);
+      const mine = await request(token, "/api/foods/mine");
+      expect(mine.body.foods.map((row: { name: string }) => row.name).sort()).toEqual([
+        "App loaf",
+        "Web loaf",
+      ]);
+    });
+
+    it("reads a goal's impact and sets a goal once per idempotency key", async () => {
+      const { authenticator, browser } = await signedIn();
+      const { token } = await linkApp(stack.publicApp, browser, authenticator);
+      const logged = await request(token, "/api/diary/quick-add", {
+        body: {
+          idempotency_key: idempotencyKey(),
+          date: "2026-03-01",
+          meal: "lunch",
+          label: "Soup",
+          energy_kcal: 200,
+        },
+      });
+      expect(logged.status).toBe(200);
+      const impact = await request(token, "/api/goals/impact?effective_from=2026-02-01");
+      expect(impact.status, JSON.stringify(impact.body)).toBe(200);
+      expect(impact.body).toEqual((await browser.json("/api/goals/impact?effective_from=2026-02-01")).body);
+      expect((await request(token, "/api/goals/impact")).status).toBe(400);
+
+      const body = {
+        idempotency_key: idempotencyKey(),
+        effective_from: "2026-02-01",
+        energy_kcal: 2100,
+        protein_g: 130,
+        carbohydrate_g: 240,
+        fat_g: 70,
+      };
+      const set = await request(token, "/api/goals", { body });
+      expect(set.status, JSON.stringify(set.body)).toBe(200);
+      expect(set.body.history).toContainEqual({
+        effective_from: "2026-02-01",
+        energy_kcal: 2100,
+        protein_g: 130,
+        carbohydrate_g: 240,
+        fat_g: 70,
+      });
+      const replay = await request(token, "/api/goals", { body });
+      expect([replay.status, replay.body]).toEqual([200, set.body]);
+      const changed = await request(token, "/api/goals", { body: { ...body, energy_kcal: 1900 } });
+      expect(changed.status).toBe(409);
+      expect(changed.body.error).toBe("idempotency_conflict");
     });
 
     it("refuses a request with both a cookie and a bearer token, whichever is valid", async () => {

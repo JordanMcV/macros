@@ -10,8 +10,8 @@ interface Deps {
   auth: Auth;
 }
 
-// The saved meal routes of the web app (SDD 10.7, 12.2). List and create take the list_saved_meals
-// and create_saved_meal tool shapes. Edit and delete are web-only. Logging is
+// The saved meal routes of the web and iPhone apps (SDD 10.7, 12.2). List and create take the
+// list_saved_meals and create_saved_meal tool shapes. Edit and delete have no MCP tool. Logging is
 // POST /api/diary/log-saved-meal, beside the other diary writes.
 export function savedMealRoutes(deps: Deps) {
   const app = new Hono<SessionEnv>();

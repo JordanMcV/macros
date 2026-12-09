@@ -62,8 +62,8 @@ const nameTaken = (): DiaryError => ({
   message: "Another saved meal has this name. Choose a different name.",
 });
 
-// Saved meals (SDD 10.7). Create is a ledger operation for idempotency; edit and delete are web-only
-// and use the saved meal's version. Logging is diaryService().logSavedMeal.
+// Saved meals (SDD 10.7). Create is a ledger operation for idempotency; edit and delete have no MCP
+// tool and use the saved meal's version. Logging is diaryService().logSavedMeal.
 export function savedMealService(deps: SavedMealServiceDeps) {
   const { db, scope } = deps;
 
