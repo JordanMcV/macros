@@ -15,6 +15,7 @@ struct SavedMealEditor: View {
     @State private var conflict = false
     @State private var saving = false
     @State private var deleting = false
+    @State private var reloading = false
     @State private var error: String?
     @State private var picker: PickerMode?
     @State private var editingItem: DraftItem?
@@ -49,7 +50,7 @@ struct SavedMealEditor: View {
     }
 
     private var canSave: Bool {
-        !trimmed.isEmpty && !items.isEmpty && !hasUnavailable && !conflict && dirty && !saving && !deleting
+        !trimmed.isEmpty && !items.isEmpty && !hasUnavailable && !conflict && dirty && !saving && !deleting && !reloading
     }
 
     var body: some View {
@@ -64,6 +65,8 @@ struct SavedMealEditor: View {
         .background(Color.appBackground)
         .navigationTitle(savedMealId == nil ? "New saved meal" : "Edit saved meal")
         .navigationBarBackButtonHidden(dirty)
+        // From Add food the editor is inside a sheet: a swipe down must not lose the draft either.
+        .interactiveDismissDisabled(dirty)
         .toolbar {
             if dirty {
                 ToolbarItem(placement: .topBarLeading) {
@@ -117,16 +120,21 @@ struct SavedMealEditor: View {
     private var form: some View {
         List {
             if conflict {
-                Section { ConflictNotice { Task { await load() } } }
+                Section { ConflictNotice(reloading: reloading) { Task { await load() } } }
             }
-            Section {
-                HStack(spacing: 12) {
-                    Text("Name").frame(width: 64, alignment: .leading)
-                    TextField("Required", text: $name)
-                        .onChange(of: name) { if name.count > DraftItem.nameLimit { name = String(name.prefix(DraftItem.nameLimit)) } }
+            // Nothing changes the draft while a save or a reload is in flight, so its answer cannot
+            // discard an edit.
+            Group {
+                Section {
+                    HStack(spacing: 12) {
+                        Text("Name").frame(width: 64, alignment: .leading)
+                        TextField("Required", text: $name)
+                            .onChange(of: name) { if name.count > DraftItem.nameLimit { name = String(name.prefix(DraftItem.nameLimit)) } }
+                    }
                 }
+                itemsSection
             }
-            itemsSection
+            .disabled(saving || reloading)
             totalsSection
             if let error {
                 Section { Text(error).foregroundStyle(Color.destructive) }
@@ -239,7 +247,9 @@ struct SavedMealEditor: View {
 
     // Loads the latest version, which replaces the draft. Reload after a conflict comes here.
     private func load() async {
-        guard let savedMealId else { return }
+        guard let savedMealId, !reloading else { return }
+        reloading = true
+        defer { reloading = false }
         loadError = nil
         do {
             let detail = try await store.api.savedMeal(savedMealId)
@@ -369,6 +379,7 @@ struct TotalValue: View {
 
 // The board's version conflict notice, with Reload.
 private struct ConflictNotice: View {
+    let reloading: Bool
     let onReload: () -> Void
 
     var body: some View {
@@ -381,6 +392,7 @@ private struct ConflictNotice: View {
             Button("Reload", action: onReload)
                 .buttonStyle(.glass)
                 .foregroundStyle(Color.tint)
+                .disabled(reloading)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
