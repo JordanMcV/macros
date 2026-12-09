@@ -230,6 +230,98 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       "/api/diary/log-saved-meal",
     );
 
+    // The native Foods, Saved meals, Goals and Reports screens.
+    const created = expectOk(
+      "food-create",
+      await post("/api/foods", {
+        idempotency_key: idempotencyKey(),
+        name: "Seeded rye",
+        brand: "Village Bakery",
+        barcode: "5012345678900",
+        values_per: "100g",
+        serving: { label: "1 slice", grams: 30 },
+        nutrients: { energy_kcal: 240, protein_g: 8.5, carbohydrate_g: 41, fat_g: 3.2, fibre_g: 7 },
+      }),
+      "POST",
+      "/api/foods",
+    );
+    const porridge = expectOk(
+      "saved-meal-create",
+      await post("/api/saved-meals", {
+        idempotency_key: idempotencyKey(),
+        name: "Porridge",
+        items: [{ food_id: food.milk, millilitres: 250 }],
+      }),
+      "POST",
+      "/api/saved-meals",
+    ).saved_meal;
+    const mealPath = `/api/saved-meals/${porridge.saved_meal_id}`;
+    const patched = expectOk(
+      "saved-meal-patch",
+      await appRequest(stack.publicApp, token, mealPath, {
+        method: "PATCH",
+        body: {
+          version: porridge.version,
+          name: "Porridge with rye",
+          items: [
+            { item_id: porridge.items[0].item_id, food_id: food.milk, millilitres: 300 },
+            {
+              food_id: created.food.food_id,
+              serving_id: created.food.servings[0].serving_id,
+              count: 1,
+            },
+          ],
+        },
+      }),
+      "PATCH",
+      mealPath,
+    );
+    const stale = await appRequest(stack.publicApp, token, mealPath, {
+      method: "PATCH",
+      body: { version: porridge.version, name: "Other" },
+    });
+    expect(stale.status).toBe(409);
+    expect(responseProblems("PATCH", mealPath, stale.status, stale.body)).toEqual([]);
+    saved.set("error-saved-meal-version-conflict", stale.body);
+    expectOk(
+      "saved-meal-delete",
+      await appRequest(stack.publicApp, token, mealPath, {
+        method: "DELETE",
+        body: { version: patched.version },
+      }),
+      "DELETE",
+      mealPath,
+    );
+
+    expectOk("goals", await get("/api/goals"), "GET", "/api/goals");
+    expectOk(
+      "goal-impact",
+      await get("/api/goals/impact?effective_from=2026-11-01"),
+      "GET",
+      "/api/goals/impact",
+    );
+    expectOk(
+      "goal-set",
+      await post("/api/goals", {
+        idempotency_key: idempotencyKey(),
+        effective_from: "2026-11-01",
+        energy_kcal: 2200,
+        protein_g: 140,
+        carbohydrate_g: 260,
+        fat_g: 75,
+      }),
+      "POST",
+      "/api/goals",
+    );
+    // The web asks for the period that ends today. A fixed end keeps the logged days inside it.
+    for (const [days, from] of [
+      [7, "2026-10-29"],
+      [30, "2026-10-06"],
+      [90, "2026-08-07"],
+    ] as const) {
+      expectOk(`reports-${days}`, await get(`/api/reports?from=${from}&to=${OTHER}`), "GET", "/api/reports");
+    }
+
     // Errors the app maps.
     const forbidden = await get("/api/account");
     expect(forbidden.status).toBe(403);

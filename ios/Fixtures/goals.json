@@ -1,0 +1,19 @@
+{
+  "today": "2026-12-09",
+  "current": {
+    "effective_from": "2026-01-01",
+    "energy_kcal": 2000,
+    "protein_g": 120,
+    "carbohydrate_g": 250,
+    "fat_g": 70
+  },
+  "history": [
+    {
+      "effective_from": "2026-01-01",
+      "energy_kcal": 2000,
+      "protein_g": 120,
+      "carbohydrate_g": 250,
+      "fat_g": 70
+    }
+  ]
+}

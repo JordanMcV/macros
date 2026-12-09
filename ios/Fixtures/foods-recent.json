@@ -2,47 +2,7 @@
   "foods": [
     {
       "food": {
-        "food_id": "e2368cfd-36bf-4b40-869f-f808a6a5672d",
-        "name": "Wholemeal bread",
-        "brand": "Brennans",
-        "barcode": null,
-        "basis": "mass",
-        "per_100": {
-          "energy_kcal": 238,
-          "energy_kj": null,
-          "fat_g": 3.2,
-          "saturates_g": null,
-          "carbohydrate_g": 38.1,
-          "sugars_g": null,
-          "fibre_g": null,
-          "protein_g": 11.4,
-          "salt_g": null
-        },
-        "servings": [
-          {
-            "serving_id": "bf42403a-cefe-4488-ae84-3c8fe9e45721",
-            "label": "1 slice (40 g)",
-            "grams": 40,
-            "ml": null
-          }
-        ],
-        "source": "off",
-        "source_revision": "rev-1",
-        "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
-        "preparation": "as_sold",
-        "quality_notes": [
-          "5 of 9 nutrients unknown"
-        ],
-        "logged_before": true
-      },
-      "last_quantity": {
-        "grams": 80
-      },
-      "last_logged_at": "2026-12-08T15:38:35.634Z"
-    },
-    {
-      "food": {
-        "food_id": "e6b01f90-18ef-4b77-ad74-b8a6fed09983",
+        "food_id": "b8cfb616-6523-438c-a719-b01ff4ae4bb3",
         "name": "Low fat milk",
         "brand": null,
         "barcode": null,
@@ -60,7 +20,7 @@
         },
         "servings": [
           {
-            "serving_id": "6615428e-5404-4f6f-ad4e-d93d1eb21beb",
+            "serving_id": "342cf197-b266-412c-9ba3-f25f1ca6e6c9",
             "label": "1 cup",
             "grams": 258,
             "ml": 250
@@ -78,11 +38,51 @@
       "last_quantity": {
         "millilitres": 250
       },
-      "last_logged_at": "2026-12-08T15:38:35.634Z"
+      "last_logged_at": "2026-12-09T22:11:07.908Z"
     },
     {
       "food": {
-        "food_id": "9a875921-4677-4d2e-b9bd-2c7ba8e92050",
+        "food_id": "be824e6f-7ec0-475f-8fe2-6876fed2896b",
+        "name": "Wholemeal bread",
+        "brand": "Brennans",
+        "barcode": null,
+        "basis": "mass",
+        "per_100": {
+          "energy_kcal": 238,
+          "energy_kj": null,
+          "fat_g": 3.2,
+          "saturates_g": null,
+          "carbohydrate_g": 38.1,
+          "sugars_g": null,
+          "fibre_g": null,
+          "protein_g": 11.4,
+          "salt_g": null
+        },
+        "servings": [
+          {
+            "serving_id": "45c86496-b961-4877-8e81-35cfc30cfbaa",
+            "label": "1 slice (40 g)",
+            "grams": 40,
+            "ml": null
+          }
+        ],
+        "source": "off",
+        "source_revision": "rev-1",
+        "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
+        "preparation": "as_sold",
+        "quality_notes": [
+          "5 of 9 nutrients unknown"
+        ],
+        "logged_before": true
+      },
+      "last_quantity": {
+        "grams": 80
+      },
+      "last_logged_at": "2026-12-09T22:11:07.908Z"
+    },
+    {
+      "food": {
+        "food_id": "561bf8ae-a275-4126-88e7-da3343b0681d",
         "name": "Granny's brown bread",
         "brand": null,
         "barcode": null,
@@ -100,7 +100,7 @@
         },
         "servings": [
           {
-            "serving_id": "3ecd8b26-29bb-4d0a-861a-600a7f13d28d",
+            "serving_id": "ece4bd86-9cbe-4dae-a2bc-da4b27c365b1",
             "label": "1 slice",
             "grams": 45,
             "ml": null
@@ -118,10 +118,10 @@
         "logged_before": true
       },
       "last_quantity": {
-        "serving_id": "3ecd8b26-29bb-4d0a-861a-600a7f13d28d",
+        "serving_id": "ece4bd86-9cbe-4dae-a2bc-da4b27c365b1",
         "count": 1
       },
-      "last_logged_at": "2026-12-08T15:38:35.627Z"
+      "last_logged_at": "2026-12-09T22:11:07.902Z"
     }
   ]
 }

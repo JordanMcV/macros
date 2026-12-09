@@ -5,21 +5,21 @@
     "breakfast": {
       "entries": [
         {
-          "entry_id": "73c371ac-7ade-4e3c-a365-c7fe61f4b61d",
+          "entry_id": "fedc2b6d-7551-4e85-bab6-f28eefbe2b0d",
           "version": 1,
           "meal": "breakfast",
-          "food_id": "e2368cfd-36bf-4b40-869f-f808a6a5672d",
+          "food_id": "be824e6f-7ec0-475f-8fe2-6876fed2896b",
           "food_label": "Wholemeal bread, Brennans",
           "serving_label": "1 slice (40 g)",
           "quantity": {
-            "serving_id": "bf42403a-cefe-4488-ae84-3c8fe9e45721",
+            "serving_id": "45c86496-b961-4877-8e81-35cfc30cfbaa",
             "count": 2
           },
           "conversion": {
             "basis": "mass",
             "amount": 80,
             "via": "serving",
-            "serving_id": "bf42403a-cefe-4488-ae84-3c8fe9e45721",
+            "serving_id": "45c86496-b961-4877-8e81-35cfc30cfbaa",
             "grams_per_ml": null
           },
           "nutrients": {
@@ -81,21 +81,21 @@
     "lunch": {
       "entries": [
         {
-          "entry_id": "d6eaa376-db53-4de5-9402-92e8ca89642c",
+          "entry_id": "5006e371-16d9-4c83-b644-e5fac2a5b3f5",
           "version": 1,
           "meal": "lunch",
-          "food_id": "9a875921-4677-4d2e-b9bd-2c7ba8e92050",
+          "food_id": "561bf8ae-a275-4126-88e7-da3343b0681d",
           "food_label": "Granny's brown bread",
           "serving_label": "1 slice",
           "quantity": {
-            "serving_id": "3ecd8b26-29bb-4d0a-861a-600a7f13d28d",
+            "serving_id": "ece4bd86-9cbe-4dae-a2bc-da4b27c365b1",
             "count": 1
           },
           "conversion": {
             "basis": "mass",
             "amount": 45,
             "via": "serving",
-            "serving_id": "3ecd8b26-29bb-4d0a-861a-600a7f13d28d",
+            "serving_id": "ece4bd86-9cbe-4dae-a2bc-da4b27c365b1",
             "grams_per_ml": null
           },
           "nutrients": {
@@ -157,40 +157,10 @@
     "dinner": {
       "entries": [
         {
-          "entry_id": "51f46b5c-be4a-408d-b8f6-916623b3f1d1",
+          "entry_id": "6245dcee-4f66-4f93-bd74-3c02ef75a34f",
           "version": 1,
           "meal": "dinner",
-          "food_id": "e2368cfd-36bf-4b40-869f-f808a6a5672d",
-          "food_label": "Wholemeal bread, Brennans",
-          "serving_label": null,
-          "quantity": {
-            "grams": 80
-          },
-          "conversion": {
-            "basis": "mass",
-            "amount": 80,
-            "via": "direct",
-            "serving_id": null,
-            "grams_per_ml": null
-          },
-          "nutrients": {
-            "energy_kcal": 190,
-            "energy_kj": null,
-            "fat_g": 2.6,
-            "saturates_g": null,
-            "carbohydrate_g": 30.5,
-            "sugars_g": null,
-            "fibre_g": null,
-            "protein_g": 9.1,
-            "salt_g": null
-          },
-          "client": "ios"
-        },
-        {
-          "entry_id": "6b912af9-7ed0-44ff-a5d0-cdf2d495a44b",
-          "version": 1,
-          "meal": "dinner",
-          "food_id": "e6b01f90-18ef-4b77-ad74-b8a6fed09983",
+          "food_id": "b8cfb616-6523-438c-a719-b01ff4ae4bb3",
           "food_label": "Low fat milk",
           "serving_label": null,
           "quantity": {
@@ -212,6 +182,36 @@
             "sugars_g": null,
             "fibre_g": null,
             "protein_g": 8.5,
+            "salt_g": null
+          },
+          "client": "ios"
+        },
+        {
+          "entry_id": "fa6ad5dc-051a-4a2e-98b7-402916636fa1",
+          "version": 1,
+          "meal": "dinner",
+          "food_id": "be824e6f-7ec0-475f-8fe2-6876fed2896b",
+          "food_label": "Wholemeal bread, Brennans",
+          "serving_label": null,
+          "quantity": {
+            "grams": 80
+          },
+          "conversion": {
+            "basis": "mass",
+            "amount": 80,
+            "via": "direct",
+            "serving_id": null,
+            "grams_per_ml": null
+          },
+          "nutrients": {
+            "energy_kcal": 190,
+            "energy_kj": null,
+            "fat_g": 2.6,
+            "saturates_g": null,
+            "carbohydrate_g": 30.5,
+            "sugars_g": null,
+            "fibre_g": null,
+            "protein_g": 9.1,
             "salt_g": null
           },
           "client": "ios"
@@ -262,7 +262,7 @@
     "snacks": {
       "entries": [
         {
-          "entry_id": "66ef1f1b-5dd2-425e-ac67-0897afd0cf9a",
+          "entry_id": "9d950d95-79bd-406a-97b7-915aab119739",
           "version": 1,
           "meal": "snacks",
           "food_id": null,

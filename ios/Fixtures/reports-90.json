@@ -1,0 +1,4949 @@
+{
+  "from": "2026-08-07",
+  "to": "2026-11-04",
+  "time_zone": "Europe/London",
+  "days": [
+    {
+      "date": "2026-08-07",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-08",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-09",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-10",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-11",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-12",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-13",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-14",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-15",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-16",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-17",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-18",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-19",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-20",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-21",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-22",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-23",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-24",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-25",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-26",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-27",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-28",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-29",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-30",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-08-31",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-01",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-02",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-03",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-04",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-05",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-06",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-07",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-08",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-09",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-10",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-11",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-12",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-13",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-14",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-15",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-16",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-17",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-18",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-19",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-20",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-21",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-22",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-23",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-24",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-25",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-26",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-27",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-28",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-29",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-09-30",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-01",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-02",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-03",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-04",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-05",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-06",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-07",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-08",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-09",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-10",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-11",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-12",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-13",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-14",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-15",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-16",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-17",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-18",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-19",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-20",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-21",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-22",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-23",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-24",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-25",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-26",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-27",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-28",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-29",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-30",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-10-31",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2000,
+        "protein_g": 120,
+        "carbohydrate_g": 250,
+        "fat_g": 70
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-11-01",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2200,
+        "protein_g": 140,
+        "carbohydrate_g": 260,
+        "fat_g": 75
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-11-02",
+      "totals": {
+        "entries": 5,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 686
+          },
+          "energy_kj": {
+            "kind": "at_least",
+            "value": 795,
+            "unknown_entries": 3
+          },
+          "fat_g": {
+            "kind": "at_least",
+            "value": 10.4,
+            "unknown_entries": 1
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "carbohydrate_g": {
+            "kind": "at_least",
+            "value": 92.5,
+            "unknown_entries": 1
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 31.7
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 5
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 350,
+      "logged": true,
+      "goal": {
+        "energy_kcal": 2200,
+        "protein_g": 140,
+        "carbohydrate_g": 260,
+        "fat_g": 75
+      },
+      "adherence": "within"
+    },
+    {
+      "date": "2026-11-03",
+      "totals": {
+        "entries": 0,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 0
+          },
+          "energy_kj": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "saturates_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "sugars_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "fibre_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 0
+          },
+          "salt_g": {
+            "kind": "complete",
+            "value": 0
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": false,
+      "goal": {
+        "energy_kcal": 2200,
+        "protein_g": 140,
+        "carbohydrate_g": 260,
+        "fat_g": 75
+      },
+      "adherence": "not_logged"
+    },
+    {
+      "date": "2026-11-04",
+      "totals": {
+        "entries": 4,
+        "nutrients": {
+          "energy_kcal": {
+            "kind": "complete",
+            "value": 611
+          },
+          "energy_kj": {
+            "kind": "unknown",
+            "unknown_entries": 4
+          },
+          "fat_g": {
+            "kind": "complete",
+            "value": 12.6
+          },
+          "saturates_g": {
+            "kind": "unknown",
+            "unknown_entries": 4
+          },
+          "carbohydrate_g": {
+            "kind": "complete",
+            "value": 86
+          },
+          "sugars_g": {
+            "kind": "unknown",
+            "unknown_entries": 4
+          },
+          "fibre_g": {
+            "kind": "unknown",
+            "unknown_entries": 4
+          },
+          "protein_g": {
+            "kind": "complete",
+            "value": 35.2
+          },
+          "salt_g": {
+            "kind": "unknown",
+            "unknown_entries": 4
+          }
+        }
+      },
+      "completed": false,
+      "exercise_kcal": 0,
+      "logged": true,
+      "goal": {
+        "energy_kcal": 2200,
+        "protein_g": 140,
+        "carbohydrate_g": 260,
+        "fat_g": 75
+      },
+      "adherence": "within"
+    }
+  ],
+  "stats": {
+    "days": 90,
+    "logged_days": 2,
+    "completed_days": 0,
+    "averages": {
+      "energy_kcal": {
+        "value": 648,
+        "days_with_unknown": 0
+      },
+      "energy_kj": {
+        "value": 397,
+        "days_with_unknown": 2
+      },
+      "fat_g": {
+        "value": 11.5,
+        "days_with_unknown": 1
+      },
+      "saturates_g": {
+        "value": 0,
+        "days_with_unknown": 2
+      },
+      "carbohydrate_g": {
+        "value": 89.2,
+        "days_with_unknown": 1
+      },
+      "sugars_g": {
+        "value": 0,
+        "days_with_unknown": 2
+      },
+      "fibre_g": {
+        "value": 0,
+        "days_with_unknown": 2
+      },
+      "protein_g": {
+        "value": 33.5,
+        "days_with_unknown": 0
+      },
+      "salt_g": {
+        "value": 0,
+        "days_with_unknown": 2
+      }
+    },
+    "adherence": {
+      "days_with_goal": 2,
+      "days_within_goal": 2,
+      "days_over_goal": 0,
+      "days_indeterminate": 0,
+      "percent": 100
+    },
+    "macro_split": {
+      "complete": false,
+      "unknown_entries": {
+        "protein_g": 0,
+        "carbohydrate_g": 1,
+        "fat_g": 1
+      },
+      "shares": {
+        "protein_g": {
+          "kcal": 268,
+          "percent": 22.5
+        },
+        "carbohydrate_g": {
+          "kcal": 714,
+          "percent": 60
+        },
+        "fat_g": {
+          "kcal": 207,
+          "percent": 17.4
+        }
+      }
+    }
+  },
+  "goal": {
+    "effective_from": "2026-11-01",
+    "energy_kcal": 2200,
+    "protein_g": 140,
+    "carbohydrate_g": 260,
+    "fat_g": 75
+  }
+}
