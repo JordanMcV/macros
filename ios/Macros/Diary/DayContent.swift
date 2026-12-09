@@ -6,6 +6,8 @@ struct DayContent: View {
     @Environment(\.openWeb) private var openWeb
     @State private var editing: Entry?
     @State private var mealAction: MealActionTarget?
+    @State private var deleting: Entry?
+    @State private var rowFrames = RowFrames()
 
     var body: some View {
         Group {
@@ -26,9 +28,11 @@ struct DayContent: View {
         }
         .refreshable { await store.load(date) }
         .simultaneousGesture(
-            DragGesture(minimumDistance: 30).onEnded { value in
+            DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { value in
                 let dx = value.translation.width
                 guard abs(dx) > 90, abs(dx) > abs(value.translation.height) * 2 else { return }
+                // A swipe that starts on an entry opens its Delete action, not the next day.
+                guard !rowFrames.containsRow(atY: value.startLocation.y) else { return }
                 withAnimation { store.selectedDate = Dates.addDays(date, dx < 0 ? 1 : -1) }
             }
         )
@@ -36,6 +40,27 @@ struct DayContent: View {
             EntryEditSheet(entry: entry, date: date)
         }
         .mealActionSheets($mealAction)
+        .confirmationDialog(
+            deleting.map { "Delete \($0.foodLabel)?" } ?? "Delete entry?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible,
+            presenting: deleting
+        ) { entry in
+            Button("Delete", role: .destructive) { delete(entry) }
+        } message: { _ in
+            Text("You can undo this afterwards.")
+        }
+    }
+
+    private func delete(_ entry: Entry) {
+        let label = entry.foodLabel
+        Task {
+            if let error = await store.write([date], message: { _ in "Deleted \(label)." }, {
+                try await store.api.deleteEntries(DeleteEntriesRequest(entryIds: [entry.entryId]))
+            }) {
+                store.toasts.show(error, isError: true)
+            }
+        }
     }
 
     private func list(_ day: Day) -> some View {
@@ -52,6 +77,8 @@ struct DayContent: View {
                 MealSectionView(
                     day: day, meal: meal,
                     onEdit: { editing = $0 },
+                    onDelete: { deleting = $0 },
+                    rowFrames: rowFrames,
                     onAction: { mealAction = MealActionTarget(day: day, meal: meal, action: $0) },
                     onAdd: { store.addTarget = AddTarget(date: day.date, meal: meal) })
             }
@@ -71,6 +98,15 @@ struct DayContent: View {
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 24, for: .scrollContent)
         }
+    }
+}
+
+// The on-screen frames of the entry rows. A plain class, so scrolling does not redraw the day.
+final class RowFrames {
+    var frames: [String: CGRect] = [:]
+
+    func containsRow(atY y: CGFloat) -> Bool {
+        frames.values.contains { y >= $0.minY && y <= $0.maxY }
     }
 }
 
@@ -142,6 +178,8 @@ struct MealSectionView: View {
     let day: Day
     let meal: Meal
     let onEdit: (Entry) -> Void
+    let onDelete: (Entry) -> Void
+    let rowFrames: RowFrames
     let onAction: (MealAction) -> Void
     let onAdd: () -> Void
 
@@ -153,6 +191,15 @@ struct MealSectionView: View {
                 Button { onEdit(entry) } label: { EntryRow(entry: entry) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits the entry")
+                    // Not role .destructive: that removes the row before the dialog is answered.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button { onDelete(entry) } label: { Label("Delete", systemImage: "trash") }
+                            .tint(Color.destructive)
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        rowFrames.frames[entry.entryId] = $0
+                    }
+                    .onDisappear { rowFrames.frames[entry.entryId] = nil }
             }
             Button(action: onAdd) {
                 Label("Add food", systemImage: "plus.circle")
