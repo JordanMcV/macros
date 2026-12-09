@@ -88,7 +88,7 @@ struct SavedMealEditor: View {
             if let food = draft.food {
                 FoodServingSheet(
                     listed: ListedFood(food: food, last: draft.quantity), actionLabel: "Update item",
-                    subtitle: trimmed.isEmpty ? "Saved meal" : "In \(trimmed)"
+                    subtitle: trimmed.isEmpty ? "Saved meal" : "In \(trimmed)", keepsUnit: true
                 ) { quantity in
                     guard let index = items.firstIndex(where: { $0.key == draft.key }) else { return }
                     items[index].quantity = quantity

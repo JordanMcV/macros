@@ -1,20 +1,24 @@
 import SwiftUI
 
-// A unit the sheet offers: one of the food's servings, or the food's own basis unit.
+// A unit the sheet offers: one of the food's servings, the food's own basis unit, or the other one
+// (grams of a food with a volume basis), which only a saved meal item keeps.
 enum FoodUnit: Hashable {
     case serving(String)
     case basis
+    case otherBasis
 
     func quantity(_ amount: Double, basis: Basis) -> Quantity {
         switch self {
         case .serving(let id): .serving(id: id, count: amount)
         case .basis: basis == .mass ? .grams(amount) : .millilitres(amount)
+        case .otherBasis: basis == .mass ? .millilitres(amount) : .grams(amount)
         }
     }
 
     // The unit and amount the sheet starts with: the last quantity when the food still offers it,
-    // else 1 of the first serving, else 100 g or ml.
-    static func start(for food: Food, last: Quantity?) -> (FoodUnit, Double) {
+    // else 1 of the first serving, else 100 g or ml. `keepsUnit` keeps a saved item's grams or
+    // millilitres even when they are not the food's basis, as draftOptions in the web does.
+    static func start(for food: Food, last: Quantity?, keepsUnit: Bool = false) -> (FoodUnit, Double) {
         switch last {
         case .serving(let id, let count) where food.servings.contains(where: { $0.servingId == id }):
             return (.serving(id), count)
@@ -22,6 +26,8 @@ enum FoodUnit: Hashable {
             return (.basis, value)
         case .millilitres(let value) where food.basis == .volume:
             return (.basis, value)
+        case .grams(let value) where keepsUnit, .millilitres(let value) where keepsUnit:
+            return (.otherBasis, value)
         default:
             if let first = food.servings.first { return (.serving(first.servingId), 1) }
             return (.basis, 100)
@@ -40,10 +46,12 @@ struct FoodServingSheet: View {
     let target: AddTarget
     let purpose: Purpose
     private var subtitle: String?
+    private var keepsUnit = false
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var meal: Meal
     @State private var unit: FoodUnit = .basis
+    @State private var offersOtherBasis = false
     @State private var amount = ""
     @State private var error: String?
     @State private var sending = false
@@ -56,9 +64,13 @@ struct FoodServingSheet: View {
         _meal = State(initialValue: target.meal)
     }
 
-    init(listed: ListedFood, actionLabel: String, subtitle: String? = nil, onPick: @escaping (Quantity) -> Void) {
+    init(
+        listed: ListedFood, actionLabel: String, subtitle: String? = nil, keepsUnit: Bool = false,
+        onPick: @escaping (Quantity) -> Void
+    ) {
         self.listed = listed
         self.subtitle = subtitle
+        self.keepsUnit = keepsUnit
         target = AddTarget(date: "", meal: .breakfast)
         purpose = .pick(label: actionLabel, onPick: onPick)
         _meal = State(initialValue: .breakfast)
@@ -69,6 +81,7 @@ struct FoodServingSheet: View {
         if case .log(true, _) = purpose { true } else { false }
     }
     private var basisLabel: String { food.basis == .mass ? "Grams" : "Millilitres" }
+    private var otherBasisLabel: String { food.basis == .mass ? "Millilitres" : "Grams" }
     private var lastServing: String { food.servings.first?.servingId ?? "" }
 
     private var choice: Result<(Quantity, Nutrients), FoodMath.Failure> {
@@ -90,11 +103,12 @@ struct FoodServingSheet: View {
                         LabeledContent("Date", value: Dates.longText(target.date))
                     }
                 }
-                if !food.servings.isEmpty {
+                if !food.servings.isEmpty || offersOtherBasis {
                     Section {
                         Picker("Amount by", selection: modeBinding) {
-                            Text("Serving").tag(true)
-                            Text(basisLabel).tag(false)
+                            if !food.servings.isEmpty { Text("Serving").tag(FoodUnit.serving(lastServing)) }
+                            Text(basisLabel).tag(FoodUnit.basis)
+                            if offersOtherBasis { Text(otherBasisLabel).tag(FoodUnit.otherBasis) }
                         }
                         .pickerStyle(.segmented)
                         .listRowBackground(Color.clear)
@@ -108,7 +122,7 @@ struct FoodServingSheet: View {
                         }
                         CountStepperRow(text: $amount)
                     } else {
-                        AmountRow(unit: food.basis == .mass ? "g" : "ml", text: $amount)
+                        AmountRow(unit: (food.basis == .mass) == (unit == .basis) ? "g" : "ml", text: $amount)
                     }
                 }
                 Section {
@@ -154,8 +168,9 @@ struct FoodServingSheet: View {
         }
         .presentationDetents([.height(600), .large])
         .onAppear {
-            let start = FoodUnit.start(for: food, last: listed.last)
+            let start = FoodUnit.start(for: food, last: listed.last, keepsUnit: keepsUnit)
             unit = start.0
+            offersOtherBasis = start.0 == .otherBasis
             amount = Format.quantity(start.1).replacingOccurrences(of: ",", with: "")
         }
     }
@@ -177,12 +192,12 @@ struct FoodServingSheet: View {
     }
 
     // A new unit starts at 1 serving or 100 g or ml.
-    private var modeBinding: Binding<Bool> {
+    private var modeBinding: Binding<FoodUnit> {
         Binding(
-            get: { if case .serving = unit { true } else { false } },
-            set: { serving in
-                unit = serving ? .serving(lastServing) : .basis
-                amount = serving ? "1" : "100"
+            get: { if case .serving = unit { .serving(lastServing) } else { unit } },
+            set: { mode in
+                unit = mode
+                if case .serving = mode { amount = "1" } else { amount = "100" }
             })
     }
 
