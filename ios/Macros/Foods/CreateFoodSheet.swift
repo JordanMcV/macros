@@ -235,13 +235,26 @@ struct CreateFoodForm: Equatable {
         self != CreateFoodForm(barcode: barcode)
     }
 
+    // MAX_ENERGY_KCAL and MAX_NUTRIENT_G in shared/src/mcp/common.ts, the create_food schema's limits.
+    // A serving's grams or ml have the nutrient limit too.
+    static let energyLimit = 10_000.0
+    static let nutrientLimit = 2000.0
+
+    private static func limit(_ key: NutrientKey) -> Double { key == .energyKcal ? energyLimit : nutrientLimit }
+
+    // A finite number, or nil. Double("nan") and Double("inf") parse, and JSON cannot carry them.
     private static func number(_ text: String) -> Double? {
-        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    private var servingSizeValid: Bool {
+        guard let size = Self.number(servingSize) else { return false }
+        return size > 0 && size <= Self.nutrientLimit
     }
 
     private var servingInput: ServingInput? {
         let label = servingLabel.trimmingCharacters(in: .whitespaces)
-        guard !label.isEmpty, let size = Self.number(servingSize), size > 0 else { return nil }
+        guard !label.isEmpty, servingSizeValid, let size = Self.number(servingSize) else { return nil }
         return valuesPer == .per100ml ? ServingInput(label: label, ml: size) : ServingInput(label: label, grams: size)
     }
 
@@ -250,12 +263,17 @@ struct CreateFoodForm: Equatable {
         let energy = Self.number(values[.energyKcal] ?? "")
         let badNumber = Self.fields.contains { field in
             let text = (values[field.key] ?? "").trimmingCharacters(in: .whitespaces)
-            return !text.isEmpty && (Self.number(text) ?? -1) < 0
+            guard !text.isEmpty else { return false }
+            guard let value = Self.number(text) else { return true }
+            return value < 0 || value > Self.limit(field.key)
         }
         if name.trimmingCharacters(in: .whitespaces).isEmpty || energy == nil || (valuesPer == .serving && servingInput == nil) {
             return "Name and energy are required\(valuesPer == .serving ? ", and the serving with its size" : "")."
         }
-        if badNumber { return "Enter each value as a number, 0 or above." }
+        if badNumber { return "Enter each value as a number from 0 to 2,000, or to 10,000 for energy." }
+        if !servingSize.trimmingCharacters(in: .whitespaces).isEmpty && !servingSizeValid {
+            return "Enter the serving size as a number above 0 and up to 2,000."
+        }
         if !barcode.isEmpty && !(8...14).contains(barcode.count) { return "A barcode has 8 to 14 digits." }
         return nil
     }

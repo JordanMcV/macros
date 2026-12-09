@@ -113,9 +113,26 @@ struct FoodsTests {
         form.barcode = "1234"
         #expect(form.problem == "A barcode has 8 to 14 digits.")
         form.barcode = "12345678"
+        let limits = "Enter each value as a number from 0 to 2,000, or to 10,000 for energy."
         form.values[.saltG] = "-1"
-        #expect(form.problem == "Enter each value as a number, 0 or above.")
+        #expect(form.problem == limits)
+        form.values[.saltG] = "nan"
+        #expect(form.problem == limits)
+        form.values[.saltG] = "2000"
+        #expect(form.problem == nil)
+        form.values[.saltG] = "2000.5"
+        #expect(form.problem == limits)
         form.values[.saltG] = ""
+        form.values[.energyKcal] = "10000"
+        #expect(form.problem == nil)
+        form.values[.energyKcal] = "10001"
+        #expect(form.problem == limits)
+        form.values[.energyKcal] = "inf"
+        #expect(form.problem == "Name and energy are required.")
+        form.values[.energyKcal] = "240"
+        form.servingSize = "2001"
+        #expect(form.problem == "Enter the serving size as a number above 0 and up to 2,000.")
+        form.servingSize = ""
         #expect(form.problem == nil)
         #expect(CreateFoodForm(barcode: "12345678").touched == false)
         #expect(form.touched)
@@ -133,6 +150,18 @@ struct FoodsTests {
         #expect(abs((bread.nutrients?.energyKcal ?? 0) - 285.6) < 0.001)
         #expect(bread.quantityText == "3 × 1 slice (40 g)")
         #expect(bread.requestItem.itemId == detail.items[0].itemId)
+    }
+
+    @Test func editingAnItemKeepsItsSavedUnit() throws {
+        let detail = try Fixture.decode(SavedMealDetail.self, "saved-meal")
+        let drink = try #require(DraftItem(saved: detail.items[1]).food)
+        #expect(drink.basis == .volume)
+        let (unit, amount) = FoodUnit.start(for: drink, last: .grams(250), keepsUnit: true)
+        #expect(unit == .otherBasis && amount == 250)
+        #expect(unit.quantity(amount, basis: drink.basis) == .grams(250))
+        #expect(FoodUnit.start(for: drink, last: .millilitres(200), keepsUnit: true).0 == .basis)
+        let logging = FoodUnit.start(for: drink, last: .grams(250))
+        #expect(logging.0 == .serving(drink.servings[0].servingId) && logging.1 == 1)
     }
 
     @Test func keepsItemsNoticesAmountOrderAndRemoval() throws {
