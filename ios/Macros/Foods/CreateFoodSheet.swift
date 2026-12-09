@@ -128,6 +128,7 @@ struct CreateFoodSheet: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
         .contentMargins(.top, 4, for: .scrollContent)
+        .disabled(sending)
     }
 
     private func submit() {
