@@ -33,6 +33,11 @@ struct FixtureDecodingTests {
         "goals": { try JSON.decoder.decode(Goals.self, from: $0) },
         "goal-impact": { try JSON.decoder.decode(GoalImpact.self, from: $0) },
         "goal-set": { try JSON.decoder.decode(Goals.self, from: $0) },
+        "food-create": { try JSON.decoder.decode(CreateFoodResult.self, from: $0) },
+        "saved-meal-create": { try JSON.decoder.decode(CreateSavedMealResult.self, from: $0) },
+        "saved-meal-patch": { try JSON.decoder.decode(SavedMeal.self, from: $0) },
+        "saved-meal-delete": { try JSON.decoder.decode(DeleteSavedMealResult.self, from: $0) },
+        "error-saved-meal-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
     ]
 
     @Test func everyFixtureHasADecoder() {

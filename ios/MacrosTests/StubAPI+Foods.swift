@@ -1,0 +1,10 @@
+import Foundation
+@testable import Macros
+
+extension StubAPI {
+    func createFood(_ body: CreateFoodRequest) async throws -> CreateFoodResult { fatalError() }
+    func savedMeal(_ id: String) async throws -> SavedMealDetail { fatalError() }
+    func createSavedMeal(items body: CreateSavedMealFromItemsRequest) async throws -> CreateSavedMealResult { fatalError() }
+    func editSavedMeal(_ id: String, _ body: EditSavedMealRequest) async throws -> SavedMeal { fatalError() }
+    func deleteSavedMeal(_ id: String, _ body: DeleteSavedMealRequest) async throws -> DeleteSavedMealResult { fatalError() }
+}
