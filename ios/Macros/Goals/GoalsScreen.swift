@@ -26,7 +26,8 @@ struct GoalsScreen: View {
         .background(Color.appBackground)
         .navigationTitle("Daily goals")
         .navigationBarTitleDisplayMode(.large)
-        .task { await load() }
+        // The revision also moves on a return to the foreground, so "today" follows the date.
+        .task(id: store.revision) { await load() }
         .task(id: form.effectiveFrom) { await loadImpact() }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -57,6 +58,7 @@ struct GoalsScreen: View {
             } footer: {
                 Text("Leave a macro empty for no target.")
             }
+            .disabled(saving)
             if backdated {
                 Section {
                     Label {
@@ -155,7 +157,10 @@ struct GoalsScreen: View {
     private func load() async {
         do {
             let result = try await store.api.goals()
-            if goals == nil || goals?.current != result.current { form = GoalForm(today: result.today, current: result.current) }
+            // A form the user has not touched follows the new today and current goal; a draft stays.
+            if goals.map({ form == GoalForm(today: $0.today, current: $0.current) }) ?? true {
+                form = GoalForm(today: result.today, current: result.current)
+            }
             goals = result
             loadError = nil
             #if DEBUG
