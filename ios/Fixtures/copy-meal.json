@@ -80,39 +80,9 @@
     {
       "meal": "dinner",
       "client": "ios",
-      "food_id": "b8cfb616-6523-438c-a719-b01ff4ae4bb3",
+      "food_id": "dfe803cf-223a-4563-9b22-a80e8a1a1f44",
       "version": 1,
-      "entry_id": "43ca2d64-1ab0-4a1d-997d-426bc512dfd1",
-      "quantity": {
-        "millilitres": 250
-      },
-      "nutrients": {
-        "fat_g": 3.8,
-        "salt_g": null,
-        "fibre_g": null,
-        "sugars_g": null,
-        "energy_kj": null,
-        "protein_g": 8.5,
-        "energy_kcal": 115,
-        "saturates_g": null,
-        "carbohydrate_g": 12.5
-      },
-      "conversion": {
-        "via": "direct",
-        "basis": "volume",
-        "amount": 250,
-        "serving_id": null,
-        "grams_per_ml": null
-      },
-      "food_label": "Low fat milk",
-      "serving_label": null
-    },
-    {
-      "meal": "dinner",
-      "client": "ios",
-      "food_id": "be824e6f-7ec0-475f-8fe2-6876fed2896b",
-      "version": 1,
-      "entry_id": "cfd09a20-17c9-49b0-93fe-3b84cd16fe8d",
+      "entry_id": "ee17e024-fc84-49ec-b06c-aaf9072243ce",
       "quantity": {
         "grams": 80
       },
@@ -136,8 +106,38 @@
       },
       "food_label": "Wholemeal bread, Brennans",
       "serving_label": null
+    },
+    {
+      "meal": "dinner",
+      "client": "ios",
+      "food_id": "3c2578ab-0ebe-49e4-b617-5cfdd3dd1821",
+      "version": 1,
+      "entry_id": "a97f0969-938f-4bff-899f-39cecb7f8859",
+      "quantity": {
+        "millilitres": 250
+      },
+      "nutrients": {
+        "fat_g": 3.8,
+        "salt_g": null,
+        "fibre_g": null,
+        "sugars_g": null,
+        "energy_kj": null,
+        "protein_g": 8.5,
+        "energy_kcal": 115,
+        "saturates_g": null,
+        "carbohydrate_g": 12.5
+      },
+      "conversion": {
+        "via": "direct",
+        "basis": "volume",
+        "amount": 250,
+        "serving_id": null,
+        "grams_per_ml": null
+      },
+      "food_label": "Low fat milk",
+      "serving_label": null
     }
   ],
   "time_zone": "Europe/London",
-  "operation_id": "d8742c19-ca0d-4c53-a7ed-9e742853640e"
+  "operation_id": "b20fdf0f-ba8c-4c7a-99f7-a85c96936cf6"
 }

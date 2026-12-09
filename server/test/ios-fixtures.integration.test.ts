@@ -103,13 +103,10 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
           },
         ],
       ],
-      [
-        "dinner",
-        [
-          { food_id: food.milk, millilitres: 250 },
-          { food_id: food.bread, grams: 80 },
-        ],
-      ],
+      ["dinner", [{ food_id: food.bread, grams: 80 }]],
+      // A second request, so the milk sorts after the bread: entries logged together share
+      // recorded_at and then sort by id.
+      ["dinner", [{ food_id: food.milk, millilitres: 250 }]],
     ] as const) {
       const logged = await post("/api/diary/log-foods", {
         idempotency_key: idempotencyKey(),

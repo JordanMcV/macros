@@ -4,8 +4,8 @@
     "name": "Porridge",
     "items": [
       {
-        "food_id": "b8cfb616-6523-438c-a719-b01ff4ae4bb3",
-        "item_id": "842de5b6-9b83-487c-b91e-8c73895bbfc0",
+        "food_id": "3c2578ab-0ebe-49e4-b617-5cfdd3dd1821",
+        "item_id": "90546786-b2af-43eb-b7dd-09d26c59a3a8",
         "position": 0,
         "quantity": {
           "millilitres": 250
@@ -84,10 +84,10 @@
     },
     "version": 1,
     "loggable": true,
-    "created_at": "2026-12-09T22:11:08.012Z",
-    "updated_at": "2026-12-09T22:11:08.012Z",
-    "saved_meal_id": "11b0cbc2-b9e8-417a-93d8-1f16c243f9ff"
+    "created_at": "2026-12-09T22:11:59.228Z",
+    "updated_at": "2026-12-09T22:11:59.228Z",
+    "saved_meal_id": "a567c1c1-85b4-4c91-aaa3-38f909eeca3f"
   },
-  "operation_id": "c847235e-3d82-4b17-9ab5-b4656082e3b8",
+  "operation_id": "87ade9f6-b55a-45d9-a7de-c4e1e6d8ff57",
   "quick_add_entry_ids": []
 }
