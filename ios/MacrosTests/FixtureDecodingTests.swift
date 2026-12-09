@@ -27,6 +27,12 @@ struct FixtureDecodingTests {
         "error-invalid-code": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-unauthenticated": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "reports-7": { try JSON.decoder.decode(Report.self, from: $0) },
+        "reports-30": { try JSON.decoder.decode(Report.self, from: $0) },
+        "reports-90": { try JSON.decoder.decode(Report.self, from: $0) },
+        "goals": { try JSON.decoder.decode(Goals.self, from: $0) },
+        "goal-impact": { try JSON.decoder.decode(GoalImpact.self, from: $0) },
+        "goal-set": { try JSON.decoder.decode(Goals.self, from: $0) },
     ]
 
     @Test func everyFixtureHasADecoder() {

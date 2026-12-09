@@ -60,6 +60,11 @@ protocol MacrosAPI: Sendable {
     func changes(since: String?) async throws -> DiaryChanges
     func putHealthDay(_ date: IsoDate, _ body: HealthDayRequest) async throws
 
+    func report(from: IsoDate, to: IsoDate) async throws -> Report
+    func goals() async throws -> Goals
+    func goalImpact(_ effectiveFrom: IsoDate) async throws -> GoalImpact
+    func setGoal(_ body: SetGoalRequest) async throws -> Goals
+
     func logFoods(_ body: LogFoodsRequest) async throws -> DiaryWriteResult
     func quickAdd(_ body: QuickAddRequest) async throws -> DiaryWriteResult
     func updateEntry(_ body: UpdateEntryRequest) async throws -> DiaryWriteResult
@@ -198,6 +203,20 @@ final class LiveAPI: MacrosAPI {
         } while true
         return meals
     }
+
+    // MARK: Reports and goals
+
+    func report(from: IsoDate, to: IsoDate) async throws -> Report {
+        try await get("/api/reports?" + query(["from": from, "to": to]))
+    }
+
+    func goals() async throws -> Goals { try await get("/api/goals") }
+
+    func goalImpact(_ effectiveFrom: IsoDate) async throws -> GoalImpact {
+        try await get("/api/goals/impact?" + query(["effective_from": effectiveFrom]))
+    }
+
+    func setGoal(_ body: SetGoalRequest) async throws -> Goals { try await post("/api/goals", body) }
 
     // MARK: Transport
 
