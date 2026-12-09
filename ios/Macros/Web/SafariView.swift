@@ -32,17 +32,3 @@ struct OpenWebAction {
 extension EnvironmentValues {
     @Entry var openWeb = OpenWebAction()
 }
-
-// A tab that shows a web page, with a button to load it again from the start.
-struct WebTab: View {
-    let title: String
-    let path: String
-    @State private var reload = UUID()
-
-    var body: some View {
-        SafariView(url: AppConfig.webURL(path))
-            .id(reload)
-            .ignoresSafeArea(edges: .top)
-            .accessibilityLabel(title)
-    }
-}

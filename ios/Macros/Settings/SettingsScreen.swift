@@ -44,9 +44,6 @@ struct SettingsScreen: View {
                     Button("Sign out", role: .destructive) { confirmingSignOut = true }
                         .foregroundStyle(Color.destructive)
                 }
-                Section("On the web") {
-                    Button("Saved meals") { openWeb("/foods?tab=saved") }
-                }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
