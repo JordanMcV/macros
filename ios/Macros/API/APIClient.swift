@@ -75,6 +75,13 @@ protocol MacrosAPI: Sendable {
     func frequentFoods() async throws -> [RecentFood]
     func myFoods() async throws -> [Food]
     func savedMeals() async throws -> [SavedMeal]
+
+    // Create a food, and manage saved meals (LiveAPI+Foods.swift).
+    func createFood(_ body: CreateFoodRequest) async throws -> CreateFoodResult
+    func savedMeal(_ id: String) async throws -> SavedMealDetail
+    func createSavedMeal(items body: CreateSavedMealFromItemsRequest) async throws -> CreateSavedMealResult
+    func editSavedMeal(_ id: String, _ body: EditSavedMealRequest) async throws -> SavedMeal
+    func deleteSavedMeal(_ id: String, _ body: DeleteSavedMealRequest) async throws -> DeleteSavedMealResult
 }
 
 final class LiveAPI: MacrosAPI {
@@ -212,14 +219,14 @@ final class LiveAPI: MacrosAPI {
     }
 
     // A write retries once on an answer that the same request may fix; the idempotency key in the
-    // body makes the retry safe.
-    private func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?) async throws -> T {
+    // body makes the retry safe. A write without a key passes `retries: false`.
+    func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?, retries: Bool = true) async throws -> T {
         let request = try Self.makeRequest(baseURL: baseURL, method: method, path: path, body: body, token: token())
         do {
             try gate.check()
             do {
                 return try await Self.send(request, session: session)
-            } catch let error as APIError where error.isRetryable {
+            } catch let error as APIError where error.isRetryable && retries {
                 return try await Self.send(request, session: session)
             }
         } catch APIError.rateLimited(let seconds) {

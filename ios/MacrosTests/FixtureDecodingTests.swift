@@ -27,6 +27,11 @@ struct FixtureDecodingTests {
         "error-invalid-code": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-unauthenticated": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
         "error-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
+        "food-create": { try JSON.decoder.decode(CreateFoodResult.self, from: $0) },
+        "saved-meal-create": { try JSON.decoder.decode(CreateSavedMealResult.self, from: $0) },
+        "saved-meal-patch": { try JSON.decoder.decode(SavedMeal.self, from: $0) },
+        "saved-meal-delete": { try JSON.decoder.decode(DeleteSavedMealResult.self, from: $0) },
+        "error-saved-meal-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
     ]
 
     @Test func everyFixtureHasADecoder() {

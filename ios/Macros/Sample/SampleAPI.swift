@@ -132,7 +132,7 @@ actor SampleAPI: MacrosAPI {
     }
 
     func logSavedMeal(_ body: LogSavedMealRequest) async throws -> DiaryWriteResult {
-        guard let meal = SampleData.savedMeals.first(where: { $0.savedMealId == body.savedMealId }) else {
+        guard let meal = await SampleFoods.shared.savedMeals().first(where: { $0.savedMealId == body.savedMealId }) else {
             throw APIError.server(status: 404, code: "not_found", currentVersion: nil)
         }
         let items = meal.items.map { item in
@@ -170,9 +170,9 @@ actor SampleAPI: MacrosAPI {
         try await recentFoods().reversed().map { var food = $0; food.timesLogged = 12; return food }
     }
 
-    func myFoods() async throws -> [Food] { [] }
+    func myFoods() async throws -> [Food] { await SampleFoods.shared.myFoods() }
 
-    func savedMeals() async throws -> [SavedMeal] { SampleData.savedMeals }
+    func savedMeals() async throws -> [SavedMeal] { await SampleFoods.shared.savedMeals() }
 
     // MARK: Day building
 
