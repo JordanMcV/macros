@@ -117,7 +117,7 @@ private struct ReportSections: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Energy").font(.title2.bold()).foregroundStyle(Color(uiColor: .label))
                 Spacer()
-                Text(period == .quarter ? "Weekly averages" : "Tap a bar").font(.footnote).foregroundStyle(.secondary)
+                if period == .quarter { Text("Weekly averages").font(.footnote).foregroundStyle(.secondary) }
             }
             .textCase(nil)
             .padding(.horizontal, -4)
@@ -237,7 +237,58 @@ struct EnergyChart: View {
     private var cap: Double { top * 10 / 150 }
     private var stub: Double { top * 3 / 150 }
 
+    // Selection changes nothing's size and is not animated. An animated change made Charts lag the
+    // dimming by about a second and flash the bars, while the List row grew and shrank around a tip.
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            details
+            chart
+        }
+        .sensoryFeedback(.selection, trigger: selected)
+        .onChange(of: bars.map(\.key)) { select(nil) }
+        .task {
+            #if DEBUG
+            if SampleScreen.current == .reports, bars.count > 1 { select(bars[bars.count - 2].key) }
+            #endif
+        }
+        .transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
+    }
+
+    private func select(_ key: String?) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { selected = key }
+    }
+
+    // The chosen bar's details, in a space as tall as the tallest of them, so choosing a bar never
+    // moves the chart.
+    private var details: some View {
+        ZStack(alignment: .topLeading) {
+            prompt.hidden()
+            ForEach(bars) { BarDetails(bar: $0).hidden() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topLeading) {
+            if let bar = bars.first(where: { $0.key == selected }) {
+                BarDetails(bar: bar)
+            } else {
+                prompt
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var prompt: some View {
+        Text(period == .quarter ? "Tap a bar for that week's average" : "Tap a bar for that day")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    private var chart: some View {
         Chart {
             ForEach(Array(bars.enumerated()), id: \.element.key) { index, bar in
                 marks(bar, isLast: index == bars.count - 1)
@@ -268,23 +319,16 @@ struct EnergyChart: View {
             GeometryReader { geometry in
                 Rectangle().fill(.clear).contentShape(Rectangle())
                     .onTapGesture { location in
-                        guard let frame = proxy.plotFrame.map({ geometry[$0] }),
-                            let key: String = proxy.value(atX: location.x - frame.minX)
+                        guard let frame = proxy.plotFrame.map({ geometry[$0] }), frame.contains(location),
+                            let key: String = proxy.value(atX: location.x - frame.minX),
+                            bars.contains(where: { $0.key == key })
                         else { return }
-                        withAnimation(.snappy) { selected = selected == key ? nil : key }
+                        select(selected == key ? nil : key)
                     }
+                    .accessibilityHidden(true)
             }
         }
         .frame(height: 190)
-        // Room above the bars for the chosen bar's details, which a list row would clip.
-        .padding(.top, selected == nil ? 0 : 76)
-        .sensoryFeedback(.selection, trigger: selected)
-        .onChange(of: bars.map(\.key)) { selected = nil }
-        .task {
-            #if DEBUG
-            if SampleScreen.current == .reports, bars.count > 1 { selected = bars[bars.count - 2].key }
-            #endif
-        }
     }
 
     @ChartContentBuilder
@@ -293,24 +337,20 @@ struct EnergyChart: View {
         let color: Color = !bar.logged ? .track : bar.over == true ? .over : .tint
         let height = bar.logged ? bar.energy.map { max($0, stub) } ?? 0 : stub
         BarMark(x: .value("Day", bar.key), yStart: .value("Start", 0), yEnd: .value("Energy", height), width: .ratio(0.78))
-            .foregroundStyle(color.opacity(dimmed ? 0.3 : bar.partial ? 0.55 : 1))
+            .foregroundStyle(color)
+            .opacity(dimmed ? 0.3 : bar.partial ? 0.55 : 1)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 4))
             .accessibilityLabel(bar.label)
             .accessibilityValue(ReportBars.spoken(bar).replacingOccurrences(of: "\(bar.label): ", with: ""))
-            .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                if !bar.capped { label(bar, dimmed: dimmed) }
-            }
         if bar.capped {
             BarMark(
                 x: .value("Day", bar.key), yStart: .value("Start", height), yEnd: .value("Unknown", height + cap),
                 width: .ratio(0.78)
             )
-            .foregroundStyle(Color.track.opacity(dimmed ? 0.3 : 1))
+            .foregroundStyle(Color.track)
+            .opacity(dimmed ? 0.3 : 1)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
             .accessibilityHidden(true)
-            .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                label(bar, dimmed: dimmed)
-            }
         }
         if bar.now || (period == .quarter && isLast) {
             BarMark(
@@ -321,16 +361,12 @@ struct EnergyChart: View {
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 4))
             .annotation(position: .overlay) {
                 UnevenRoundedRectangle(topLeadingRadius: 5, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 5)
-                    .stroke(Color.primary.opacity(dimmed ? 0.3 : 1), lineWidth: 1.5)
+                    .stroke(Color.primary, lineWidth: 1.5)
+                    .opacity(dimmed ? 0.3 : 1)
                     .padding(-2)
             }
             .accessibilityHidden(true)
         }
-    }
-
-    // The chosen bar's details sit above it.
-    @ViewBuilder private func label(_ bar: ChartBar, dimmed: Bool) -> some View {
-        if selected == bar.key { BarTip(bar: bar) }
     }
 
     // A 30-day label says only the day when its month is the one before it: "10 Nov", "17", "24".
@@ -344,30 +380,24 @@ struct EnergyChart: View {
     }
 }
 
-private struct BarTip: View {
+private struct BarDetails: View {
     let bar: ChartBar
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(bar.label).font(.caption).foregroundStyle(.secondary)
+            Text(bar.label).font(.subheadline).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(ReportBars.value(bar)).font(.figure(.headline, weight: .semibold))
+                Text(ReportBars.value(bar)).font(.figure(.title3, weight: .semibold))
                 if bar.energy != nil { Text(bar.unit).font(.footnote).foregroundStyle(.secondary) }
-            }
-            let delta = ReportBars.delta(bar)
-            if !delta.isEmpty {
-                Text(delta).font(.footnote).foregroundStyle(bar.over == true ? Color.over : .primary)
+                let delta = ReportBars.delta(bar)
+                if !delta.isEmpty {
+                    Text("· \(delta)").font(.subheadline).foregroundStyle(bar.over == true ? Color.over : .primary)
+                }
             }
             let macros = ReportBars.macros(bar)
-            if !macros.isEmpty { Text(macros).font(.figure(.caption)).foregroundStyle(.secondary) }
+            if !macros.isEmpty { Text(macros).font(.figure(.footnote)).foregroundStyle(.secondary) }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .fixedSize()
-        .background(Color.card, in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
-        .accessibilityHidden(true)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
