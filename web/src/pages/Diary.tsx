@@ -137,7 +137,6 @@ function Calendar({ date, onClose }: { date: string; onClose: () => void }) {
           const mark = marks.get(day);
           const status = [
             mark?.entries ? entriesText(mark.entries) : null,
-            mark?.completed ? "complete" : null,
             day === today ? "today" : null,
           ].filter(Boolean);
           return (
@@ -153,11 +152,7 @@ function Calendar({ date, onClose }: { date: string; onClose: () => void }) {
               }}
             >
               <span>{Number(day.slice(8))}</span>
-              {mark?.completed ? (
-                <span className="calendar__mark calendar__mark--complete" aria-hidden="true">
-                  ✓
-                </span>
-              ) : mark?.entries ? (
+              {mark?.entries ? (
                 <span className="calendar__mark" aria-hidden="true">
                   •
                 </span>
@@ -166,7 +161,7 @@ function Calendar({ date, onClose }: { date: string; onClose: () => void }) {
           );
         })}
       </div>
-      <p className="small muted">• has entries · ✓ complete</p>
+      <p className="small muted">• has entries</p>
       {calendar.isError && <ErrorMessage>{describeError(calendar.error)}</ErrorMessage>}
       <button type="button" className="btn btn--small" onClick={onClose}>
         Close
@@ -744,7 +739,7 @@ function MealSection({ day, meal }: { day: Day; meal: Meal }) {
   );
 }
 
-// --- Water, exercise, notes, completion ---
+// --- Water, exercise, notes ---
 
 const UNKNOWN = Symbol("unknown");
 
@@ -782,9 +777,6 @@ function DayFooter({ day }: { day: Day }) {
   const setDay = useDiaryWrite<SetDayRequest, SetDayResult>({
     send: diaryApi.setDay,
     describe: (result, body) => {
-      if (body.completed !== undefined) {
-        return result.completed ? `Diary complete for ${formatShortDay(day.date)}.` : "Diary reopened.";
-      }
       if (body.water_ml !== undefined)
         return `Water ${new Intl.NumberFormat("en-GB").format(result.water_ml ?? 0)} ml.`;
       if (body.exercise_kcal !== undefined) return "Exercise saved.";
@@ -879,31 +871,6 @@ function DayFooter({ day }: { day: Day }) {
         </div>
       </section>
       <ErrorMessage>{setDay.isError && writeError(setDay.error)}</ErrorMessage>
-      {day.completed ? (
-        <div className="complete-state">
-          <p className="message message--success">
-            Diary complete
-            {day.edited_after_completion && <span className="muted"> · edited after completion</span>}
-          </p>
-          <button
-            type="button"
-            className="btn btn--tint-text"
-            disabled={setDay.isPending}
-            onClick={() => setDay.run({ date: day.date, completed: false })}
-          >
-            Reopen diary
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="btn btn--primary btn--large btn--block"
-          disabled={setDay.isPending}
-          onClick={() => setDay.run({ date: day.date, completed: true })}
-        >
-          Complete diary
-        </button>
-      )}
     </>
   );
 }

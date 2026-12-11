@@ -1,7 +1,7 @@
 {
   "foods": [
     {
-      "food_id": "8e894093-8808-47f1-aadc-6bb749312842",
+      "food_id": "db0b490c-0229-48f4-a286-fe5763c570ac",
       "name": "Granny's brown bread",
       "brand": null,
       "barcode": null,
@@ -19,7 +19,7 @@
       },
       "servings": [
         {
-          "serving_id": "b3e5b481-2921-463c-be67-a93728cbc645",
+          "serving_id": "b535669b-95a6-417c-838e-df5336e607b8",
           "label": "1 slice",
           "grams": 45,
           "ml": null

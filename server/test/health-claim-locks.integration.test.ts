@@ -56,9 +56,12 @@ describe.skipIf(testDatabaseKind !== "postgres")("Health export claims under con
     if (!row) throw new Error("token insert returned no row");
     return row;
   }
+  // The diary no longer sets completion, but days completed before still exist and the claim reads them.
   async function complete(userId: string, date: string) {
-    const result = await diary(userId).setDay({ idempotency_key: idempotencyKey(), date, completed: true });
-    if (!result.ok) throw new Error(result.error.message);
+    await database.db
+      .insert(dayRecords)
+      .values({ userId, localDate: date, completedAt: NOW() })
+      .onConflictDoUpdate({ target: [dayRecords.userId, dayRecords.localDate], set: { completedAt: NOW() } });
   }
   const claim = async (row: Awaited<ReturnType<typeof issueToken>>) =>
     claimHealthDay(database.db, row, { test: false, now: NOW });

@@ -205,7 +205,6 @@ const macroShare = z.object({ kcal: z.number(), percent: z.number() });
 export const periodStats = z.object({
   days: z.number().int().positive(),
   logged_days: count,
-  completed_days: count,
   averages: z
     .record(z.enum(NUTRIENT_KEYS), z.object({ value: z.number(), days_with_unknown: count }))
     .nullable(),

@@ -56,7 +56,7 @@ const report = getSummary.outputSchema.extend({ days: z.array(reportDay), goal: 
 
 const calendar = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
-  days: z.array(z.object({ date: isoDate, entries: z.number().int().nonnegative(), completed: z.boolean() })),
+  days: z.array(z.object({ date: isoDate, entries: z.number().int().nonnegative() })),
 });
 
 export const errorBody = z.object({

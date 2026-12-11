@@ -1104,10 +1104,6 @@ select.input {
   color: #ffffff;
 }
 
-.calendar__mark--complete {
-  font-weight: 600;
-}
-
 .diary {
   max-width: 560px;
   margin: 0 auto;
@@ -1399,13 +1395,6 @@ select.input {
   font-size: 17px;
   color: var(--color-text);
   resize: vertical;
-}
-
-.complete-state {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 /* Add food */

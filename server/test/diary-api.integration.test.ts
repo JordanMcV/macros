@@ -205,9 +205,8 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
       idempotency_key: idempotencyKey(),
       date: "2026-10-22",
       water_ml: 1500,
-      completed: true,
     });
-    expect(day).toMatchObject({ water_ml: 1500, completed: true });
+    expect(day).toMatchObject({ water_ml: 1500 });
     const notUndoable = await browser.json("/api/diary/undo", {
       idempotency_key: idempotencyKey(),
       operation_id: day.operation_id,
@@ -241,7 +240,6 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
       date: "2026-09-10",
       notes: "Long run",
       exercise_kcal: 400,
-      completed: true,
     });
     const res = await browser.json("/api/diary/days/2026-09-10");
     expect(res.status).toBe(200);
@@ -253,32 +251,26 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
       remaining: null,
       notes: "Long run",
       exercise_kcal: 400,
-      completed: true,
-      edited_after_completion: false,
     });
+    expect(res.body).not.toHaveProperty("completed");
     expect(day.meals.lunch.entries).toHaveLength(1);
     expect(day.meals.snacks.totals.nutrients.energy_kcal).toEqual({ kind: "complete", value: 52 });
     expect(day.meals.breakfast).toMatchObject({ entries: [], totals: { entries: 0 } });
     expect(day.totals.entries).toBe(2);
 
     const empty = getDay.outputSchema.parse((await browser.json("/api/diary/days/2026-09-11")).body);
-    expect(empty).toMatchObject({ completed: false, notes: null, totals: { entries: 0 } });
+    expect(empty).toMatchObject({ notes: null, totals: { entries: 0 } });
     for (const bad of ["2026-02-30", "today-ish", "20260910"]) {
       expect((await browser.json(`/api/diary/days/${bad}`)).body.error, bad).toBe("invalid_request");
     }
   });
 
-  it("lists the month's days with entries or a completion", async () => {
+  it("lists the month's days with entries", async () => {
     const { browser } = await signedIn();
     await logBread(browser, "2026-08-03");
     await logBread(browser, "2026-08-03");
     await logBread(browser, "2026-08-31");
     await logBread(browser, "2026-09-01");
-    await write(browser, setDay, "set-day", {
-      idempotency_key: idempotencyKey(),
-      date: "2026-08-15",
-      completed: true,
-    });
     await write(browser, setDay, "set-day", {
       idempotency_key: idempotencyKey(),
       date: "2026-08-16",
@@ -290,9 +282,8 @@ describe.skipIf(!testDatabaseKind)(`diary HTTP API (${testDatabaseKind})`, () =>
       body: {
         month: "2026-08",
         days: [
-          { date: "2026-08-03", entries: 2, completed: false },
-          { date: "2026-08-15", entries: 0, completed: true },
-          { date: "2026-08-31", entries: 1, completed: false },
+          { date: "2026-08-03", entries: 2 },
+          { date: "2026-08-31", entries: 1 },
         ],
       },
     });

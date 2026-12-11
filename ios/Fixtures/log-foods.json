@@ -80,12 +80,12 @@
     {
       "meal": "breakfast",
       "client": "ios",
-      "food_id": "dfe803cf-223a-4563-9b22-a80e8a1a1f44",
+      "food_id": "bea805ca-dbd9-4d81-9555-c13071ca64ba",
       "version": 1,
-      "entry_id": "dbb67be6-469e-4d64-b92a-9e6fcb03094d",
+      "entry_id": "8f89f560-2317-46d3-a2a9-c8da44fd54b6",
       "quantity": {
         "count": 2,
-        "serving_id": "4fc8a70b-1603-4068-8ab5-0e6c461c7275"
+        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389"
       },
       "nutrients": {
         "fat_g": 2.6,
@@ -102,7 +102,7 @@
         "via": "serving",
         "basis": "mass",
         "amount": 80,
-        "serving_id": "4fc8a70b-1603-4068-8ab5-0e6c461c7275",
+        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389",
         "grams_per_ml": null
       },
       "food_label": "Wholemeal bread, Brennans",
@@ -111,5 +111,5 @@
     }
   ],
   "time_zone": "Europe/London",
-  "operation_id": "05c1e003-9ca9-4698-b516-9c21001d173f"
+  "operation_id": "1f21bf9f-82e1-4d1f-a790-900eb51fe876"
 }

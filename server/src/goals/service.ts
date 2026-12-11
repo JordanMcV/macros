@@ -63,7 +63,7 @@ export function goalService(deps: GoalServiceDeps) {
     get: (): Promise<Goals> => read(db),
 
     // The logged days a goal from `effective_from` restates, for the warning before a backdated
-    // save (SDD 14). Logged: at least one live entry, or completed.
+    // save (SDD 14). Logged: at least one live entry.
     async impact(
       effectiveFrom: string,
     ): Promise<Result<{ effective_from: string; logged_days: number }, GoalError>> {

@@ -105,15 +105,18 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
     if (!result.ok) throw new Error(result.error.message);
     return result.value.items[0]?.entry_id ?? "";
   }
-  async function setDay(
-    userId: string,
-    date: string,
-    values: { completed?: boolean; exercise_kcal?: number },
-  ) {
+  async function setDay(userId: string, date: string, values: { exercise_kcal?: number }) {
     const result = await diary(userId).setDay({ idempotency_key: idempotencyKey(), date, ...values });
     if (!result.ok) throw new Error(result.error.message);
   }
-  const complete = (userId: string, date: string) => setDay(userId, date, { completed: true });
+  // The diary no longer sets completion, but days completed before still exist and the claim reads them.
+  const complete = async (userId: string, date: string) => {
+    const completedAt = new Date();
+    await database.db
+      .insert(dayRecords)
+      .values({ userId, localDate: date, completedAt })
+      .onConflictDoUpdate({ target: [dayRecords.userId, dayRecords.localDate], set: { completedAt } });
+  };
 
   async function member(timeZone = "Europe/London") {
     const seeded = await seedUser(database.db);

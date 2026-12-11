@@ -33,7 +33,7 @@ type DayKind = "within" | "over" | "empty" | "unknown" | "neutral" | "today";
 // The status of a day in words, for the table of daily values.
 function dayStatus(day: ReportDay, today: string): { kind: DayKind; text: string } {
   if (!day.logged) return { kind: "empty", text: "not logged" };
-  if (day.date === today && !day.completed) return { kind: "today", text: "so far" };
+  if (day.date === today) return { kind: "today", text: "so far" };
   switch (day.adherence) {
     case "over":
       return { kind: "over", text: "over goal" };
@@ -71,7 +71,7 @@ export interface ChartBar {
   // kcal, a minimum when atLeast. Null when nothing is logged or every entry lacks energy.
   energy: number | null;
   atLeast: boolean;
-  // Today before the diary is complete.
+  // Today, which is in progress until it is over.
   partial: boolean;
   // Against the goal plus exercise: null without a goal, or when unknown energy leaves it open.
   over: boolean | null;
@@ -98,7 +98,7 @@ export function dailyBars(days: ReportDay[], today: string, period: 7 | 30): Cha
     const atLeast = day.logged && day.totals.nutrients.energy_kcal.kind !== "complete";
     return {
       key: day.date,
-      label: day.date === today && !day.completed ? "Today, so far" : formatShortDay(day.date),
+      label: day.date === today ? "Today, so far" : formatShortDay(day.date),
       axis:
         period === 7
           ? day.date === today
@@ -111,7 +111,7 @@ export function dailyBars(days: ReportDay[], today: string, period: 7 | 30): Cha
       logged: day.logged,
       energy,
       atLeast,
-      partial: day.date === today && !day.completed,
+      partial: day.date === today,
       over: day.adherence === "over" ? true : day.adherence === "within" ? false : null,
       hasGoal: day.goal?.energy_kcal != null,
       difference:
@@ -135,7 +135,7 @@ const lowerMean = (values: (number | null)[]) => {
 };
 
 // 90 days as 7-day groups, counted back from today, each the average over its logged days. Today
-// counts only once its diary is complete, or when it is the only logged day of its group.
+// counts only when it is the only logged day of its group: it is still in progress.
 export function weeklyBars(days: ReportDay[], today: string): ChartBar[] {
   const bars: ChartBar[] = [];
   for (let end = days.length - 1; end >= 0; end -= 7) {
@@ -144,7 +144,7 @@ export function weeklyBars(days: ReportDay[], today: string): ChartBar[] {
     const last = group.at(-1);
     if (!first || !last) continue;
     const logged = group.filter((day) => day.logged);
-    const settled = logged.filter((day) => !(day.date === today && !day.completed));
+    const settled = logged.filter((day) => day.date !== today);
     const pool = settled.length ? settled : logged;
     const energy = lowerMean(pool.map(energyOf));
     const atLeast = pool.some((day) => day.totals.nutrients.energy_kcal.kind !== "complete");
@@ -378,10 +378,7 @@ function DailyTable({ report, today }: { report: Report; today: string }) {
                 <td className="num">
                   {day.goal?.energy_kcal == null ? "–" : formatKcal(day.goal.energy_kcal)}
                 </td>
-                <td>
-                  {dayStatus(day, today).text}
-                  {day.completed ? ", complete" : ""}
-                </td>
+                <td>{dayStatus(day, today).text}</td>
               </tr>
             );
           })}
@@ -520,9 +517,6 @@ function ReportView({ report, today, period }: { report: Report; today: string; 
         <p className="report-summary__counts">
           <span>
             <strong>{stats.logged_days}</strong> logged
-          </span>
-          <span>
-            <strong>{stats.completed_days}</strong> completed
           </span>
           <span>
             <strong>{stats.days - stats.logged_days}</strong> not logged

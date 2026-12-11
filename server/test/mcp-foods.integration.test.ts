@@ -176,12 +176,10 @@ describe.skipIf(!testDatabaseKind)(`MCP food and summary tools (${testDatabaseKi
     const { result, value } = await call(getSummary, { from: "2026-10-20", to: "2026-10-26" });
     expect(value.days).toHaveLength(7);
     expect(value.stats.logged_days).toBe(1);
-    expect(textOf(result)).toBe(
-      "2026-10-20 to 2026-10-26 (Europe/London): 1 logged and 0 completed of 7 days.",
-    );
+    expect(textOf(result)).toBe("2026-10-20 to 2026-10-26 (Europe/London): 1 of 7 days logged.");
     const raw = result.structuredContent as { days: Record<string, unknown>[] } & Record<string, unknown>;
     expect(Object.keys(raw).sort()).toEqual(["days", "from", "stats", "time_zone", "to"]);
-    expect(Object.keys(raw.days[0] ?? {}).sort()).toEqual(["completed", "date", "exercise_kcal", "totals"]);
+    expect(Object.keys(raw.days[0] ?? {}).sort()).toEqual(["date", "exercise_kcal", "totals"]);
   });
 
   it("looks up an unknown barcode in Open Food Facts for search_foods", async () => {

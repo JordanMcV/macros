@@ -1,16 +1,16 @@
 {
-  "saved_meal_id": "66709d51-6d01-46b2-a184-f20f6c2e4ef1",
+  "saved_meal_id": "cf8af298-21c5-4904-b94f-c36ced93d6bd",
   "name": "Toast and milk",
   "version": 1,
   "items": [
     {
-      "item_id": "db9b43d7-fa74-45de-88c9-61208eecf51d",
+      "item_id": "7d842dcd-a0ac-47c2-a078-dc59d4a25a66",
       "position": 0,
-      "food_id": "dfe803cf-223a-4563-9b22-a80e8a1a1f44",
+      "food_id": "bea805ca-dbd9-4d81-9555-c13071ca64ba",
       "food_label": "Wholemeal bread, Brennans",
       "serving_label": "1 slice (40 g)",
       "quantity": {
-        "serving_id": "4fc8a70b-1603-4068-8ab5-0e6c461c7275",
+        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389",
         "count": 2
       },
       "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
@@ -20,7 +20,7 @@
         "basis": "mass",
         "amount": 80,
         "via": "serving",
-        "serving_id": "4fc8a70b-1603-4068-8ab5-0e6c461c7275",
+        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389",
         "grams_per_ml": null
       },
       "nutrients": {
@@ -36,7 +36,7 @@
       },
       "servings": [
         {
-          "serving_id": "4fc8a70b-1603-4068-8ab5-0e6c461c7275",
+          "serving_id": "b414a933-db37-43e7-b482-929bb87f1389",
           "label": "1 slice (40 g)",
           "grams": 40,
           "ml": null
@@ -56,9 +56,9 @@
       }
     },
     {
-      "item_id": "eb907176-3e17-438c-bfb8-7c676bf8cbe1",
+      "item_id": "e41054d1-8ec0-4305-abe8-5c4b63924019",
       "position": 1,
-      "food_id": "3c2578ab-0ebe-49e4-b617-5cfdd3dd1821",
+      "food_id": "3e3c6ab0-b932-439d-aecc-876f03bbeb3e",
       "food_label": "Low fat milk",
       "serving_label": null,
       "quantity": {
@@ -87,7 +87,7 @@
       },
       "servings": [
         {
-          "serving_id": "2dfc7d40-94d0-49d1-b2d6-91f9ffe28fbf",
+          "serving_id": "63420416-4f24-4619-8161-decf506e9bc5",
           "label": "1 cup",
           "grams": 258,
           "ml": 250
@@ -155,6 +155,6 @@
     }
   },
   "loggable": true,
-  "created_at": "2026-12-09T22:11:59.100Z",
-  "updated_at": "2026-12-09T22:11:59.100Z"
+  "created_at": "2026-12-11T11:12:57.620Z",
+  "updated_at": "2026-12-11T11:12:57.620Z"
 }

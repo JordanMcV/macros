@@ -319,7 +319,7 @@ describe("set_day", () => {
   it("needs at least one value and allows clearing notes", () => {
     expect(accepts(setDay.inputSchema, { idempotency_key: key, date: "today" })).toBe(false);
     expect(accepts(setDay.inputSchema, { idempotency_key: key, date: "today", notes: null })).toBe(true);
-    expect(accepts(setDay.inputSchema, { idempotency_key: key, date: "today", completed: true })).toBe(true);
+    expect(accepts(setDay.inputSchema, { idempotency_key: key, date: "today", completed: true })).toBe(false);
     expect(
       accepts(setDay.inputSchema, { idempotency_key: key, date: "today", notes: "x".repeat(2001) }),
     ).toBe(false);

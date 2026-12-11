@@ -261,8 +261,6 @@
   "exercise_source": null,
   "activity": null,
   "notes": null,
-  "completed": false,
-  "edited_after_completion": false,
   "health": {
     "claimed_at": null,
     "changed_since_claim": false,

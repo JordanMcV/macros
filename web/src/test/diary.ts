@@ -91,8 +91,6 @@ interface DayOptions {
   water_ml?: number | null;
   exercise_kcal?: number | null;
   notes?: string | null;
-  completed?: boolean;
-  edited_after_completion?: boolean;
 }
 
 export function makeDay(date: string, options: DayOptions = {}): Day {
@@ -125,8 +123,6 @@ export function makeDay(date: string, options: DayOptions = {}): Day {
     exercise_source: options.exercise_kcal == null ? null : "manual",
     activity: null,
     notes: options.notes ?? null,
-    completed: options.completed ?? false,
-    edited_after_completion: options.edited_after_completion ?? false,
   };
 }
 

@@ -35,7 +35,7 @@ export const healthClaimResponse = z.strictObject({ day: healthDay.nullable() })
 export const HEALTH_TEST_VALUES: HealthTotals = { energy_kcal: 1, protein_g: 2, carbohydrate_g: 3, fat_g: 4 };
 
 // The canonical form: full-precision sums of the entry snapshots, then 0.1 kcal or 0.1 g. A day with
-// no entries gives zeros (a completed zero-intake day, SDD 14).
+// no entries gives zeros.
 export function healthTotalsOf(entries: readonly Nutrients[]): HealthTotals {
   const totals = sumNutrients(entries);
   const value = (key: HealthNutrient) => {

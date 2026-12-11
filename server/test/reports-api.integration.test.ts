@@ -75,7 +75,7 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
       ).toBe(true);
     await quick(from, 1800);
     await quick(addDays(from, 1), 2500);
-    expect((await diary.setDay({ idempotency_key: key(), date: addDays(from, 2), completed: true })).ok).toBe(
+    expect((await diary.setDay({ idempotency_key: key(), date: addDays(from, 2), water_ml: 500 })).ok).toBe(
       true,
     );
   }, 120_000);
@@ -95,11 +95,11 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
     );
     expect(report).toMatchObject({ from, to: today, time_zone: "Europe/London" });
     expect(report.days).toHaveLength(7);
-    expect(report.days.slice(0, 4).map((day) => [day.logged, day.completed, day.adherence])).toEqual([
-      [true, false, "within"],
-      [true, false, "over"],
-      [true, true, "within"],
-      [false, false, "not_logged"],
+    expect(report.days.slice(0, 4).map((day) => [day.logged, day.adherence])).toEqual([
+      [true, "within"],
+      [true, "over"],
+      [false, "not_logged"],
+      [false, "not_logged"],
     ]);
     expect(report.days[0]?.goal).toEqual({
       energy_kcal: 2000,
@@ -109,9 +109,8 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
     });
     expect(report.stats).toMatchObject({
       days: 7,
-      logged_days: 3,
-      completed_days: 1,
-      adherence: { days_with_goal: 3, days_within_goal: 2, days_over_goal: 1, days_indeterminate: 0 },
+      logged_days: 2,
+      adherence: { days_with_goal: 2, days_within_goal: 1, days_over_goal: 1, days_indeterminate: 0 },
     });
     expect(report.goal?.effective_from).toBe(from);
   });

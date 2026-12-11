@@ -109,32 +109,32 @@ describe("day view", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
   });
 
-  it("marks logged and completed days in the calendar and opens the chosen day", async () => {
+  it("marks logged days in the calendar and opens the chosen day", async () => {
     diaryRoutes(DAY, {
       "GET /api/diary/calendar": json({
         month: "2026-10",
         days: [
-          { date: "2026-10-24", entries: 4, completed: true },
-          { date: TODAY, entries: 3, completed: false },
+          { date: "2026-10-24", entries: 4 },
+          { date: TODAY, entries: 3 },
         ],
       }),
-      "GET /api/diary/days/2026-10-24": json(makeDay("2026-10-24", { completed: true })),
+      "GET /api/diary/days/2026-10-24": json(makeDay("2026-10-24", { notes: "Rest day" })),
     });
     const { user, router } = renderApp(`/diary/${TODAY}`);
 
     await user.click(await screen.findByRole("button", { name: /choose a date/ }));
     const calendar = screen.getByRole("region", { name: "October 2026" });
     expect(
-      await within(calendar).findByRole("button", { name: "Sat 24 Oct, 4 entries, complete" }),
+      await within(calendar).findByRole("button", { name: "Sat 24 Oct, 4 entries" }),
     ).toBeInTheDocument();
     expect(within(calendar).getByRole("button", { name: "Mon 26 Oct, 3 entries, today" })).toHaveAttribute(
       "aria-current",
       "date",
     );
-    await user.click(within(calendar).getByRole("button", { name: "Sat 24 Oct, 4 entries, complete" }));
+    await user.click(within(calendar).getByRole("button", { name: "Sat 24 Oct, 4 entries" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/diary/2026-10-24"));
-    expect(await screen.findByText("Diary complete")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Rest day")).toBeInTheDocument();
   });
 
   it("edits an entry with its version, then undoes the change by operation id", async () => {
@@ -305,7 +305,7 @@ describe("day view", () => {
     expect(screen.getByRole("button", { name: "Remove all" })).toBeDisabled();
   });
 
-  it("sets water, exercise, notes, and completion without an undo", async () => {
+  it("sets water, exercise, and notes without an undo, and offers no completion", async () => {
     const day = makeDay(TODAY, { water_ml: 1250 });
     const setDayResult = (body: Record<string, unknown>) =>
       json({
@@ -314,8 +314,6 @@ describe("day view", () => {
         time_zone: "Europe/Dublin",
         water_ml: (body.water_ml as number | undefined) ?? 1250,
         exercise_kcal: 0,
-        completed: body.completed === true,
-        edited_after_completion: false,
         day: { date: TODAY, totals: day.totals, remaining: day.remaining },
       });
     const fetch = diaryRoutes(day, {
@@ -336,14 +334,12 @@ describe("day view", () => {
     await user.tab();
     await screen.findByText("Notes saved.");
 
-    await user.click(screen.getByRole("button", { name: "Complete diary" }));
-    await screen.findByText("Diary complete for Mon 26 Oct.");
+    expect(screen.queryByRole("button", { name: "Complete diary" })).not.toBeInTheDocument();
 
     expect(fetch.find("POST", "/api/diary/set-day").map((call) => call.body)).toEqual([
       { idempotency_key: expect.any(String), date: TODAY, water_ml: 1500 },
       { idempotency_key: expect.any(String), date: TODAY, exercise_kcal: 300 },
       { idempotency_key: expect.any(String), date: TODAY, notes: "Long run" },
-      { idempotency_key: expect.any(String), date: TODAY, completed: true },
     ]);
   });
 
@@ -356,8 +352,6 @@ describe("day view", () => {
         time_zone: "Europe/Dublin",
         water_ml: null,
         exercise_kcal: 0,
-        completed: false,
-        edited_after_completion: false,
         day: { date: TODAY, totals: day.totals, remaining: day.remaining },
       }),
     });
@@ -479,8 +473,6 @@ describe("day view", () => {
           time_zone: "Europe/Dublin",
           water_ml: null,
           exercise_kcal: null,
-          completed: false,
-          edited_after_completion: false,
           day: { date: TODAY, totals: day.totals, remaining: day.remaining },
         });
       },
@@ -512,8 +504,6 @@ describe("day view", () => {
         time_zone: "Europe/Dublin",
         water_ml: null,
         exercise_kcal: null,
-        completed: false,
-        edited_after_completion: false,
         day: { date: TODAY, totals: day.totals, remaining: day.remaining },
       });
     let calls = 0;
@@ -562,8 +552,6 @@ describe("day view", () => {
           time_zone: "Europe/Dublin",
           water_ml: null,
           exercise_kcal: null,
-          completed: false,
-          edited_after_completion: false,
           day: { date: TODAY, totals: day.totals, remaining: day.remaining },
         });
       },

@@ -316,7 +316,7 @@ export const copyMeal = {
 export const setDay = {
   name: "set_day",
   title: "Set day details",
-  description: `Set water, exercise calories, notes, or completion for a date. Values you send replace the stored ones; exercise_kcal null clears a manual value so Apple Health active energy applies; undo does not cover this tool. ${DATES} ${RETRY}`,
+  description: `Set water, exercise calories, or notes for a date. Values you send replace the stored ones; exercise_kcal null clears a manual value so Apple Health active energy applies; undo does not cover this tool. ${DATES} ${RETRY}`,
   scope: "macros:write",
   annotations: write(true),
   inputSchema: z
@@ -328,23 +328,14 @@ export const setDay = {
       // null clears a manual value, so Apple Health active energy applies again.
       exercise_kcal: energyInput.nullable().optional(),
       notes: boundedText(NOTES_MAX).nullable().optional(),
-      completed: z.boolean().optional(),
     })
     .refine(
       (input) =>
-        input.water_ml !== undefined ||
-        input.exercise_kcal !== undefined ||
-        input.notes !== undefined ||
-        input.completed !== undefined,
-      { message: "Set at least one of water_ml, exercise_kcal, notes, or completed" },
+        input.water_ml !== undefined || input.exercise_kcal !== undefined || input.notes !== undefined,
+      { message: "Set at least one of water_ml, exercise_kcal, or notes" },
     )
     .meta({
-      anyOf: [
-        { required: ["water_ml"] },
-        { required: ["exercise_kcal"] },
-        { required: ["notes"] },
-        { required: ["completed"] },
-      ],
+      anyOf: [{ required: ["water_ml"] }, { required: ["exercise_kcal"] }, { required: ["notes"] }],
     }),
   outputSchema: z.object({
     operation_id: id,
@@ -352,8 +343,6 @@ export const setDay = {
     time_zone: z.string(),
     water_ml: z.number().nonnegative().nullable(),
     exercise_kcal: z.number().nonnegative().nullable(),
-    completed: z.boolean(),
-    edited_after_completion: z.boolean(),
     day: daySummary,
   }),
 } satisfies ToolDefinition;
@@ -513,15 +502,13 @@ export const getDay = {
       })
       .nullable(),
     notes: boundedText(NOTES_MAX).nullable(),
-    completed: z.boolean(),
-    edited_after_completion: z.boolean(),
   }),
 } satisfies ToolDefinition;
 
 export const getSummary = {
   name: "get_summary",
   title: "Get a period summary",
-  description: `Summarise a date range of up to ${MAX_SUMMARY_DAYS} days: daily totals, averages over logged days, goal adherence, macro split, and logged and completed day counts. Averages and the split are partial when entries lack values; say so to the user. ${DATES}`,
+  description: `Summarise a date range of up to ${MAX_SUMMARY_DAYS} days: daily totals, averages over logged days, goal adherence, macro split, and the logged day count. A logged day has at least one entry. Averages, adherence, and the split leave out today, the day in progress, unless it is the only logged day. Averages and the split are partial when entries lack values; say so to the user. ${DATES}`,
   scope: "macros:read",
   annotations: read(),
   inputSchema: z
@@ -536,9 +523,7 @@ export const getSummary = {
     from: isoDate,
     to: isoDate,
     time_zone: z.string(),
-    days: z.array(
-      z.object({ date: isoDate, totals, completed: z.boolean(), exercise_kcal: z.number().nonnegative() }),
-    ),
+    days: z.array(z.object({ date: isoDate, totals, exercise_kcal: z.number().nonnegative() })),
     stats: periodStats,
   }),
 } satisfies ToolDefinition;

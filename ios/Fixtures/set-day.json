@@ -78,9 +78,7 @@
   },
   "date": "2026-11-02",
   "water_ml": 1500,
-  "completed": false,
   "time_zone": "Europe/London",
-  "operation_id": "8eff8ca5-eb6c-4649-8a2d-874ad3ad5daf",
-  "exercise_kcal": null,
-  "edited_after_completion": false
+  "operation_id": "e2743710-e5ae-42f0-8e8c-9e7edaeaa550",
+  "exercise_kcal": null
 }

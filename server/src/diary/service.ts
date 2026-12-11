@@ -189,7 +189,6 @@ export function diaryService(deps: DiaryServiceDeps) {
             );
           }
           const entries = await insertEntries(data, rows);
-          await markCompletedDaysEdited(data, [date.date]);
           return {
             status: "applied",
             affected: entries.map((entry) => entry.id),
@@ -260,7 +259,6 @@ export function diaryService(deps: DiaryServiceDeps) {
             data,
             prepared.map((item) => entryRow(item, target)),
           );
-          await markCompletedDaysEdited(data, [date.date]);
           const changed = items.map((item, index) => item.foodRevision !== prepared[index]?.fingerprint);
           return {
             status: "applied",
@@ -319,7 +317,6 @@ export function diaryService(deps: DiaryServiceDeps) {
               resolvedTimeZone: date.time_zone,
             },
           ]);
-          await markCompletedDaysEdited(data, [date.date]);
           return {
             status: "applied",
             affected: entries.map((entry) => entry.id),
@@ -402,7 +399,6 @@ export function diaryService(deps: DiaryServiceDeps) {
             return reject({ ...updated.error, message: "The entry could not be updated." });
           }
           const dates = unique([entry.localDate, updated.value.localDate]);
-          await markCompletedDaysEdited(data, dates);
           return {
             status: "applied",
             affected: [entry.id],
@@ -435,7 +431,6 @@ export function diaryService(deps: DiaryServiceDeps) {
         }
         const deleted = await data.entries.softDelete(input.entry_ids);
         const dates = unique(entries.map((entry) => entry.localDate));
-        await markCompletedDaysEdited(data, dates);
         return {
           status: "applied",
           affected: deleted.map((entry) => entry.id),
@@ -484,7 +479,6 @@ export function diaryService(deps: DiaryServiceDeps) {
             });
           }
           const entries = inserted.value;
-          await markCompletedDaysEdited(data, [to.date]);
           return {
             status: "applied",
             affected: entries.map((entry) => entry.id),
@@ -506,10 +500,9 @@ export function diaryService(deps: DiaryServiceDeps) {
         "set_day",
         raw,
         (input) => ({ input: input.date, timeZone: zoneOf(input) }),
-        async (input, { data, operationId, resolved }, now) => {
+        async (input, { data, operationId, resolved }) => {
           const date = resolved ?? required("resolved date");
           await data.days.lock([date.date]);
-          const current = await data.days.get(date.date);
           const patch: DayPatch = {};
           if (input.water_ml !== undefined) {
             patch.waterMl = input.water_ml;
@@ -519,17 +512,6 @@ export function diaryService(deps: DiaryServiceDeps) {
           }
           if (input.notes !== undefined) {
             patch.notes = input.notes;
-          }
-          // Completing (again) clears the edited flag. Editing a completed day keeps the completion
-          // and sets the flag (SDD 14).
-          if (input.completed === true) {
-            patch.completedAt = current?.completedAt ?? now;
-            patch.editedAfterCompletion = false;
-          } else if (input.completed === false) {
-            patch.completedAt = null;
-            patch.editedAfterCompletion = false;
-          } else if (current?.completedAt) {
-            patch.editedAfterCompletion = true;
           }
           const record = await data.days.upsert(date.date, patch);
           return {
@@ -541,8 +523,6 @@ export function diaryService(deps: DiaryServiceDeps) {
               time_zone: date.time_zone,
               water_ml: record.waterMl,
               exercise_kcal: record.exerciseKcal,
-              completed: record.completedAt !== null,
-              edited_after_completion: record.editedAfterCompletion,
               day: await summariseDay(data, date.date),
             },
           };
@@ -634,7 +614,6 @@ export function diaryService(deps: DiaryServiceDeps) {
         if (dates.length === 0 && targetDate) {
           dates.push(targetDate);
         }
-        await markCompletedDaysEdited(data, dates);
         return {
           status: "applied",
           affected: restored.map((entry) => entry.id),
@@ -653,15 +632,6 @@ export function diaryService(deps: DiaryServiceDeps) {
 }
 
 export type DiaryService = ReturnType<typeof diaryService>;
-
-async function markCompletedDaysEdited(data: DataAccess, dates: readonly string[]): Promise<void> {
-  for (const date of dates) {
-    const record = await data.days.get(date);
-    if (record?.completedAt && !record.editedAfterCompletion) {
-      await data.days.upsert(date, { editedAfterCompletion: true });
-    }
-  }
-}
 
 async function summariseDays(data: DataAccess, dates: readonly string[]) {
   const days = [];

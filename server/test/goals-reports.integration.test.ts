@@ -154,7 +154,6 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
       await eat(diary, "2026-09-05", 500);
       await eat(diary, "2026-09-05", 300);
       await eat(diary, "2026-09-06", 400);
-      ok(await diary.setDay({ idempotency_key: key(), date: "2026-09-10", completed: true }));
       const deleted = await eat(diary, "2026-09-12", 200);
       ok(
         await diary.deleteEntries({
@@ -165,9 +164,9 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
       ok(await diary.setDay({ idempotency_key: key(), date: "2026-09-14", water_ml: 500 }));
       expect(await goals.impact("2026-09-01")).toEqual({
         ok: true,
-        value: { effective_from: "2026-09-01", logged_days: 3 },
+        value: { effective_from: "2026-09-01", logged_days: 2 },
       });
-      expect(ok(await goals.impact("2026-09-06")).logged_days).toBe(2);
+      expect(ok(await goals.impact("2026-09-06")).logged_days).toBe(1);
       expect(ok(await goals.impact("2099-01-01")).logged_days).toBe(0);
       expect(await goals.impact("2026-9-1")).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     });
@@ -192,7 +191,7 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
       await eat(diary, "2026-08-05", 100, true);
       await eat(diary, "2026-08-06", 2100);
       await eat(diary, "2026-08-06", 100, true);
-      ok(await diary.setDay({ idempotency_key: key(), date: "2026-08-08", completed: true }));
+      ok(await diary.setDay({ idempotency_key: key(), date: "2026-08-08", water_ml: 500 }));
       return { goals, reports };
     };
 
@@ -209,18 +208,17 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
         ["2026-08-05", "indeterminate"],
         ["2026-08-06", "over"],
         ["2026-08-07", "not_logged"],
-        ["2026-08-08", "within"],
+        ["2026-08-08", "not_logged"],
       ]);
       expect(result.stats).toMatchObject({
         days: 9,
-        logged_days: 6,
-        completed_days: 1,
+        logged_days: 5,
         adherence: {
-          days_with_goal: 6,
-          days_within_goal: 3,
+          days_with_goal: 5,
+          days_within_goal: 2,
           days_over_goal: 2,
           days_indeterminate: 1,
-          percent: 60,
+          percent: 50,
         },
       });
       expect(result.days[5]).toMatchObject({
@@ -268,10 +266,10 @@ describe.skipIf(!testDatabaseKind)(`goals and reports (${testDatabaseKind})`, ()
         ["2026-08-05", 2500, "indeterminate"],
         ["2026-08-06", 2500, "indeterminate"],
         ["2026-08-07", 2500, "not_logged"],
-        ["2026-08-08", 2500, "within"],
+        ["2026-08-08", 2500, "not_logged"],
       ]);
       expect(result.stats.adherence).toMatchObject({
-        days_within_goal: 4,
+        days_within_goal: 3,
         days_over_goal: 0,
         days_indeterminate: 2,
       });

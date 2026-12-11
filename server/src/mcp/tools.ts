@@ -158,7 +158,7 @@ export const DIARY_TOOLS: DiaryTool[] = [
       return result.ok ? { ok: true, value: getSummary.outputSchema.parse(result.value) } : result;
     },
     summary: (r) =>
-      `${r.from} to ${r.to} (${r.time_zone}): ${r.stats.logged_days} logged and ${r.stats.completed_days} completed of ${r.stats.days} days.`,
+      `${r.from} to ${r.to} (${r.time_zone}): ${r.stats.logged_days} of ${r.stats.days} days logged.`,
   }),
 ];
 

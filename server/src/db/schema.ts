@@ -510,8 +510,9 @@ export const goals = pgTable(
   ],
 );
 
-// Per-day water, exercise, notes, and completion. Editing a completed day keeps the completion and
-// sets edited_after_completion (SDD 14).
+// Per-day water, exercise, and notes. completed_at and edited_after_completion are history: the
+// diary no longer sets them (SDD 14), the account export includes them, and the retired Health
+// shortcut claim still reads completed_at.
 export const dayRecords = pgTable(
   "day_records",
   {

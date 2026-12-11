@@ -140,22 +140,18 @@ async function readDayWith<X>(
         }
       : null,
     notes: record?.notes ?? null,
-    completed: record?.completedAt != null,
-    edited_after_completion: record?.editedAfterCompletion ?? false,
   };
   return { ok: true, value: { day, extra: more } };
 }
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
-// The days of a month (YYYY-MM) with entries or a completion, for the web's date picker. Years
+// The days of a month (YYYY-MM) with entries, for the web's date picker. Years
 // 0001 to 9999.
 export async function readCalendar(
   deps: Pick<DiaryReadDeps, "db" | "scope">,
   month: string,
-): Promise<
-  Result<{ month: string; days: { date: string; entries: number; completed: boolean }[] }, DiaryError>
-> {
+): Promise<Result<{ month: string; days: { date: string; entries: number }[] }, DiaryError>> {
   const match = MONTH.exec(month);
   const year = Number(match?.[1]);
   if (!match || year < 1) {
@@ -171,18 +167,11 @@ export async function readCalendar(
       ? `${match[1]}-12-31`
       : addDays(`${match[1]}-${String(Number(match[2]) + 1).padStart(2, "0")}-01`, -1);
   const data = dataFor(deps.db, deps.scope);
-  const [entries, records] = await Promise.all([
-    data.entries.listForDates(from, to),
-    data.days.listForDates(from, to),
-  ]);
-  const days = new Map<string, { date: string; entries: number; completed: boolean }>();
-  const day = (date: string) => days.get(date) ?? { date, entries: 0, completed: false };
+  const entries = await data.entries.listForDates(from, to);
+  const days = new Map<string, { date: string; entries: number }>();
   for (const entry of entries) {
-    const current = day(entry.localDate);
+    const current = days.get(entry.localDate) ?? { date: entry.localDate, entries: 0 };
     days.set(entry.localDate, { ...current, entries: current.entries + 1 });
-  }
-  for (const record of records) {
-    if (record.completedAt) days.set(record.localDate, { ...day(record.localDate), completed: true });
   }
   return {
     ok: true,

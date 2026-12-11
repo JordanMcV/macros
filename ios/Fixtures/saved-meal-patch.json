@@ -1,12 +1,12 @@
 {
-  "saved_meal_id": "a567c1c1-85b4-4c91-aaa3-38f909eeca3f",
+  "saved_meal_id": "4833cfd7-727a-4207-81b6-87eda6c457ca",
   "name": "Porridge with rye",
   "version": 2,
   "items": [
     {
-      "item_id": "90546786-b2af-43eb-b7dd-09d26c59a3a8",
+      "item_id": "82404d72-7d8b-46f9-976d-380864e03bc1",
       "position": 0,
-      "food_id": "3c2578ab-0ebe-49e4-b617-5cfdd3dd1821",
+      "food_id": "3e3c6ab0-b932-439d-aecc-876f03bbeb3e",
       "food_label": "Low fat milk",
       "serving_label": null,
       "quantity": {
@@ -35,13 +35,13 @@
       }
     },
     {
-      "item_id": "a627d06b-f2fe-4f28-8df1-84fa1f161516",
+      "item_id": "174f74b6-94ed-4b53-8cff-6561846f1485",
       "position": 1,
-      "food_id": "80d20762-da21-43a5-87b3-97f102952559",
+      "food_id": "8ee9fe84-f301-4054-a161-47584857185b",
       "food_label": "Seeded rye, Village Bakery",
       "serving_label": "1 slice",
       "quantity": {
-        "serving_id": "3f1644af-64f2-460d-8dd8-15a0f69b758d",
+        "serving_id": "13f775e7-6cfb-4a9d-a20c-67aaf307e29d",
         "count": 1
       },
       "food_revision": "17df2d3d64862ef709f80daaa46d7a67",
@@ -51,7 +51,7 @@
         "basis": "mass",
         "amount": 30,
         "via": "serving",
-        "serving_id": "3f1644af-64f2-460d-8dd8-15a0f69b758d",
+        "serving_id": "13f775e7-6cfb-4a9d-a20c-67aaf307e29d",
         "grams_per_ml": null
       },
       "nutrients": {
@@ -117,6 +117,6 @@
     }
   },
   "loggable": true,
-  "created_at": "2026-12-09T22:11:59.228Z",
-  "updated_at": "2026-12-09T22:11:59.238Z"
+  "created_at": "2026-12-11T11:12:57.759Z",
+  "updated_at": "2026-12-11T11:12:57.769Z"
 }

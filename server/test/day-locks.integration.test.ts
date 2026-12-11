@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { dayRecords, foods, user } from "../src/db/schema.ts";
+import { foods, user } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { dataFor, type UserScope } from "../src/repository/index.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -105,27 +105,6 @@ describe.skipIf(testDatabaseKind !== "postgres")("day locks under contention (po
     expect(deleted.ok && deleted.value.days.map((day) => [day.date, day.totals.entries])).toEqual([
       ["2026-07-02", 0],
     ]);
-  });
-
-  it("a write waits for a reopen, then does not flag the day as edited after completion", async () => {
-    const date = "2026-07-03";
-    const completed = await diary().setDay({ idempotency_key: key(), date, completed: true });
-    expect(completed.ok).toBe(true);
-    const reopen = holding(async (data) => {
-      await data.days.lock([date]);
-      await data.days.upsert(date, { completedAt: null, editedAfterCompletion: false });
-    });
-    await reopen.holdingLocks;
-    const editing = diary().setDay({ idempotency_key: key(), date, water_ml: 500 });
-    await competitorWaiting();
-    reopen.release();
-    await reopen.done;
-    expect(await editing).toMatchObject({
-      ok: true,
-      value: { completed: false, edited_after_completion: false },
-    });
-    const [record] = await database.db.select().from(dayRecords).where(eq(dayRecords.localDate, date));
-    expect(record).toMatchObject({ waterMl: 500, completedAt: null, editedAfterCompletion: false });
   });
 
   it("two logs to one day with different keys each see the other in their totals, in order", async () => {

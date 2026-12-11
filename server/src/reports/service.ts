@@ -7,6 +7,7 @@ import {
   getSummary,
   goalForDate,
   isLogged,
+  localDate,
   mcpSchemas,
   type PeriodDay,
   periodStats,
@@ -86,19 +87,18 @@ export function reportService(deps: ReportServiceDeps) {
       for (const entry of entries) {
         byDate.set(entry.localDate, [...(byDate.get(entry.localDate) ?? []), entry]);
       }
-      const recordByDate = new Map(records.map((record) => [record.localDate, record]));
+      const exerciseByDate = new Map(records.map((record) => [record.localDate, record.exerciseKcal]));
       const metricsByDate = new Map(metricRows.map((row) => [row.localDate, row]));
 
       const days: PeriodDay[] = [];
       // By count, not by date comparison: the day after 9999-12-31 does not exist.
       for (let index = 0; index < dayCount(from.value.date, to.value.date); index += 1) {
         const date = addDays(from.value.date, index);
-        const record = recordByDate.get(date);
         days.push({
           date,
           totals: sumNutrients((byDate.get(date) ?? []).map(nutrientsOf)),
-          completed: Boolean(record?.completedAt),
-          exercise_kcal: effectiveExercise(record?.exerciseKcal, metricsByDate.get(date)?.activeKcal).kcal,
+          exercise_kcal: effectiveExercise(exerciseByDate.get(date), metricsByDate.get(date)?.activeKcal)
+            .kcal,
         });
       }
 
@@ -112,13 +112,12 @@ export function reportService(deps: ReportServiceDeps) {
           days: days.map((day) => ({
             date: day.date,
             totals: presentTotals(day.totals),
-            completed: day.completed,
             exercise_kcal: day.exercise_kcal,
             logged: isLogged(day),
             goal: goalValues(goalForDate(goals, day.date)),
             adherence: dayAdherence(day, goals),
           })),
-          stats: periodStats(from.value.date, to.value.date, days, goals),
+          stats: periodStats(from.value.date, to.value.date, days, goals, localDate(now, zone)),
           goal: goalOnTo
             ? (goals.find((row) => row.effective_from === goalOnTo.effective_from) ?? null)
             : null,

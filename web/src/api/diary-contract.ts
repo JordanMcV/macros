@@ -74,11 +74,11 @@ export type Food = Output<typeof searchFoods>["foods"][number];
 // name, for example "Claude"; the day view shows "via Claude".
 export type Day = Output<typeof getDay>;
 
-// GET /api/diary/calendar?month=YYYY-MM -> the days of that month with entries or a completion,
-// for the date picker. Days with neither are left out.
+// GET /api/diary/calendar?month=YYYY-MM -> the days of that month with entries, for the date
+// picker. Days without entries are left out.
 export interface CalendarMonth {
   month: string;
-  days: { date: IsoDate; entries: number; completed: boolean }[];
+  days: { date: IsoDate; entries: number }[];
 }
 
 // --- Diary writes: POST, body = the tool input, response = the tool output ---
@@ -103,7 +103,7 @@ export type DeleteEntriesResult = Output<typeof deleteEntries>;
 export type CopyMealRequest = Input<typeof copyMeal>;
 export type CopyMealResult = Output<typeof copyMeal>;
 
-// POST /api/diary/set-day. Water, exercise, notes, completion. Not undoable.
+// POST /api/diary/set-day. Water, exercise, notes. Not undoable.
 export type SetDayRequest = Input<typeof setDay>;
 export type SetDayResult = Output<typeof setDay>;
 

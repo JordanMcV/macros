@@ -527,43 +527,24 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
   });
 
   describe("set_day", () => {
-    it("sets values, completes, and flags edits after completion", async () => {
+    it("sets values and keeps the ones it is not sent", async () => {
       const date = "2026-10-15";
       const set = output(
         setDay,
         await a.setDay({ idempotency_key: key(), date, water_ml: 1250, notes: "Long run" }),
       );
-      expect(set).toMatchObject({ water_ml: 1250, completed: false, edited_after_completion: false });
-      expect(output(setDay, await a.setDay({ idempotency_key: key(), date, completed: true }))).toMatchObject(
-        {
-          completed: true,
-          edited_after_completion: false,
-        },
-      );
+      expect(set).toMatchObject({ water_ml: 1250 });
+      expect(set).not.toHaveProperty("completed");
       expect(
         output(setDay, await a.setDay({ idempotency_key: key(), date, exercise_kcal: 300 })),
-      ).toMatchObject({
-        completed: true,
-        edited_after_completion: true,
-        exercise_kcal: 300,
-      });
+      ).toMatchObject({ water_ml: 1250, exercise_kcal: 300 });
       const [record] = await database.db.select().from(dayRecords).where(eq(dayRecords.localDate, date));
-      expect(record).toMatchObject({ notes: "Long run", waterMl: 1250 });
-      expect(
-        output(setDay, await a.setDay({ idempotency_key: key(), date, completed: false })),
-      ).toMatchObject({
-        completed: false,
-        edited_after_completion: false,
-      });
+      expect(record).toMatchObject({ notes: "Long run", waterMl: 1250, completedAt: null });
     });
 
-    it("flags a completed day when an entry changes", async () => {
-      const date = "2026-10-16";
-      output(setDay, await a.setDay({ idempotency_key: key(), date, completed: true }));
-      output(logFoods, await logBread(date));
-      const [record] = await database.db.select().from(dayRecords).where(eq(dayRecords.localDate, date));
-      expect(record).toMatchObject({ editedAfterCompletion: true });
-      expect(record?.completedAt).not.toBeNull();
+    it("refuses completion, which the diary no longer has", async () => {
+      const result = await a.setDay({ idempotency_key: key(), date: "2026-10-16", completed: true } as never);
+      expect(result).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     });
 
     it("counts exercise in remaining energy", async () => {

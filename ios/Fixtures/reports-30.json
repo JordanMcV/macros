@@ -46,7 +46,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -100,7 +99,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -154,7 +152,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -208,7 +205,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -262,7 +258,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -316,7 +311,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -370,7 +364,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -424,7 +417,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -478,7 +470,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -532,7 +523,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -586,7 +576,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -640,7 +629,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -694,7 +682,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -748,7 +735,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -802,7 +788,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -856,7 +841,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -910,7 +894,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -964,7 +947,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1018,7 +1000,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1072,7 +1053,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1126,7 +1106,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1180,7 +1159,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1234,7 +1212,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1288,7 +1265,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1342,7 +1318,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1396,7 +1371,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1450,7 +1424,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1507,7 +1480,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 350,
       "logged": true,
       "goal": {
@@ -1561,7 +1533,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": false,
       "goal": {
@@ -1615,7 +1586,6 @@
           }
         }
       },
-      "completed": false,
       "exercise_kcal": 0,
       "logged": true,
       "goal": {
@@ -1630,7 +1600,6 @@
   "stats": {
     "days": 30,
     "logged_days": 2,
-    "completed_days": 0,
     "averages": {
       "energy_kcal": {
         "value": 648,

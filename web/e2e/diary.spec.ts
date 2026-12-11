@@ -165,12 +165,10 @@ test("copies lunch to tomorrow", async () => {
   await expect(page).toHaveURL(day(today));
 });
 
-test("adds water and completes the day", async () => {
+test("adds water", async () => {
   await page.getByRole("button", { name: "+ 250 ml water" }).click();
   await expect(toast()).toHaveText("Water 250 ml.");
-  await page.getByRole("button", { name: "Complete diary" }).click();
-  await expect(page.getByText("Diary complete", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reopen diary" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Complete diary" })).toHaveCount(0);
 });
 
 test("creates a custom food and logs it", async () => {
@@ -206,17 +204,16 @@ test("sets a goal and sees what remains", async () => {
   await expect(summary).toContainText("kcal left");
 });
 
-test("reports the last 7 days with today logged and complete", async () => {
+test("reports the last 7 days with today as the only logged day", async () => {
   await page.goto(`${E2E.publicOrigin}/reports`);
   const summary = page.getByRole("region", { name: "Period summary" });
   await expect(summary).toContainText("1 logged");
-  await expect(summary).toContainText("1 completed");
   await expect(summary).toContainText("6 not logged");
   await expect(summary).toContainText("1,168");
   await page.getByText("Daily values").click();
   const todayRow = page.getByRole("table", { name: "Daily energy" }).getByRole("row").last();
   await expect(todayRow).toContainText("1,168");
-  await expect(todayRow).toContainText("at or under goal, complete");
+  await expect(todayRow).toContainText("so far");
 });
 
 test("shows the same day through the MCP get_day tool as on the web", async ({ playwright }) => {

@@ -5,7 +5,7 @@
     "brand": "Village Bakery",
     "source": "custom",
     "barcode": "5012345678900",
-    "food_id": "80d20762-da21-43a5-87b3-97f102952559",
+    "food_id": "8ee9fe84-f301-4054-a161-47584857185b",
     "per_100": {
       "fat_g": 3.2,
       "salt_g": null,
@@ -22,7 +22,7 @@
         "ml": null,
         "grams": 30,
         "label": "1 slice",
-        "serving_id": "3f1644af-64f2-460d-8dd8-15a0f69b758d"
+        "serving_id": "13f775e7-6cfb-4a9d-a20c-67aaf307e29d"
       }
     ],
     "preparation": "as_sold",
@@ -36,5 +36,5 @@
     "source_revision": null
   },
   "warnings": [],
-  "operation_id": "b3eff054-4fa9-4dfc-abf5-9b9ce35ecd08"
+  "operation_id": "b62ba26f-bcb4-4297-8007-49a84ec2f7d6"
 }

@@ -9,17 +9,11 @@ import { type ChartBar, dailyBars, segmentsOf, weeklyBars } from "./Reports.tsx"
 
 const GOAL_VALUES = { energy_kcal: 2200, protein_g: 160, carbohydrate_g: 220, fat_g: 70 };
 
-function reportDay(
-  date: string,
-  energy: number | null,
-  adherence: DayAdherence,
-  completed = true,
-): ReportDay {
+function reportDay(date: string, energy: number | null, adherence: DayAdherence): ReportDay {
   const logged = adherence !== "not_logged";
   return {
     date,
     logged,
-    completed: logged && completed,
     exercise_kcal: 0,
     goal: GOAL_VALUES,
     adherence,
@@ -51,12 +45,11 @@ const REPORT: Report = {
     reportDay(addDays(TODAY, -3), null, "not_logged"),
     reportDay(addDays(TODAY, -2), null, "indeterminate"),
     reportDay(addDays(TODAY, -1), 2260, "over"),
-    reportDay(TODAY, 1450, "within", false),
+    reportDay(TODAY, 1450, "within"),
   ],
   stats: {
     days: 7,
     logged_days: 6,
-    completed_days: 5,
     averages: Object.fromEntries(
       NUTRIENT_KEYS.map((key) => [
         key,
@@ -93,7 +86,7 @@ const QUARTER: Report = {
   days: Array.from({ length: 90 }, (_, index) => {
     const date = addDays(TODAY, index - 89);
     if (index < 10) return { ...reportDay(date, 1900, "no_goal"), goal: null };
-    if (index === 89) return reportDay(date, 1450, "within", false);
+    if (index === 89) return reportDay(date, 1450, "within");
     if (index % 9 === 0) return reportDay(date, null, "not_logged");
     return reportDay(date, index % 3 === 1 ? 2400 : 2000, index % 3 === 1 ? "over" : "within");
   }),
@@ -118,7 +111,7 @@ describe("reports", () => {
     expect(summary).toHaveTextContent("At or under goal3of 5 days");
     expect(summary).not.toHaveTextContent("≥");
     expect(summary).toHaveTextContent("6 logged");
-    expect(summary).toHaveTextContent("5 completed");
+    expect(summary).not.toHaveTextContent("completed");
     expect(summary).toHaveTextContent("1 not logged");
     expect(summary).toHaveTextContent("1 with unknown energy");
     expect(screen.getByRole("radio", { name: "7 days" })).toBeChecked();
@@ -134,12 +127,12 @@ describe("reports", () => {
       .map((row) => row.textContent);
     expect(rows).toEqual([
       "DayEnergyGoalStatus",
-      "Tue 20 Oct2,1402,200at or under goal, complete",
-      "Wed 21 Oct2,3102,200over goal, complete",
-      "Thu 22 Oct1,9802,200at or under goal, complete",
+      "Tue 20 Oct2,1402,200at or under goal",
+      "Wed 21 Oct2,3102,200over goal",
+      "Thu 22 Oct1,9802,200at or under goal",
       "Fri 23 Oct–2,200not logged",
-      "Sat 24 Octat least 1,9002,200some energy unknown, complete",
-      "Sun 25 Oct2,2602,200over goal, complete",
+      "Sat 24 Octat least 1,9002,200some energy unknown",
+      "Sun 25 Oct2,2602,200over goal",
       "Mon 26 Oct1,4502,200so far",
     ]);
     expect(screen.getByText("Goal 2,200 kcal")).toBeInTheDocument();
@@ -294,12 +287,12 @@ describe("energy chart arithmetic", () => {
     ]);
   });
 
-  it("leaves today out of its group's average until its diary is complete", () => {
+  it("leaves today out of its group's average unless it is the group's only logged day", () => {
     const days = QUARTER.days.slice(-7);
     const [week] = weeklyBars(days, TODAY);
     expect(week?.energy).toBeCloseTo(12800 / 6);
-    const completed = days.map((day) => (day.date === TODAY ? { ...day, completed: true } : day));
-    expect(weeklyBars(completed, TODAY)[0]?.energy).toBeCloseTo(14250 / 7);
+    const onlyToday = days.map((day) => (day.date === TODAY ? day : reportDay(day.date, null, "not_logged")));
+    expect(weeklyBars(onlyToday, TODAY)[0]?.energy).toBe(1450);
   });
 
   it("compares a day with its goal plus exercise", () => {

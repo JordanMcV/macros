@@ -12,7 +12,6 @@ export type MacroKey = keyof typeof KCAL_PER_GRAM;
 export interface PeriodDay {
   date: string;
   totals: Totals;
-  completed: boolean;
   exercise_kcal: number;
 }
 
@@ -25,7 +24,6 @@ export interface PeriodAverage {
 export interface PeriodStats {
   days: number;
   logged_days: number;
-  completed_days: number;
   averages: Record<NutrientKey, PeriodAverage> | null;
   adherence: Adherence;
   macro_split: MacroSplit | null;
@@ -49,14 +47,15 @@ export interface MacroSplit {
   shares: Record<MacroKey, { kcal: number; percent: number }> | null;
 }
 
-// A day counts as logged when it has an entry or is marked complete; a completed empty day is a real
-// zero. Averages, adherence, and the macro split use logged days only and unrounded values; the
-// result is rounded once. Days omitted from `days` are not logged.
+// A day counts as logged when it has at least one entry. Averages, adherence, and the macro split
+// leave out `today`, the day in progress, unless it is the only logged day. They use unrounded
+// values; the result is rounded once. Days omitted from `days` are not logged.
 export function periodStats(
   from: string,
   to: string,
   days: readonly PeriodDay[],
   goals: readonly Goal[],
+  today: string,
 ): PeriodStats {
   const span = dayCount(from, to);
   const seen = new Set<string>();
@@ -68,21 +67,22 @@ export function periodStats(
   }
 
   const logged = days.filter(isLogged);
-  const sum = mergeTotals(logged.map((day) => day.totals));
+  const settled = logged.filter((day) => day.date !== today);
+  const pool = settled.length > 0 ? settled : logged;
+  const sum = mergeTotals(pool.map((day) => day.totals));
   return {
     days: span,
     logged_days: logged.length,
-    completed_days: days.filter((day) => day.completed).length,
-    averages: averages(logged, sum),
-    adherence: adherence(logged, goals),
-    macro_split: logged.length === 0 ? null : macroSplit(sum),
+    averages: averages(pool, sum),
+    adherence: adherence(pool, goals),
+    macro_split: pool.length === 0 ? null : macroSplit(sum),
   };
 }
 
 export type DayAdherence = "within" | "over" | "indeterminate" | "no_goal" | "not_logged";
 
-export function isLogged(day: Pick<PeriodDay, "totals" | "completed">): boolean {
-  return day.totals.entries > 0 || day.completed;
+export function isLogged(day: Pick<PeriodDay, "totals">): boolean {
+  return day.totals.entries > 0;
 }
 
 // One day against the energy goal in force on it, at full precision: over when the known food
