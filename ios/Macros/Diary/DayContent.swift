@@ -41,16 +41,6 @@ struct DayContent: View {
         }
         .mealActionSheets($mealAction)
         .navigationDestination(isPresented: $showsGoals) { GoalsScreen() }
-        .confirmationDialog(
-            deleting.map { "Delete \($0.foodLabel)?" } ?? "Delete entry?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible,
-            presenting: deleting
-        ) { entry in
-            Button("Delete", role: .destructive) { delete(entry) }
-        } message: { _ in
-            Text("You can undo this afterwards.")
-        }
     }
 
     private func delete(_ entry: Entry) {
@@ -78,7 +68,8 @@ struct DayContent: View {
                 MealSectionView(
                     day: day, meal: meal,
                     onEdit: { editing = $0 },
-                    onDelete: { deleting = $0 },
+                    deleting: $deleting,
+                    onDelete: delete,
                     rowFrames: rowFrames,
                     onAction: { mealAction = MealActionTarget(day: day, meal: meal, action: $0) },
                     onAdd: { store.addTarget = AddTarget(date: day.date, meal: meal) })
@@ -179,6 +170,7 @@ struct MealSectionView: View {
     let day: Day
     let meal: Meal
     let onEdit: (Entry) -> Void
+    @Binding var deleting: Entry?
     let onDelete: (Entry) -> Void
     let rowFrames: RowFrames
     let onAction: (MealAction) -> Void
@@ -194,8 +186,21 @@ struct MealSectionView: View {
                     .accessibilityHint("Edits the entry")
                     // Not role .destructive: that removes the row before the dialog is answered.
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button { onDelete(entry) } label: { Label("Delete", systemImage: "trash") }
+                        Button { deleting = entry } label: { Label("Delete", systemImage: "trash") }
                             .tint(Color.destructive)
+                    }
+                    // On the row, so the dialog points at the entry. On the list it pointed at the
+                    // list's frame, which moved with the scroll position.
+                    .confirmationDialog(
+                        "Delete \(entry.foodLabel)?",
+                        isPresented: Binding(
+                            get: { deleting?.entryId == entry.entryId },
+                            set: { if !$0, deleting?.entryId == entry.entryId { deleting = nil } }),
+                        titleVisibility: .visible
+                    ) {
+                        Button("Delete", role: .destructive) { onDelete(entry) }
+                    } message: {
+                        Text("You can undo this afterwards.")
                     }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         rowFrames.frames[entry.entryId] = $0
