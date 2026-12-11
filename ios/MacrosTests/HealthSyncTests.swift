@@ -89,6 +89,9 @@ actor StubAPI: MacrosAPI {
     func searchFoods(_ text: String) async throws -> [Food] { [] }
     func recentFoods() async throws -> [RecentFood] { [] }
     func frequentFoods() async throws -> [RecentFood] { [] }
+    func foodPairings(foodId: String, date: IsoDate, meal: Meal) async throws -> FoodPairings {
+        FoodPairings(slots: 0, foods: [])
+    }
     func myFoods() async throws -> [Food] { [] }
     func savedMeals() async throws -> [SavedMeal] { [] }
 }

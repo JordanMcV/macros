@@ -80,12 +80,12 @@
     {
       "meal": "breakfast",
       "client": "ios",
-      "food_id": "bea805ca-dbd9-4d81-9555-c13071ca64ba",
+      "food_id": "c5afe799-a730-45df-bb4c-abf194f8787f",
       "version": 1,
-      "entry_id": "e9328324-da6d-4a53-96ac-570e7e38915e",
+      "entry_id": "e5083207-109b-4a87-b8e0-2bcda61f3eed",
       "quantity": {
         "count": 2,
-        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389"
+        "serving_id": "dad9763c-e775-421a-b588-0c9b4ae2043f"
       },
       "nutrients": {
         "fat_g": 2.6,
@@ -102,20 +102,20 @@
         "via": "serving",
         "basis": "mass",
         "amount": 80,
-        "serving_id": "b414a933-db37-43e7-b482-929bb87f1389",
+        "serving_id": "dad9763c-e775-421a-b588-0c9b4ae2043f",
         "grams_per_ml": null
       },
       "food_label": "Wholemeal bread, Brennans",
       "serving_label": "1 slice (40 g)",
       "revision_changed": false,
-      "saved_meal_item_id": "7d842dcd-a0ac-47c2-a078-dc59d4a25a66"
+      "saved_meal_item_id": "03ce9154-5a70-486c-be63-3731aa3b217e"
     },
     {
       "meal": "breakfast",
       "client": "ios",
-      "food_id": "3e3c6ab0-b932-439d-aecc-876f03bbeb3e",
+      "food_id": "1f3b83a9-4176-40bd-8924-8e4171e46fa4",
       "version": 1,
-      "entry_id": "5d19c55a-0488-41aa-b970-13d95d11592d",
+      "entry_id": "803b15f0-5d50-4f03-ab36-f9069b6c89c2",
       "quantity": {
         "millilitres": 200
       },
@@ -140,12 +140,12 @@
       "food_label": "Low fat milk",
       "serving_label": null,
       "revision_changed": false,
-      "saved_meal_item_id": "e41054d1-8ec0-4305-abe8-5c4b63924019"
+      "saved_meal_item_id": "5a79b1f8-873a-4771-8dc5-1f199dfdac22"
     }
   ],
   "time_zone": "Europe/London",
-  "operation_id": "57c9b74d-ef0b-4879-adaa-7c5945a047c0",
+  "operation_id": "abba464a-5f94-4e69-ada0-7ca56dc934f9",
   "changed_items": [],
-  "saved_meal_id": "cf8af298-21c5-4904-b94f-c36ced93d6bd",
+  "saved_meal_id": "efc53c5c-f109-4661-b346-66e948ddf347",
   "saved_meal_version": 1
 }

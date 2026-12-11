@@ -80,9 +80,9 @@
     {
       "meal": "dinner",
       "client": "ios",
-      "food_id": "3e3c6ab0-b932-439d-aecc-876f03bbeb3e",
+      "food_id": "1f3b83a9-4176-40bd-8924-8e4171e46fa4",
       "version": 2,
-      "entry_id": "3af29c45-6242-4cd4-bccb-54d0f79a5bfb",
+      "entry_id": "448b8e25-b25f-4a30-a679-a303ca05e95d",
       "quantity": {
         "millilitres": 300
       },
@@ -109,5 +109,5 @@
     }
   ],
   "time_zone": "Europe/London",
-  "operation_id": "e74c95ce-7af6-4880-af97-9fbe190b2b5e"
+  "operation_id": "5db8e594-45c6-41ad-9d16-46fe2cb57334"
 }

@@ -78,6 +78,7 @@ protocol MacrosAPI: Sendable {
     func searchFoods(_ text: String) async throws -> [Food]
     func recentFoods() async throws -> [RecentFood]
     func frequentFoods() async throws -> [RecentFood]
+    func foodPairings(foodId: String, date: IsoDate, meal: Meal) async throws -> FoodPairings
     func myFoods() async throws -> [Food]
     func savedMeals() async throws -> [SavedMeal]
 
@@ -193,6 +194,10 @@ final class LiveAPI: MacrosAPI {
     func frequentFoods() async throws -> [RecentFood] {
         let result: RecentFoods = try await get("/api/foods/frequent?limit=30")
         return result.foods
+    }
+
+    func foodPairings(foodId: String, date: IsoDate, meal: Meal) async throws -> FoodPairings {
+        try await get("/api/foods/pairings?food_id=\(foodId)&date=\(date)&meal=\(meal.rawValue)")
     }
 
     func myFoods() async throws -> [Food] {

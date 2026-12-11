@@ -27,6 +27,7 @@ describe("create a food", () => {
         warnings: [{ code: "sugars_above_carbohydrate", nutrient: "sugars_g", value: 12, limit: 10 }],
       }),
       "GET /api/foods/mine": json({ foods: [MINE] }),
+      "GET /api/foods/pairings": json({ slots: 0, foods: [] }),
     });
     const { user, router } = renderApp(`/foods/new?date=${TODAY}&meal=lunch`);
 

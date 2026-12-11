@@ -295,6 +295,7 @@ export function SelectedFood({
   last,
   barcodeMatch = false,
   onClose,
+  below,
   children,
 }: {
   food: Food;
@@ -302,6 +303,8 @@ export function SelectedFood({
   // The food was found by a scanned barcode.
   barcodeMatch?: boolean;
   onClose: () => void;
+  // Shown under the nutrition, such as the foods often eaten with this one.
+  below?: ReactNode;
   // The pinned action: it gets the quantity and nutrients, or null while the amount is not valid.
   children: (choice: Choice) => ReactNode;
 }) {
@@ -345,6 +348,7 @@ export function SelectedFood({
           {food.quality_notes.join(" · ")}
         </p>
       )}
+      {below}
     </Sheet>
   );
 }

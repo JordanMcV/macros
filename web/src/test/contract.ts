@@ -70,6 +70,10 @@ const frequent = z.object({
   foods: z.array(recentRow.extend({ times_logged: z.number().int().positive() })),
 });
 const mine = z.object({ foods: z.array(food) });
+const pairings = z.object({
+  slots: z.number().int().nonnegative(),
+  foods: z.array(z.object({ food, last_quantity: quantity, times_paired: z.number().int().min(2) })),
+});
 const impact = z.object({ effective_from: isoDate, logged_days: z.number().int().nonnegative() });
 
 // The response schemas by name, for the server's route tests (server/test/*-api.integration.test.ts).
@@ -80,6 +84,7 @@ export const contract = {
   recent,
   frequent,
   mine,
+  pairings,
   createFood: createFood.outputSchema,
   goals,
   impact,
@@ -125,6 +130,7 @@ export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/foods\/recent$/, response: recent },
   { method: "GET", path: /^\/api\/foods\/frequent$/, response: frequent },
   { method: "GET", path: /^\/api\/foods\/mine$/, response: mine },
+  { method: "GET", path: /^\/api\/foods\/pairings$/, response: pairings },
   write("/api/foods", createFood),
   { method: "GET", path: /^\/api\/saved-meals$/, response: listSavedMeals.outputSchema },
   { method: "GET", path: SAVED_MEAL, response: getSavedMeal.outputSchema },

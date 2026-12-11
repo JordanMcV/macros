@@ -56,6 +56,8 @@ struct FoodServingSheet: View {
     @State private var error: String?
     @State private var sending = false
     @State private var retry = WriteRetry<LogFoodsRequest>()
+    @State private var pairing = PairingChoice()
+    @State private var changing: PairedFood?
 
     init(listed: ListedFood, target: AddTarget, choosesMeal: Bool = false, onLogged: @escaping () -> Void) {
         self.listed = listed
@@ -137,6 +139,9 @@ struct FoodServingSheet: View {
                         Label(food.qualityNotes.joined(separator: " · "), systemImage: "exclamationmark.triangle")
                     }
                 }
+                if case .log = purpose {
+                    PairingsSection(choice: $pairing) { changing = $0 }
+                }
                 if let error {
                     Section { Text(error).foregroundStyle(Color.destructive) }
                 }
@@ -167,6 +172,22 @@ struct FoodServingSheet: View {
             }
         }
         .presentationDetents([.height(600), .large])
+        // A new meal has other foods in it, so its pairings differ; ticks start again at once, so Add
+        // cannot send the last meal's ticks while the new ones load.
+        .task(id: meal) {
+            guard case .log = purpose else { return }
+            pairing = PairingChoice()
+            let pairings = try? await store.api.foodPairings(foodId: food.foodId, date: target.date, meal: meal)
+            guard !Task.isCancelled else { return }
+            pairing = PairingChoice(pairings: pairings)
+        }
+        .sheet(item: $changing) { paired in
+            FoodServingSheet(
+                listed: ListedFood(food: paired.food, last: pairing.quantity(paired)), actionLabel: "Use this amount"
+            ) { quantity in
+                pairing.ticked[paired.food.foodId] = quantity
+            }
+        }
         .onAppear {
             let start = FoodUnit.start(for: food, last: listed.last, keepsUnit: keepsUnit)
             unit = start.0
@@ -182,13 +203,16 @@ struct FoodServingSheet: View {
     }
 
     private var logLabel: String {
+        let extra = pairing.ticked.count
         let base: String =
             switch purpose {
-            case .log: "Add to \(meal.lowercased)"
+            case .log: extra == 0 ? "Add to \(meal.lowercased)" : "Add \(extra + 1) foods to \(meal.lowercased)"
             case .pick(let label, _): label
             }
         guard case .success(let (_, nutrients)) = choice, let energy = nutrients.energyKcal else { return base }
-        return "\(base) · \(Format.kcal(energy)) kcal"
+        guard extra > 0 else { return "\(base) · \(Format.kcal(energy)) kcal" }
+        guard let more = pairing.tickedEnergy else { return base }
+        return "\(base) · \(Format.kcal(energy + more)) kcal"
     }
 
     // A new unit starts at 1 serving or 100 g or ml.
@@ -220,15 +244,17 @@ struct FoodServingSheet: View {
         let name = food.name
         let meal = meal
         let mealName = meal.lowercased
+        let paired = pairing.items
+        let added = paired.isEmpty ? name : "\(name) and \(paired.count) more"
         let body = retry.request(
             for: LogFoodsRequest(
                 date: target.date, meal: meal,
-                items: [LogFoodItem(foodId: food.foodId, foodRevision: food.foodRevision, quantity: quantity)]))
+                items: [LogFoodItem(foodId: food.foodId, foodRevision: food.foodRevision, quantity: quantity)] + paired))
         Task {
             error = await store.write([target.date], message: { result in
                 result.items.contains { $0.revisionChanged == true }
-                    ? "Added \(name) to \(mealName). Its values changed since the search."
-                    : "Added \(name) to \(mealName)."
+                    ? "Added \(added) to \(mealName). Some values changed since the search."
+                    : "Added \(added) to \(mealName)."
             }) {
                 try await retry.send(body, store.api.logFoods)
             }

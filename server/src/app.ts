@@ -80,6 +80,7 @@ export const PUBLIC_ROUTES = [
   "/api/foods/recent",
   "/api/foods/frequent",
   "/api/foods/mine",
+  "/api/foods/pairings",
   "/api/saved-meals",
   "/api/saved-meals/",
   "/api/goals",

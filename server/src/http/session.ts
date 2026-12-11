@@ -35,7 +35,7 @@ const APP_TOKEN_ROUTES: [string, RegExp][] = [
     "POST",
     /^\/api\/diary\/(log-foods|log-saved-meal|quick-add|update-entry|delete-entries|copy-meal|set-day|undo)$/,
   ],
-  ["GET", /^\/api\/foods\/(search|recent|frequent|mine)$/],
+  ["GET", /^\/api\/foods\/(search|recent|frequent|mine|pairings)$/],
   ["POST", /^\/api\/foods$/],
   ["GET", /^\/api\/saved-meals$/],
   ["POST", /^\/api\/saved-meals$/],

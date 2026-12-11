@@ -172,6 +172,14 @@ export interface FrequentFoods {
   foods: (RecentFood & { times_logged: number })[];
 }
 
+// GET /api/foods/pairings?food_id=&date=&meal=. Foods logged in the same meal as food_id in at
+// least 2 meals dated in the 90 days up to date, most shared first, at most 5. Foods already in that
+// meal on that date are left out. A retired serving comes back as grams or millilitres. `slots` is how many meals had food_id; last_quantity is from the newest shared meal.
+export interface FoodPairings {
+  slots: number;
+  foods: { food: Food; last_quantity: Quantity; times_paired: number }[];
+}
+
 // GET /api/foods/mine. The user's custom foods, by name.
 export interface MyFoods {
   foods: Food[];

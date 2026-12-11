@@ -184,6 +184,14 @@ export interface FoodHistory {
 }
 
 export const HISTORY_DAYS = 90;
+export const PAIRING_MIN_SLOTS = 2;
+
+export interface FoodPairing {
+  food_id: string;
+  // Meals in the last HISTORY_DAYS with both foods.
+  shared: number;
+  last_entry_id: string;
+}
 
 export function historyFor(executor: Executor, scope: UserScope) {
   // Only foods the user can still see count, filtered before grouping and limiting, so a hidden food
@@ -246,6 +254,62 @@ export function historyFor(executor: Executor, scope: UserScope) {
           .orderBy(desc(lastAt), asc(diaryEntries.foodId))
           .limit(limit),
       );
+    },
+
+    // Foods often logged in the same meal on the same day as `foodId` in the HISTORY_DAYS up to `date`:
+    // at least PAIRING_MIN_SLOTS shared meals, most shared first, then most recent. Leaves out foods already in `meal` on `date`.
+    // `slots` is how many meals had `foodId`; `last_entry_id` is the paired food's entry in the newest
+    // shared meal, so its quantity is the usual one alongside.
+    async pairedWith(
+      foodId: string,
+      date: string,
+      meal: string,
+      limit: number,
+    ): Promise<{ slots: number; pairs: FoodPairing[] }> {
+      // By meal date, up to the target date: a back-filled or planned meal counts by the day it is for.
+      const window = sql`${diaryEntries.localDate} > ${date}::date - ${HISTORY_DAYS}::int
+        and ${diaryEntries.localDate} <= ${date}::date`;
+      const mine = sql`${diaryEntries.userId} = ${scope.userId} and ${diaryEntries.deletedAt} is null`;
+      // One row even with no pairs, so `slots` needs no second query.
+      const result = await executor.execute(sql`
+        with anchor as (
+          select distinct ${diaryEntries.localDate} as local_date, ${diaryEntries.meal} as meal
+          from ${diaryEntries}
+          where ${mine} and ${diaryEntries.foodId} = ${foodId} and ${window}
+        ),
+        pairs as (
+          select ${diaryEntries.foodId}::text as food_id,
+            count(distinct (anchor.local_date, anchor.meal))::int as shared,
+            (array_agg(${diaryEntries.id}::text order by anchor.local_date desc, ${diaryEntries.recordedAt} desc,
+              ${diaryEntries.id} desc))[1] as last_entry_id,
+            row_number() over (order by count(distinct (anchor.local_date, anchor.meal)) desc,
+              max(anchor.local_date) desc, max(${diaryEntries.recordedAt}) desc, ${diaryEntries.foodId}) as rank
+          from ${diaryEntries}
+          join anchor on anchor.local_date = ${diaryEntries.localDate} and anchor.meal = ${diaryEntries.meal}
+          join ${foods} on ${foods.id} = ${diaryEntries.foodId}
+          where ${mine} and ${diaryEntries.foodId} <> ${foodId} and ${foodVisible(scope)}
+            and ${diaryEntries.foodId} not in (
+              select ${diaryEntries.foodId} from ${diaryEntries}
+              where ${mine} and ${diaryEntries.localDate} = ${date} and ${diaryEntries.meal} = ${meal}
+                and ${diaryEntries.foodId} is not null)
+          group by ${diaryEntries.foodId}
+          having count(distinct (anchor.local_date, anchor.meal)) >= ${PAIRING_MIN_SLOTS}
+        )
+        select (select count(*) from anchor)::int as slots, pairs.food_id, pairs.shared, pairs.last_entry_id
+        from (select 1) as one
+        left join pairs on pairs.rank <= ${limit}
+        order by pairs.rank`);
+      const rows = (
+        result as unknown as {
+          rows: Array<{ slots: number; food_id: string | null; shared: number; last_entry_id: string }>;
+        }
+      ).rows;
+      return {
+        slots: Number(rows[0]?.slots ?? 0),
+        pairs: rows.flatMap(({ food_id, shared, last_entry_id }) =>
+          food_id === null ? [] : [{ food_id, shared: Number(shared), last_entry_id }],
+        ),
+      };
     },
 
     // Foods logged in the last HISTORY_DAYS, most often first.

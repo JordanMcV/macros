@@ -116,8 +116,8 @@ export function useDiaryWrite<B extends Keyed, R extends { operation_id: string 
       }
       onSuccess?.(result, body);
       await Promise.all(
-        [["diary"], ["reports"], ["foods", "recent"], ["foods", "frequent"]].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
+        [["diary"], ["reports"], ["foods", "recent"], ["foods", "frequent"], ["foods", "pairings"]].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
         ),
       );
     },

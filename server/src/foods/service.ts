@@ -4,6 +4,7 @@ import {
   createFood as createFoodTool,
   type DeclaredNutrients,
   deriveNutrients,
+  mcpSchemas,
   NUTRIENT_KEYS,
   type NutrientKey,
   type NutrientMeta,
@@ -20,7 +21,7 @@ import { z } from "zod";
 import { foodFingerprint } from "../diary/fingerprint.ts";
 import { nutrientsOf, quantityOf } from "../diary/present.ts";
 import { runOperation } from "../ledger/run.ts";
-import type { FoodHistory } from "../repository/diary.ts";
+import type { Entry, FoodHistory } from "../repository/diary.ts";
 import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
 import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
@@ -47,6 +48,14 @@ export interface RecentFood {
   last_logged_at: string;
 }
 export type FrequentFood = RecentFood & { times_logged: number };
+// One food often logged in the same meal as another, with its quantity from the newest shared meal.
+export interface PairedFood {
+  food: FoodOutput;
+  last_quantity: Quantity;
+  times_paired: number;
+}
+export const PAIRINGS_LIMIT = 5;
+const pairingsInput = z.object({ food_id: z.uuid(), date: mcpSchemas.isoDate, meal: mcpSchemas.meal });
 
 // Trigram candidates fetched before re-ranking; the result is cut to the request's limit after.
 export const SEARCH_CANDIDATES = 50;
@@ -157,6 +166,39 @@ export function foodService(deps: FoodServiceDeps) {
       };
     },
 
+    // The foods often eaten with food_id, for the food sheet's "Often eaten with". `slots` is how
+    // many meals in the window had food_id, so a client can say "6 of your last 8 times".
+    async pairings(raw: {
+      food_id: unknown;
+      date: unknown;
+      meal: unknown;
+    }): Promise<Result<{ slots: number; foods: PairedFood[] }, FoodError>> {
+      const parsed = pairingsInput.safeParse(raw);
+      if (!parsed.success) {
+        return invalid(z.prettifyError(parsed.error));
+      }
+      const { food_id, date, meal } = parsed.data;
+      const { slots, pairs } = await data.history.pairedWith(food_id, date, meal, PAIRINGS_LIMIT);
+      const foods = new Map(
+        (await data.foods.findMany(pairs.map((row) => row.food_id))).map((food) => [food.id, food]),
+      );
+      const entries = new Map(
+        (await data.entries.getMany(pairs.map((row) => row.last_entry_id))).map((entry) => [entry.id, entry]),
+      );
+      const visible = pairs.filter((row) => foods.has(row.food_id) && entries.has(row.last_entry_id));
+      const presented = await present(
+        visible.map((row) => foods.get(row.food_id) as Food),
+        await data.history.forFoods(visible.map((row) => row.food_id)),
+      );
+      const paired = visible.flatMap((row, index) => {
+        const entry = entries.get(row.last_entry_id);
+        const food = presented[index];
+        const quantity = entry && food ? pairedQuantity(entry, food) : null;
+        return food && quantity ? [{ food, last_quantity: quantity, times_paired: row.shared }] : [];
+      });
+      return { ok: true, value: { slots, foods: paired } };
+    },
+
     async mine(): Promise<Result<{ foods: FoodOutput[] }, FoodError>> {
       const foods = await data.foods.mine();
       return {
@@ -255,6 +297,24 @@ export function foodService(deps: FoodServiceDeps) {
 export type FoodService = ReturnType<typeof foodService>;
 
 // Distinguishing attributes for the model and the picker. Bounded to the schema's 10 notes.
+// The entry's quantity, loggable against the food as it is now. A serving retired since (a changed
+// weight is a new serving) falls back to the amount it stood for, so one stale suggestion cannot fail
+// the whole log request.
+function pairedQuantity(entry: Entry, food: FoodOutput): Quantity | null {
+  const quantity = quantityOf(entry);
+  if (!quantity || !("serving_id" in quantity)) {
+    return quantity;
+  }
+  if (food.servings.some((serving) => serving.serving_id === quantity.serving_id)) {
+    return quantity;
+  }
+  if (entry.amount === null || entry.basisSnapshot?.basis !== food.basis) {
+    return null;
+  }
+  const amount = Math.round(entry.amount * 10) / 10;
+  return food.basis === "mass" ? { grams: amount } : { millilitres: amount };
+}
+
 export function presentFood(food: Food, servings: readonly FoodServing[], loggedBefore: boolean): FoodOutput {
   const per100 = nutrientsOf(food);
   const notes: string[] = [];

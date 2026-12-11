@@ -12,6 +12,7 @@ import type {
   DeleteSavedMealRequest,
   DeleteSavedMealResult,
   EditSavedMealRequest,
+  FoodPairings,
   FoodSearchResult,
   FrequentFoods,
   GoalImpact,
@@ -20,6 +21,7 @@ import type {
   LogFoodsResult,
   LogSavedMealRequest,
   LogSavedMealResult,
+  Meal,
   MyFoods,
   QuickAddRequest,
   QuickAddResult,
@@ -68,6 +70,8 @@ export const diaryApi = {
   recentFoods: () => request<RecentFoods>("GET", `/api/foods/recent?${query({ limit: 30 })}`),
   frequentFoods: () => request<FrequentFoods>("GET", `/api/foods/frequent?${query({ limit: 30 })}`),
   myFoods: () => request<MyFoods>("GET", "/api/foods/mine"),
+  foodPairings: (foodId: string, date: string, meal: Meal) =>
+    request<FoodPairings>("GET", `/api/foods/pairings?${query({ food_id: foodId, date, meal })}`),
   createFood: (body: CreateFoodRequest) => request<CreateFoodResult>("POST", "/api/foods", body),
 
   savedMeals: (offset: number) => request<SavedMealList>("GET", `/api/saved-meals?${query({ offset })}`),

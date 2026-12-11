@@ -227,6 +227,18 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       "/api/diary/log-saved-meal",
     );
 
+    // The bread and the milk now share dinner on two days, so each pairs with the other. Pairings count
+    // meals up to the target date, so it is after both dinners.
+    const pairings = expectOk(
+      "food-pairings",
+      await get(`/api/foods/pairings?food_id=${food.milk}&date=2026-11-05&meal=dinner`),
+      "GET",
+      "/api/foods/pairings",
+    );
+    expect(pairings.foods.map((row: { food: { food_id: string } }) => row.food.food_id)).toEqual([
+      food.bread,
+    ]);
+
     // The native Foods, Saved meals, Goals and Reports screens.
     const created = expectOk(
       "food-create",

@@ -461,6 +461,175 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       expect(await a.frequent(limit)).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     });
   });
+
+  describe("pairings", () => {
+    const carol: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+    let c: FoodService;
+    const pair = { oats: "", berries: "", honey: "", gone: "" };
+
+    beforeAll(async () => {
+      const { db } = database;
+      await db
+        .insert(user)
+        .values({ id: carol.userId, name: "User", email: `${carol.userId}@users.macros.invalid` });
+      const insert = async (row: ReturnType<typeof synced>) =>
+        (await db.insert(foods).values(row).returning())[0]?.id ?? "";
+      pair.oats = await insert(synced("Porridge Oats", { brand: "Flahavans" }));
+      pair.berries = await insert(synced("Blueberries"));
+      pair.honey = await insert(synced("Clear Honey"));
+      pair.gone = await insert(synced("Discontinued Granola"));
+      c = foodService({ db, scope: carol, now });
+      const carolDiary = diaryService({ db, scope: carol, timeZone: "Europe/Dublin", now });
+      const log = async (date: string, meal: "breakfast" | "lunch", items: Record<string, unknown>[]) =>
+        ok(await carolDiary.logFoods({ idempotency_key: key(), date, meal, items: items as never }));
+      // Four breakfasts with oats: milk every time (250 ml the newest), berries three times, honey once,
+      // the granola three times before it was retired. One lunch with oats and bread.
+      for (const [index, date] of ["2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23"].entries()) {
+        await log(date, "breakfast", [
+          { food_id: pair.oats, grams: 40 },
+          { food_id: ids.milkJug, millilitres: index === 3 ? 250 : 200 },
+          ...(index < 3
+            ? [
+                { food_id: pair.berries, grams: 80 },
+                { food_id: pair.gone, grams: 30 },
+              ]
+            : []),
+          ...(index === 0 ? [{ food_id: pair.honey, grams: 7 }] : []),
+        ]);
+      }
+      await log("2026-10-24", "lunch", [
+        { food_id: pair.oats, grams: 40 },
+        { food_id: ids.bread, grams: 40 },
+      ]);
+      await db.update(foods).set({ retiredAt: new Date() }).where(eq(foods.id, pair.gone));
+      // Bob eats oats with bread every day; that is not Carol's history.
+      const bobDiary = diaryService({ db, scope: bob, timeZone: "Europe/Dublin", now });
+      for (const date of ["2026-10-20", "2026-10-21", "2026-10-22"]) {
+        ok(
+          await bobDiary.logFoods({
+            idempotency_key: key(),
+            date,
+            meal: "breakfast",
+            items: [
+              { food_id: pair.oats, grams: 40 },
+              { food_id: ids.bread, grams: 40 },
+            ],
+          }),
+        );
+      }
+    });
+
+    it("ranks foods by the meals they share, with the quantity from the newest shared meal", async () => {
+      const result = validFoods(
+        ok(await c.pairings({ food_id: pair.oats, date: "2026-10-26", meal: "breakfast" })),
+      );
+      expect(result.slots).toBe(5);
+      expect(result.foods.map((row) => [row.food.food_id, row.times_paired])).toEqual([
+        [ids.milkJug, 4],
+        [pair.berries, 3],
+      ]);
+      expect(result.foods[0]?.last_quantity).toEqual({ millilitres: 250 });
+      expect(result.foods[1]?.last_quantity).toEqual({ grams: 80 });
+    });
+
+    it("leaves out foods already in the target meal", async () => {
+      const result = ok(await c.pairings({ food_id: pair.oats, date: "2026-10-23", meal: "breakfast" }));
+      expect(result.foods.map((row) => row.food.food_id)).toEqual([pair.berries]);
+    });
+
+    // Each test below uses its own foods, so the shared history above stays as it is.
+    const fresh = async (name: string, extra: Partial<typeof foods.$inferInsert> = {}) =>
+      (await database.db.insert(foods).values(synced(name, extra)).returning())[0]?.id ?? required();
+    const carolLog = (date: string, meal: "breakfast" | "lunch", items: Record<string, unknown>[]) =>
+      diaryService({ db: database.db, scope: carol, timeZone: "Europe/Dublin", now })
+        .logFoods({ idempotency_key: key(), date, meal, items: items as never })
+        .then(ok);
+
+    it("counts meals by their date, in the 90 days up to the target date", async () => {
+      const muesli = await fresh("Toasted Muesli");
+      const yogurt = await fresh("Natural Yogurt");
+      // Two meals more than 90 days before the target, two after it, one inside.
+      for (const date of ["2026-06-01", "2026-06-02", "2026-10-25", "2026-11-01", "2026-11-02"]) {
+        await carolLog(date, "breakfast", [
+          { food_id: muesli, grams: 50 },
+          { food_id: yogurt, grams: 100 },
+        ]);
+      }
+      expect(ok(await c.pairings({ food_id: muesli, date: "2026-10-26", meal: "lunch" }))).toEqual({
+        slots: 1,
+        foods: [],
+      });
+      const june = ok(await c.pairings({ food_id: muesli, date: "2026-06-03", meal: "breakfast" }));
+      expect(june.slots).toBe(2);
+      expect(june.foods.map((row) => [row.food.food_id, row.times_paired])).toEqual([[yogurt, 2]]);
+    });
+
+    it("offers grams in place of a serving retired since, so the suggestion still logs", async () => {
+      const crackers = await fresh("Cream Crackers");
+      const cheese = await fresh("Mature Cheddar");
+      const [slice] = await database.db
+        .insert(foodServings)
+        .values({ foodId: cheese, label: "1 slice (30 g)", amount: 1, unit: "item", grams: 30 })
+        .returning();
+      for (const date of ["2026-10-20", "2026-10-21"]) {
+        await carolLog(date, "lunch", [
+          { food_id: crackers, grams: 20 },
+          { food_id: cheese, serving_id: slice?.id, count: 1 },
+        ]);
+      }
+      await database.db
+        .update(foodServings)
+        .set({ retiredAt: new Date() })
+        .where(eq(foodServings.foodId, cheese));
+      const result = ok(await c.pairings({ food_id: crackers, date: "2026-10-26", meal: "lunch" }));
+      const paired = result.foods[0];
+      expect(paired?.last_quantity).toEqual({ grams: 30 });
+      await carolLog("2026-10-26", "lunch", [
+        { food_id: crackers, grams: 20 },
+        { food_id: cheese, ...paired?.last_quantity },
+      ]);
+    });
+
+    it("ranks a tie on shared meals and date by the later meal", async () => {
+      const rice = await fresh("Basmati Rice");
+      const early = await fresh("Chicken Curry", { id: "00000000-0000-4000-8000-000000000001" });
+      const late = await fresh("Naan Bread", { id: "ffffffff-ffff-4fff-bfff-fffffffffff1" });
+      await carolLog("2026-10-20", "lunch", [
+        { food_id: rice, grams: 150 },
+        { food_id: early, grams: 200 },
+        { food_id: late, grams: 80 },
+      ]);
+      await carolLog("2026-10-21", "breakfast", [
+        { food_id: rice, grams: 150 },
+        { food_id: early, grams: 200 },
+      ]);
+      await carolLog("2026-10-21", "lunch", [
+        { food_id: rice, grams: 150 },
+        { food_id: late, grams: 80 },
+      ]);
+      const result = ok(await c.pairings({ food_id: rice, date: "2026-10-26", meal: "lunch" }));
+      expect(result.foods.map((row) => row.food.food_id)).toEqual([late, early]);
+    });
+
+    it("returns no pairings for a food logged once or never, and refuses invalid input", async () => {
+      expect(ok(await c.pairings({ food_id: pair.honey, date: "2026-10-26", meal: "lunch" }))).toEqual({
+        slots: 1,
+        foods: [],
+      });
+      expect(ok(await c.pairings({ food_id: randomUUID(), date: "2026-10-26", meal: "lunch" }))).toEqual({
+        slots: 0,
+        foods: [],
+      });
+      for (const input of [
+        { food_id: "nope", date: "2026-10-26", meal: "lunch" },
+        { food_id: pair.oats, date: "26/10/2026", meal: "lunch" },
+        { food_id: pair.oats, date: "2026-10-26", meal: "brunch" },
+        { food_id: pair.oats, date: undefined, meal: undefined },
+      ]) {
+        expect(await c.pairings(input)).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+      }
+    });
+  });
 });
 
 function required(): never {

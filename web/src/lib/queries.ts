@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../api/client.ts";
 import { diaryApi } from "../api/diary.ts";
-import type { SavedMeal } from "../api/diary-contract.ts";
+import type { Meal, SavedMeal } from "../api/diary-contract.ts";
 
 // The server pages saved meals by 20, and a user has at most 100, so the lists read every page.
 async function allSavedMeals() {
@@ -32,6 +32,13 @@ export const queries = {
   recentFoods: queryOptions({ queryKey: ["foods", "recent"], queryFn: diaryApi.recentFoods }),
   frequentFoods: queryOptions({ queryKey: ["foods", "frequent"], queryFn: diaryApi.frequentFoods }),
   myFoods: queryOptions({ queryKey: ["foods", "mine"], queryFn: diaryApi.myFoods }),
+  // A hint only: a failure hides the section, so no retries.
+  foodPairings: (foodId: string, date: string, meal: Meal) =>
+    queryOptions({
+      queryKey: ["foods", "pairings", foodId, date, meal],
+      queryFn: () => diaryApi.foodPairings(foodId, date, meal),
+      retry: false,
+    }),
   // Another tab can change saved meals, so they refetch when the window gets focus again.
   savedMeals: queryOptions({
     queryKey: ["saved-meals", "list"],

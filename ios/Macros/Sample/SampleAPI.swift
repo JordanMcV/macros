@@ -172,6 +172,18 @@ actor SampleAPI: MacrosAPI {
         try await recentFoods().reversed().map { var food = $0; food.timesLogged = 12; return food }
     }
 
+    func foodPairings(foodId: String, date: IsoDate, meal: Meal) async throws -> FoodPairings {
+        let others = SampleData.foods.filter { $0.foodId != foodId }.prefix(3)
+        return FoodPairings(
+            slots: 8,
+            foods: others.enumerated().map { index, food in
+                PairedFood(
+                    food: food,
+                    lastQuantity: food.servings.first.map { .serving(id: $0.servingId, count: 1) } ?? .grams(80),
+                    timesPaired: 6 - index * 2)
+            })
+    }
+
     func myFoods() async throws -> [Food] { await SampleFoods.shared.myFoods() }
 
     func savedMeals() async throws -> [SavedMeal] { await SampleFoods.shared.savedMeals() }

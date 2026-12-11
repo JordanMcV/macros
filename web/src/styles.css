@@ -3040,3 +3040,62 @@ select.input {
   appearance: none;
   margin: 0;
 }
+
+/* Foods often eaten with the open food, in its sheet: tick to add them with the usual amount. */
+.paired-foods {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.paired-foods__title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.paired-foods__row {
+  cursor: pointer;
+}
+
+.paired-foods__tick {
+  appearance: none;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-text-faint);
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+}
+
+.paired-foods__tick:checked {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.paired-foods__tick:checked::before {
+  content: "";
+  width: 10px;
+  height: 6px;
+  margin-top: -2px;
+  border-left: 2.5px solid #fff;
+  border-bottom: 2.5px solid #fff;
+  transform: rotate(-45deg);
+}
+
+.paired-foods__tick:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.paired-foods__note {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}

@@ -1,8 +1,11 @@
+import { type Quantity, roundNutrient, roundQuantity } from "@macros/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { diaryApi } from "../api/diary.ts";
 import type {
   Food,
+  FoodPairings,
   LogFoodsRequest,
   LogFoodsResult,
   Meal,
@@ -14,12 +17,14 @@ import {
   FOOD_TABS,
   FoodBrowser,
   type FoodTab,
+  preview,
   SelectedFood,
 } from "../components/FoodBrowser.tsx";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { ErrorMessage } from "../components/ui.tsx";
-import { formatDay, formatKcal, MEAL_LABEL } from "../lib/diary.ts";
+import { formatDay, formatKcal, MEAL_LABEL, quantityParts, servingText } from "../lib/diary.ts";
+import { queries } from "../lib/queries.ts";
 import { usePageTitle } from "../lib/title.ts";
 import { useDiaryWrite, writeError } from "../lib/writes.tsx";
 import { SavedMealsPanel } from "./SavedMeals.tsx";
@@ -114,27 +119,151 @@ function QuickAddSheet({
   );
 }
 
+type Paired = FoodPairings["foods"][number];
+
+// "200 ml", "1 slice (40 g)", "2 × 1 slice (40 g)": the usual amount of a paired food.
+function pairedAmount({ food, last_quantity }: Paired) {
+  const parts = quantityParts(last_quantity);
+  if (parts.kind === "grams") return `${roundQuantity(parts.value)} g`;
+  if (parts.kind === "millilitres") return `${roundQuantity(parts.value)} ml`;
+  const serving = food.servings.find((candidate) => candidate.serving_id === parts.servingId);
+  const label = serving ? servingText(serving) : "serving";
+  return parts.count === 1 ? label : `${roundQuantity(parts.count)} × ${label}`;
+}
+
+function pairedEnergy({ food, last_quantity }: Paired) {
+  const result = preview(food, last_quantity);
+  const energy = "nutrients" in result ? result.nutrients?.energy_kcal : null;
+  return energy === null || energy === undefined ? null : roundNutrient("energy_kcal", energy);
+}
+
+// Foods often logged in the same meal as this one. A hint: nothing shows while it loads or fails.
+function PairedFoods({
+  pairings,
+  ticked,
+  onToggle,
+}: {
+  pairings: FoodPairings;
+  ticked: ReadonlySet<string>;
+  onToggle: (foodId: string) => void;
+}) {
+  const headingId = useId();
+  return (
+    <section className="paired-foods" aria-labelledby={headingId}>
+      <h2 id={headingId} className="paired-foods__title">
+        Often eaten with this
+      </h2>
+      <ul className="group">
+        {pairings.foods.map((paired) => {
+          const energy = pairedEnergy(paired);
+          const id = paired.food.food_id;
+          return (
+            <li key={id}>
+              <label className="food-row paired-foods__row">
+                <input
+                  type="checkbox"
+                  className="paired-foods__tick"
+                  checked={ticked.has(id)}
+                  onChange={() => onToggle(id)}
+                />
+                <span className="food-row__text">
+                  <span className="food-row__name">{paired.food.name}</span>
+                  <span className="group-row__sub">
+                    {pairedAmount(paired)} · {paired.times_paired} of your last {pairings.slots} times
+                  </span>
+                </span>
+                {energy !== null && <span className="food-row__kcal figure">{formatKcal(energy)} kcal</span>}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="paired-foods__note">Tick to add with the usual amount.</p>
+    </section>
+  );
+}
+
+// The food sheet for logging: the food, the foods often eaten with it, and one Add for all of them.
+function LogFoodSheet({
+  food,
+  last,
+  barcodeMatch,
+  date,
+  meal,
+  onClose,
+  onLogged,
+}: {
+  food: Food;
+  last?: Quantity;
+  barcodeMatch?: boolean;
+  date: string;
+  meal: Meal;
+  onClose: () => void;
+  onLogged: () => void;
+}) {
+  const pairings = useQuery(queries.foodPairings(food.food_id, date, meal));
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const shown = pairings.data && pairings.data.foods.length > 0 ? pairings.data : null;
+  const extras = shown ? shown.foods.filter((paired) => ticked.has(paired.food.food_id)) : [];
+  return (
+    <SelectedFood
+      food={food}
+      last={last}
+      barcodeMatch={barcodeMatch}
+      onClose={onClose}
+      below={
+        shown && (
+          <PairedFoods
+            pairings={shown}
+            ticked={ticked}
+            onToggle={(id) =>
+              setTicked((current) => {
+                const next = new Set(current);
+                if (!next.delete(id)) next.add(id);
+                return next;
+              })
+            }
+          />
+        )
+      }
+    >
+      {(choice) => (
+        <LogFood food={food} choice={choice} extras={extras} date={date} meal={meal} onLogged={onLogged} />
+      )}
+    </SelectedFood>
+  );
+}
+
 function LogFood({
   food,
   choice,
+  extras,
   date,
   meal,
   onLogged,
 }: {
   food: Food;
   choice: Choice;
+  extras: readonly Paired[];
   date: string;
   meal: Meal;
   onLogged: () => void;
 }) {
   const mealName = MEAL_LABEL[meal].toLowerCase();
-  const energy = choice?.nutrients.energy_kcal;
+  const mainEnergy = choice?.nutrients.energy_kcal;
+  const extraEnergy = extras.map(pairedEnergy);
+  // The total only when every food's energy is known.
+  const energy =
+    mainEnergy === null || mainEnergy === undefined || extraEnergy.some((value) => value === null)
+      ? null
+      : extraEnergy.reduce<number>((sum, value) => sum + (value ?? 0), mainEnergy);
+  const count = extras.length + 1;
   const log = useDiaryWrite<LogFoodsRequest, LogFoodsResult>({
     send: diaryApi.logFoods,
     describe: (logged) =>
       logged.items.some((item) => item.revision_changed)
-        ? `Added ${food.name} to ${mealName}. Its values changed since the search.`
-        : `Added ${food.name} to ${mealName}.`,
+        ? `Added ${count === 1 ? food.name : `${count} foods`} to ${mealName}. ${count === 1 ? "Its" : "Some"} values changed since the search.`
+        : `Added ${count === 1 ? food.name : `${count} foods`} to ${mealName}.`,
     onSuccess: onLogged,
   });
   return (
@@ -156,12 +285,20 @@ function LogFood({
                 food_revision: food.food_revision,
                 ...choice.quantity,
               } as LogFoodsRequest["items"][number],
+              ...extras.map(
+                (paired) =>
+                  ({
+                    food_id: paired.food.food_id,
+                    food_revision: paired.food.food_revision,
+                    ...paired.last_quantity,
+                  }) as LogFoodsRequest["items"][number],
+              ),
             ],
           });
         }}
       >
-        Add to {mealName}
-        {energy !== null && energy !== undefined && ` · ${formatKcal(energy)} kcal`}
+        {count === 1 ? `Add to ${mealName}` : `Add ${count} foods to ${mealName}`}
+        {energy !== null && ` · ${formatKcal(energy)} kcal`}
       </button>
       <ErrorMessage>{log.isError && writeError(log.error)}</ErrorMessage>
     </>
@@ -221,9 +358,15 @@ export function AddFoodPage({
           />
         )}
         renderSelected={({ food, last, barcodeMatch }, onClose) => (
-          <SelectedFood food={food} last={last} barcodeMatch={barcodeMatch} onClose={onClose}>
-            {(choice) => <LogFood food={food} choice={choice} date={date} meal={meal} onLogged={backToDay} />}
-          </SelectedFood>
+          <LogFoodSheet
+            food={food}
+            last={last}
+            barcodeMatch={barcodeMatch}
+            date={date}
+            meal={meal}
+            onClose={onClose}
+            onLogged={backToDay}
+          />
         )}
         footer={(barcodeMiss) => {
           const quickAddButton = (

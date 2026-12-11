@@ -85,7 +85,7 @@
       "client": "ios",
       "food_id": null,
       "version": 1,
-      "entry_id": "b3e40f20-6edf-49e6-b9a6-f81d2f1be53d",
+      "entry_id": "18e85a67-f140-43a5-885e-9cf06157f1b4",
       "quantity": null,
       "nutrients": {
         "fat_g": null,
@@ -104,5 +104,5 @@
     }
   ],
   "time_zone": "Europe/London",
-  "operation_id": "c0effbeb-c7c8-4f16-9ec7-46d01a86df87"
+  "operation_id": "e0f8e618-c3ec-42c0-8816-7ad282e259ce"
 }

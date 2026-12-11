@@ -32,6 +32,7 @@ function routes(foods: unknown[]) {
   return mockFetch({
     "GET /api/account": json(ACCOUNT),
     "GET /api/foods/search": json({ foods }),
+    "GET /api/foods/pairings": json({ slots: 0, foods: [] }),
     [`GET /api/diary/days/${TODAY}`]: json(makeDay(TODAY)),
   });
 }

@@ -35,6 +35,7 @@ describe("the app token route allow list", () => {
     ["POST", "/api/diary/undo"],
     ["GET", "/api/foods/search"],
     ["GET", "/api/foods/mine"],
+    ["GET", "/api/foods/pairings"],
     ["POST", "/api/foods"],
     ["GET", "/api/saved-meals"],
     ["POST", "/api/saved-meals"],

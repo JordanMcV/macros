@@ -46,6 +46,17 @@ export function foodRoutes(deps: Deps) {
     });
   }
 
+  // ?food_id=<uuid>&date=YYYY-MM-DD&meal=<meal>: date and meal are where the food is going, whose
+  // foods are left out.
+  app.get("/api/foods/pairings", async (c) => {
+    const result = await foods(c.get("user")).pairings({
+      food_id: c.req.query("food_id"),
+      date: c.req.query("date"),
+      meal: c.req.query("meal"),
+    });
+    return result.ok ? c.json(result.value) : serviceError(c, result.error);
+  });
+
   app.get("/api/foods/mine", async (c) => {
     const result = await foods(c.get("user")).mine();
     return result.ok ? c.json(result.value) : serviceError(c, result.error);

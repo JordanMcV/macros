@@ -17,6 +17,7 @@ struct FixtureDecodingTests {
         "foods-search": { try JSON.decoder.decode(FoodSearchResult.self, from: $0) },
         "foods-recent": { try JSON.decoder.decode(RecentFoods.self, from: $0) },
         "foods-frequent": { try JSON.decoder.decode(RecentFoods.self, from: $0) },
+        "food-pairings": { try JSON.decoder.decode(FoodPairings.self, from: $0) },
         "foods-mine": { try JSON.decoder.decode(FoodSearchResult.self, from: $0) },
         "saved-meals": { try JSON.decoder.decode(SavedMealList.self, from: $0) },
         "saved-meal": { try JSON.decoder.decode(SavedMeal.self, from: $0) },

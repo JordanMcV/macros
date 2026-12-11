@@ -30,6 +30,7 @@ function addRoutes(overrides = {}) {
   return mockFetch({
     "GET /api/account": json(ACCOUNT),
     "GET /api/foods/search": json({ foods: [BREAD, THICK] }),
+    "GET /api/foods/pairings": json({ slots: 0, foods: [] }),
     "POST /api/diary/log-foods": writeResult(DAY, uid("op-log"), []),
     [`GET /api/diary/days/${TODAY}`]: json(DAY),
     ...overrides,
@@ -268,5 +269,93 @@ describe("add food", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This food has no serving or density for that unit.",
     );
+  });
+
+  describe("often eaten with", () => {
+    const PAIRINGS = {
+      slots: 8,
+      foods: [
+        { food: MILK, last_quantity: { millilitres: 200 }, times_paired: 6 },
+        { food: THICK, last_quantity: { serving_id: uid("s-thick"), count: 2 }, times_paired: 3 },
+      ],
+    };
+
+    async function openBread(user: ReturnType<typeof renderApp>["user"]) {
+      await user.type(await screen.findByLabelText("Search foods"), "brennans");
+      await user.click(await screen.findByRole("button", { name: /Wholemeal bread, sliced pan/ }));
+      return screen.getByRole("dialog");
+    }
+
+    it("lists the foods often eaten with this one, with the usual amount and how often", async () => {
+      const fetch = addRoutes({ "GET /api/foods/pairings": json(PAIRINGS) });
+      const { user } = renderApp(ADD_LUNCH);
+      const card = await openBread(user);
+
+      const section = await within(card).findByRole("region", {
+        name: "Often eaten with this",
+      });
+      expect(fetch.find("GET", "/api/foods/pairings")[0]?.url).toBe(
+        `/api/foods/pairings?food_id=${uid("food-bread")}&date=${TODAY}&meal=lunch`,
+      );
+      expect(within(section).getByText("200 ml · 6 of your last 8 times")).toBeInTheDocument();
+      expect(within(section).getByText("94 kcal")).toBeInTheDocument();
+      // 2 slices of 50 g at 240 kcal per 100 g.
+      expect(within(section).getByText("2 × 1 slice (50 g) · 3 of your last 8 times")).toBeInTheDocument();
+      expect(within(section).getByText("240 kcal")).toBeInTheDocument();
+      expect(within(section).getByText("Tick to add with the usual amount.")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Add to lunch · 96 kcal" })).toBeInTheDocument();
+    });
+
+    it("adds the ticked foods in the same request as the food, so one undo covers them", async () => {
+      const fetch = addRoutes({ "GET /api/foods/pairings": json(PAIRINGS) });
+      const { user, router } = renderApp(ADD_LUNCH);
+      const card = await openBread(user);
+
+      await user.click(await within(card).findByRole("checkbox", { name: /Semi-skimmed milk/ }));
+      expect(within(card).getByRole("checkbox", { name: /Semi-skimmed milk/ })).toBeChecked();
+      await user.click(within(card).getByRole("button", { name: "Add 2 foods to lunch · 190 kcal" }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/diary/${TODAY}`));
+      expect(await screen.findByText("Added 2 foods to lunch.")).toBeInTheDocument();
+      expect(fetch.find("POST", "/api/diary/log-foods")).toHaveLength(1);
+      expect(fetch.find("POST", "/api/diary/log-foods")[0]?.body).toEqual({
+        idempotency_key: expect.any(String),
+        date: TODAY,
+        meal: "lunch",
+        items: [
+          { food_id: uid("food-bread"), food_revision: "fp-bread-7", serving_id: uid("s-slice"), count: 1 },
+          { food_id: uid("food-milk"), food_revision: "fp-milk", millilitres: 200 },
+        ],
+      });
+    });
+
+    it("unticking a food takes it out again", async () => {
+      addRoutes({ "GET /api/foods/pairings": json(PAIRINGS) });
+      const { user } = renderApp(ADD_LUNCH);
+      const card = await openBread(user);
+      const milk = await within(card).findByRole("checkbox", { name: /Semi-skimmed milk/ });
+      await user.click(milk);
+      await user.click(milk);
+      expect(milk).not.toBeChecked();
+      expect(within(card).getByRole("button", { name: "Add to lunch · 96 kcal" })).toBeInTheDocument();
+    });
+
+    it("shows no section when nothing pairs, or when the pairings fail to load", async () => {
+      for (const reply of [
+        json({ slots: 1, foods: [] }),
+        json({ error: "internal", message: "Something went wrong." }, 500),
+      ]) {
+        const fetch = addRoutes({ "GET /api/foods/pairings": reply });
+        const { user, unmount } = renderApp(ADD_LUNCH);
+        const card = await openBread(user);
+        await waitFor(() => expect(fetch.find("GET", "/api/foods/pairings")).toHaveLength(1));
+        await waitFor(() =>
+          expect(within(card).queryByRole("region", { name: /Often eaten with/ })).toBeNull(),
+        );
+        expect(within(card).queryByRole("alert")).toBeNull();
+        expect(within(card).getByRole("button", { name: "Add to lunch · 96 kcal" })).toBeEnabled();
+        unmount();
+      }
+    });
   });
 });

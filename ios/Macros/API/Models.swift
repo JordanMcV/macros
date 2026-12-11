@@ -405,6 +405,19 @@ struct RecentFoods: Codable, Sendable {
     var foods: [RecentFood]
 }
 
+// GET /api/foods/pairings: foods often logged in the same meal as another, with the quantity from
+// the newest shared meal. `slots` is how many meals had the food, for "6 of your last 8 times".
+struct PairedFood: Codable, Hashable, Sendable {
+    var food: Food
+    var lastQuantity: Quantity
+    var timesPaired: Int
+}
+
+struct FoodPairings: Codable, Hashable, Sendable {
+    var slots: Int
+    var foods: [PairedFood]
+}
+
 // MARK: Saved meals
 
 enum PreviewTotal: Codable, Hashable, Sendable {

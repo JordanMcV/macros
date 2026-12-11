@@ -1,0 +1,46 @@
+{
+  "slots": 3,
+  "foods": [
+    {
+      "food": {
+        "food_id": "c5afe799-a730-45df-bb4c-abf194f8787f",
+        "name": "Wholemeal bread",
+        "brand": "Brennans",
+        "barcode": null,
+        "basis": "mass",
+        "per_100": {
+          "energy_kcal": 238,
+          "energy_kj": null,
+          "fat_g": 3.2,
+          "saturates_g": null,
+          "carbohydrate_g": 38.1,
+          "sugars_g": null,
+          "fibre_g": null,
+          "protein_g": 11.4,
+          "salt_g": null
+        },
+        "servings": [
+          {
+            "serving_id": "dad9763c-e775-421a-b588-0c9b4ae2043f",
+            "label": "1 slice (40 g)",
+            "grams": 40,
+            "ml": null
+          }
+        ],
+        "source": "off",
+        "source_revision": "rev-1",
+        "food_revision": "cc01ad2c753c5914a2ec9d0f0d558741",
+        "preparation": "as_sold",
+        "quality_notes": [
+          "5 of 9 nutrients unknown"
+        ],
+        "logged_before": true
+      },
+      "last_quantity": {
+        "serving_id": "dad9763c-e775-421a-b588-0c9b4ae2043f",
+        "count": 2
+      },
+      "times_paired": 3
+    }
+  ]
+}
