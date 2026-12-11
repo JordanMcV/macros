@@ -2,7 +2,7 @@ import SwiftUI
 
 let waterStepMl = 250.0
 
-// Water, notes and completion, as in the web day view.
+// Water and notes, as in the web day view.
 struct DayFooterView: View {
     let day: Day
     @Environment(DiaryStore.self) private var store
@@ -55,37 +55,6 @@ struct DayFooterView: View {
         .onAppear {
             notes = store.unsavedNotes[day.date] ?? day.notes ?? ""
         }
-        Section {
-            if day.completed {
-                VStack(spacing: 8) {
-                    Label(
-                        day.editedAfterCompletion ? "Diary complete · edited after completion" : "Diary complete",
-                        systemImage: "checkmark.circle.fill"
-                    )
-                    .foregroundStyle(Color.success)
-                    .font(.headline)
-                    Button("Reopen diary") {
-                        send(SetDayRequest(date: day.date, completed: false)) { _ in "Diary reopened." }
-                    }
-                    .disabled(busy)
-                }
-                .frame(maxWidth: .infinity)
-            } else {
-                Button {
-                    send(SetDayRequest(date: day.date, completed: true)) { _ in
-                        "Diary complete for \(Dates.shortText(day.date))."
-                    }
-                } label: {
-                    Text("Complete diary")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(busy)
-            }
-        }
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets())
     }
 
     private func send(_ body: SetDayRequest, message: (Double) -> String) {

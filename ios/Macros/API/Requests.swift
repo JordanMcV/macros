@@ -66,21 +66,19 @@ struct SetDayRequest: Encodable, Hashable, Sendable {
     var waterMl: Double?
     var exerciseKcal: Change<Double>?
     var notes: Change<String>?
-    var completed: Bool?
 
     enum Change<Value: Encodable & Hashable & Sendable>: Hashable, Sendable {
         case set(Value)
         case clear
     }
 
-    private enum CodingKeys: String, CodingKey { case idempotencyKey, date, waterMl, exerciseKcal, notes, completed }
+    private enum CodingKeys: String, CodingKey { case idempotencyKey, date, waterMl, exerciseKcal, notes }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(idempotencyKey, forKey: .idempotencyKey)
         try container.encode(date, forKey: .date)
         try container.encodeIfPresent(waterMl, forKey: .waterMl)
-        try container.encodeIfPresent(completed, forKey: .completed)
         try encode(exerciseKcal, .exerciseKcal, in: &container)
         try encode(notes, .notes, in: &container)
     }

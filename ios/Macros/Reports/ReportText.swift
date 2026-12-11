@@ -19,10 +19,10 @@ enum ReportText {
     }
 
     // The mean distance from goal plus exercise, over the logged days with a goal and fully known
-    // energy. Today counts only once its diary is complete. Nil when no day qualifies.
+    // energy. Today is left out until it is over. Nil when no day qualifies.
     static func goalDifference(_ report: Report, today: IsoDate) -> (kcal: Double, days: Int)? {
         let differences = report.days.compactMap { day -> Double? in
-            guard day.logged, !(day.date == today && !day.completed), let goal = day.goal?.energyKcal,
+            guard day.logged, day.date != today, let goal = day.goal?.energyKcal,
                 case .complete(let energy) = day.totals.nutrients.energyKcal
             else { return nil }
             return energy - (goal + day.exerciseKcal)
@@ -46,11 +46,11 @@ enum ReportText {
         return Stat(value: "\(adherence.daysWithinGoal)", detail: "of \(determinate) \(determinate == 1 ? "day" : "days")")
     }
 
-    // [(6, "logged"), (5, "completed"), (1, "not logged"), (1, "with unknown energy")]
+    // [(6, "logged"), (1, "not logged"), (1, "with unknown energy")]
     static func counts(_ report: Report) -> [(count: Int, label: String)] {
         let stats = report.stats
         var counts = [
-            (stats.loggedDays, "logged"), (stats.completedDays, "completed"), (stats.days - stats.loggedDays, "not logged"),
+            (stats.loggedDays, "logged"), (stats.days - stats.loggedDays, "not logged"),
         ]
         if stats.adherence.daysIndeterminate > 0 { counts.append((stats.adherence.daysIndeterminate, "with unknown energy")) }
         return counts

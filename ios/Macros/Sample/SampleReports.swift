@@ -74,7 +74,7 @@ enum SampleReports {
                 proteinG: total(known.map { $0 * 0.26 / 4 }), saltG: total(nil))
             return ReportDay(
                 date: date, totals: Totals(entries: logged ? 6 : 0, nutrients: nutrients),
-                completed: logged && date < today && n % 3 != 0, exerciseKcal: 0, logged: logged, goal: values,
+                exerciseKcal: 0, logged: logged, goal: values,
                 adherence: adherence)
         }
         let logged = days.filter(\.logged)
@@ -97,7 +97,7 @@ enum SampleReports {
         return Report(
             from: from, to: to, timeZone: TimeZone.current.identifier, days: days,
             stats: PeriodStats(
-                days: days.count, loggedDays: logged.count, completedDays: days.filter(\.completed).count,
+                days: days.count, loggedDays: logged.count,
                 averages: logged.isEmpty
                     ? nil
                     : NutrientAverages(

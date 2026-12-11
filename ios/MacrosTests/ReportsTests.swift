@@ -7,7 +7,7 @@ struct ReportsTests {
     static let today = "2026-10-26"
     static let goalValues = GoalValues(energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70)
 
-    static func day(_ date: IsoDate, _ energy: Double?, _ adherence: DayAdherence, completed: Bool = true) -> ReportDay {
+    static func day(_ date: IsoDate, _ energy: Double?, _ adherence: DayAdherence) -> ReportDay {
         let logged = adherence != .notLogged
         let zero = TotalSummary.complete(0)
         let energyTotal: TotalSummary =
@@ -19,7 +19,7 @@ struct ReportsTests {
                 nutrients: NutrientTotals(
                     energyKcal: energyTotal, energyKj: zero, fatG: zero, saturatesG: zero, carbohydrateG: zero,
                     sugarsG: zero, fibreG: zero, proteinG: zero, saltG: zero)),
-            completed: logged && completed, exerciseKcal: 0, logged: logged, goal: goalValues, adherence: adherence)
+            exerciseKcal: 0, logged: logged, goal: goalValues, adherence: adherence)
     }
 
     static func days(_ offset: Int) -> IsoDate { Dates.addDays(today, offset) }
@@ -31,13 +31,13 @@ struct ReportsTests {
         day(days(-3), nil, .notLogged),
         day(days(-2), nil, .indeterminate),
         day(days(-1), 2260, .over),
-        day(today, 1450, .within, completed: false),
+        day(today, 1450, .within),
     ]
 
     static let report = Report(
         from: days(-6), to: today, timeZone: "Europe/Dublin", days: week,
         stats: PeriodStats(
-            days: 7, loggedDays: 6, completedDays: 5,
+            days: 7, loggedDays: 6,
             averages: NutrientAverages(
                 energyKcal: NutrientAverage(value: 2032, daysWithUnknown: 0),
                 proteinG: NutrientAverage(value: 121, daysWithUnknown: 2),
@@ -59,7 +59,7 @@ struct ReportsTests {
             day.goal = nil
             return day
         }
-        if index == 89 { return day(date, 1450, .within, completed: false) }
+        if index == 89 { return day(date, 1450, .within) }
         if index % 9 == 0 { return day(date, nil, .notLogged) }
         return day(date, index % 3 == 1 ? 2400 : 2000, index % 3 == 1 ? .over : .within)
     }
@@ -110,16 +110,12 @@ struct ReportsTests {
         #expect(ReportBars.currentGoal(Self.week)?.since == nil)
     }
 
-    @Test func leavesTodayOutOfItsGroupsAverageUntilItsDiaryIsComplete() throws {
+    @Test func leavesTodayOutOfItsGroupsAverageUnlessItIsTheOnlyLoggedDay() throws {
         let days = Array(Self.quarter.suffix(7))
         let week = try #require(ReportBars.weekly(days, today: Self.today).first)
         #expect(abs((week.energy ?? 0) - 12800 / 6) < 0.001)
-        let completed = days.map { day -> ReportDay in
-            var day = day
-            if day.date == Self.today { day.completed = true }
-            return day
-        }
-        #expect(abs((ReportBars.weekly(completed, today: Self.today).first?.energy ?? 0) - 14250 / 7) < 0.001)
+        let onlyToday = days.map { $0.date == Self.today ? $0 : Self.day($0.date, nil, .notLogged) }
+        #expect(ReportBars.weekly(onlyToday, today: Self.today).first?.energy == 1450)
     }
 
     @Test func comparesADayWithItsGoalPlusExercise() {
@@ -178,7 +174,7 @@ struct ReportsTests {
         #expect(average == ReportText.Stat(value: "2,032", detail: "kcal of 2,200"))
         #expect(ReportText.adherence(Self.report) == ReportText.Stat(value: "3", detail: "of 5 days"))
         #expect(ReportText.counts(Self.report).map { "\($0.count) \($0.label)" } == [
-            "6 logged", "5 completed", "1 not logged", "1 with unknown energy",
+            "6 logged", "1 not logged", "1 with unknown energy",
         ])
         var noGoal = Self.report
         noGoal.stats.adherence = GoalAdherence(daysWithGoal: 0, daysWithinGoal: 0, daysOverGoal: 0, daysIndeterminate: 0)
@@ -234,7 +230,7 @@ struct ReportsTests {
         #expect(goal.since == "2026-11-01")
         let protein = ReportText.split(.proteinG, week)
         #expect("\(protein.value) \(protein.rest)" == "34 / 140 g · 23%")
-        #expect(ReportText.counts(week).map(\.count) == [2, 0, 5])
+        #expect(ReportText.counts(week).map(\.count) == [2, 5])
 
         let month = try Fixture.decode(Report.self, "reports-30")
         #expect(ReportBars.daily(month.days, today: month.to, period: .month).count == 30)

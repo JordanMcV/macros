@@ -18,7 +18,7 @@ actor StubAPI: MacrosAPI {
         }
         days[date] = Day(
             date: date, timeZone: timeZone, meals: meals, totals: SampleTotals.zero, goal: nil, remaining: nil,
-            waterMl: water, exerciseKcal: nil, notes: nil, completed: false, editedAfterCompletion: false)
+            waterMl: water, exerciseKcal: nil, notes: nil)
     }
 
     func setChanged(_ dates: [IsoDate]) { changedDates = dates }
@@ -81,7 +81,6 @@ actor StubAPI: MacrosAPI {
         let day = days[body.date]!
         return SetDayResult(
             operationId: "op", date: body.date, timeZone: day.timeZone, waterMl: day.waterMl, exerciseKcal: day.exerciseKcal,
-            completed: day.completed, editedAfterCompletion: false,
             day: DaySummary(date: body.date, totals: day.totals, remaining: nil))
     }
     func undo(_ body: UndoRequest) async throws -> DiaryWriteResult { fatalError() }

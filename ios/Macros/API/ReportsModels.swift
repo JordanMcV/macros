@@ -12,7 +12,6 @@ enum DayAdherence: String, Codable, Hashable, Sendable {
 struct ReportDay: Codable, Hashable, Sendable {
     var date: IsoDate
     var totals: Totals
-    var completed: Bool
     var exerciseKcal: Double
     var logged: Bool
     var goal: GoalValues?
@@ -79,7 +78,6 @@ struct MacroSplit: Codable, Hashable, Sendable {
 struct PeriodStats: Codable, Hashable, Sendable {
     var days: Int
     var loggedDays: Int
-    var completedDays: Int
     var averages: NutrientAverages?
     var adherence: GoalAdherence
     var macroSplit: MacroSplit?

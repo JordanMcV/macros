@@ -5,7 +5,7 @@ import Foundation
 // tailnet. Writes change the sample diary, and undo restores it.
 actor SampleAPI: MacrosAPI {
     private var entries: [IsoDate: [Entry]] = [:]
-    private var details: [IsoDate: (water: Double?, exercise: Double?, notes: String?, completed: Bool)] = [:]
+    private var details: [IsoDate: (water: Double?, exercise: Double?, notes: String?)] = [:]
     private var history: [String: [IsoDate: [Entry]]] = [:]
     let today: IsoDate
     private let goal = GoalValues(energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70)
@@ -17,7 +17,7 @@ actor SampleAPI: MacrosAPI {
         goalRows = SampleReports.goalRows(today: today)
         entries[today] = SampleData.todayEntries
         entries[Dates.addDays(today, -1)] = SampleData.yesterdayEntries
-        details[today] = (750, nil, nil, false)
+        details[today] = (750, nil, nil)
     }
 
     func me() async throws -> AppMe {
@@ -105,14 +105,13 @@ actor SampleAPI: MacrosAPI {
     }
 
     func setDay(_ body: SetDayRequest) async throws -> SetDayResult {
-        var detail = details[body.date] ?? (nil, nil, nil, false)
+        var detail = details[body.date] ?? (nil, nil, nil)
         if let water = body.waterMl { detail.water = water }
         switch body.exerciseKcal {
         case .set(let value): detail.exercise = value
         case .clear: detail.exercise = nil
         case nil: break
         }
-        if let completed = body.completed { detail.completed = completed }
         switch body.notes {
         case .set(let text): detail.notes = text
         case .clear: detail.notes = nil
@@ -122,7 +121,7 @@ actor SampleAPI: MacrosAPI {
         let day = makeDay(body.date)
         return SetDayResult(
             operationId: UUID().uuidString.lowercased(), date: body.date, timeZone: day.timeZone, waterMl: detail.water,
-            exerciseKcal: detail.exercise, completed: detail.completed, editedAfterCompletion: false,
+            exerciseKcal: detail.exercise,
             day: DaySummary(date: body.date, totals: day.totals, remaining: day.remaining))
     }
 
@@ -204,7 +203,7 @@ actor SampleAPI: MacrosAPI {
             meals[meal] = MealSection(entries: mealEntries, totals: Self.totals(mealEntries))
         }
         let totals = Self.totals(list)
-        let detail = details[date] ?? (nil, nil, nil, false)
+        let detail = details[date] ?? (nil, nil, nil)
         let isToday = date == today
         let activity = isToday ? Activity(activeKcal: 320, basalKcal: 1650, steps: 8412, weightKg: nil) : nil
         let exercise = detail.exercise ?? activity?.activeKcal ?? 0
@@ -222,8 +221,8 @@ actor SampleAPI: MacrosAPI {
             remaining: Remaining(
                 energyKcal: remaining(.energyKcal), proteinG: remaining(.proteinG),
                 carbohydrateG: remaining(.carbohydrateG), fatG: remaining(.fatG)),
-            waterMl: detail.water, exerciseKcal: detail.exercise, notes: detail.notes, completed: detail.completed,
-            editedAfterCompletion: false, activity: activity, exerciseSource: source)
+            waterMl: detail.water, exerciseKcal: detail.exercise, notes: detail.notes,
+            activity: activity, exerciseSource: source)
     }
 
     static func totals(_ entries: [Entry]) -> Totals {

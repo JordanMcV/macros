@@ -320,8 +320,6 @@ struct Day: Codable, Hashable, Sendable {
     var waterMl: Double?
     var exerciseKcal: Double?
     var notes: String?
-    var completed: Bool
-    var editedAfterCompletion: Bool
     var activity: Activity?
     var exerciseSource: ExerciseSource?
 }
@@ -348,8 +346,6 @@ struct SetDayResult: Codable, Hashable, Sendable {
     var timeZone: String
     var waterMl: Double?
     var exerciseKcal: Double?
-    var completed: Bool
-    var editedAfterCompletion: Bool
     var day: DaySummary
 }
 

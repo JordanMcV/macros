@@ -65,7 +65,7 @@ enum ReportBars {
     static func daily(_ days: [ReportDay], today: IsoDate, period: ReportPeriod) -> [ChartBar] {
         days.enumerated().map { index, day in
             let energy = day.logged ? energy(of: day) : nil
-            let partial = day.date == today && !day.completed
+            let partial = day.date == today
             let axis: String
             if period == .week {
                 axis = day.date == today ? "Today" : weekday(day.date)
@@ -102,7 +102,7 @@ enum ReportBars {
     }
 
     // 90 days as 7-day groups, counted back from today, each the average over its logged days.
-    // Today counts only once its diary is complete, or when it is the only logged day of its group.
+    // Today counts only when it is the only logged day of its group: it is not over yet.
     static func weekly(_ days: [ReportDay], today: IsoDate) -> [ChartBar] {
         var bars: [ChartBar] = []
         var end = days.count - 1
@@ -111,7 +111,7 @@ enum ReportBars {
             end -= 7
             guard let first = group.first, let last = group.last else { continue }
             let logged = group.filter(\.logged)
-            let settled = logged.filter { !($0.date == today && !$0.completed) }
+            let settled = logged.filter { $0.date != today }
             let pool = settled.isEmpty ? logged : settled
             let energy = lowerMean(pool.map(energy(of:)))
             let atLeast = pool.contains { !isComplete($0.totals.nutrients.energyKcal) }
