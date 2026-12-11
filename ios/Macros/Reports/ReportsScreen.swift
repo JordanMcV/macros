@@ -135,6 +135,17 @@ private struct ReportSections: View {
                 stat("Daily average", average)
                 stat("At or under goal", adherence)
             }
+            if let difference = ReportText.goalDifference(report, today: today) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ReportText.goalDifferenceText(difference.kcal))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ReportBars.jsRound(difference.kcal) > 0 ? Color.over : .primary)
+                    Text("Goal plus exercise, across \(difference.days) \(difference.days == 1 ? "day" : "days")")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
             countsText
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

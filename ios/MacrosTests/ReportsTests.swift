@@ -186,6 +186,24 @@ struct ReportsTests {
         #expect(ReportText.average(noGoal, goal: nil).detail == "kcal")
     }
 
+    @Test func averagesTheDistanceFromGoalPlusExerciseOverSettledDaysWithKnownEnergy() throws {
+        // The week: 2140, 2310, 1980, 2260 against 2200 count; not logged, unknown energy and today do not.
+        let week = try #require(ReportText.goalDifference(Self.report, today: Self.today))
+        #expect(week.days == 4)
+        #expect(abs(week.kcal - -27.5) < 0.001)
+        #expect(ReportText.goalDifferenceText(week.kcal) == "On average 27 kcal under goal")
+
+        var exercise = Self.report
+        exercise.days[0].exerciseKcal = 400
+        #expect(abs((ReportText.goalDifference(exercise, today: Self.today)?.kcal ?? 0) - -127.5) < 0.001)
+        #expect(ReportText.goalDifferenceText(110) == "On average 110 kcal over goal")
+        #expect(ReportText.goalDifferenceText(0.4) == "On average on goal")
+
+        var noGoal = Self.report
+        for index in noGoal.days.indices { noGoal.days[index].goal = nil }
+        #expect(ReportText.goalDifference(noGoal, today: Self.today) == nil)
+    }
+
     @Test func showsTheMacroSplitWithAtLeastAveragesAndWhatTheSplitLeavesOut() {
         let rows = Format.macros.map { key in
             let split = ReportText.split(key, Self.report)

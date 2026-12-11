@@ -18,6 +18,26 @@ enum ReportText {
             atLeast: average.daysWithUnknown > 0)
     }
 
+    // The mean distance from goal plus exercise, over the logged days with a goal and fully known
+    // energy. Today counts only once its diary is complete. Nil when no day qualifies.
+    static func goalDifference(_ report: Report, today: IsoDate) -> (kcal: Double, days: Int)? {
+        let differences = report.days.compactMap { day -> Double? in
+            guard day.logged, !(day.date == today && !day.completed), let goal = day.goal?.energyKcal,
+                case .complete(let energy) = day.totals.nutrients.energyKcal
+            else { return nil }
+            return energy - (goal + day.exerciseKcal)
+        }
+        guard !differences.isEmpty else { return nil }
+        return (differences.reduce(0, +) / Double(differences.count), differences.count)
+    }
+
+    // "On average 168 kcal under goal"
+    static func goalDifferenceText(_ difference: Double) -> String {
+        let amount = Format.kcal(abs(ReportBars.jsRound(difference)))
+        if amount == "0" { return "On average on goal" }
+        return "On average \(amount) kcal \(difference > 0 ? "over" : "under") goal"
+    }
+
     // "3", "of 5 days"
     static func adherence(_ report: Report) -> Stat {
         let adherence = report.stats.adherence
