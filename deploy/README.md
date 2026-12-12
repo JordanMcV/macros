@@ -14,7 +14,8 @@ Persistent data lives under `/home/user/data/macros` (`postgres/`, `tailscale/`)
 checkout. The Komodo stack Environment provides `POSTGRES_PASSWORD` (hex, from
 `openssl rand -hex 32`, because compose puts it into `DATABASE_URL` unencoded), `PUBLIC_ORIGIN`,
 `RP_ID`, `BETTER_AUTH_SECRET`, `TS_AUTHKEY`, and `TZ`, and optionally `ALERT_WEBHOOK_URL`,
-`CIMD_CLIENT_IDS` and `MCP_LEGACY`. Without `ALERT_WEBHOOK_URL`, the worker writes sync alerts to its
+`CIMD_CLIENT_IDS`, `MCP_LEGACY` and `OPENROUTER_API_KEY` (the in-app chat; without it the chat answers
+503 `assistant_disabled`). Without `ALERT_WEBHOOK_URL`, the worker writes sync alerts to its
 log only. The server has no admin interface. Use the `macros` CLI in the server container for admin
 actions (docs/runbook.md, "Manage users").
 

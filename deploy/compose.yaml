@@ -59,6 +59,8 @@ services:
       MCP_LEGACY: ${MCP_LEGACY:-reject}
       # Turns on the Open Food Facts lookup when a barcode search finds no local food.
       OFF_USER_AGENT_CONTACT: ${OFF_USER_AGENT_CONTACT:-}
+      # Turns on the in-app chat. Empty answers 503 assistant_disabled.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     networks:
       default: {}
       edge: {}
