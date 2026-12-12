@@ -28,6 +28,7 @@ export interface ToolTrace {
   arguments: string;
   ok: boolean;
   error?: string;
+  output?: unknown;
 }
 
 export interface TurnTrace {
@@ -149,7 +150,7 @@ export async function runTurn(
         name: call.function.name,
         arguments: call.function.arguments,
         ok: outcome.ok,
-        ...(outcome.ok ? {} : { error: outcome.content }),
+        ...(outcome.ok ? { output: outcome.output } : { error: outcome.content }),
       });
       messages.push({ role: "tool", tool_call_id: call.id, content: outcome.content });
     }

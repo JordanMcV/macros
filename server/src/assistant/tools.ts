@@ -16,6 +16,16 @@ export const ASSISTANT_TOOL_NAMES = [
   "undo",
 ] as const;
 
+// The tools that change the diary. Each successful call is shown to the user as a card.
+export const ASSISTANT_WRITE_TOOLS = new Set([
+  "log_foods",
+  "quick_add",
+  "log_saved_meal",
+  "update_entry",
+  "delete_entries",
+  "undo",
+]);
+
 // The server fills these in, so a small model never has to invent a key or a zone.
 const SERVER_FIELDS = ["idempotency_key", "time_zone"];
 
@@ -42,6 +52,8 @@ export interface OpenAiTool {
 export interface ToolOutcome {
   ok: boolean;
   content: string;
+  // The tool's full output, for the app to draw the write cards.
+  output?: unknown;
 }
 
 function modelSchema(schema: z.ZodType): Record<string, unknown> {
@@ -105,6 +117,7 @@ export function assistantTools(db: Db, caller: Pick<McpCaller, "scope" | "timeZo
     return {
       ok: true,
       content: JSON.stringify({ summary: entry.summary(result.value), result: compact(result.value) }),
+      output: result.value,
     };
   }
 

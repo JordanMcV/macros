@@ -5,6 +5,7 @@ import { consentRoutes } from "./accounts/consent.ts";
 import { registrationRoutes } from "./accounts/registration.ts";
 import { stepUpRoutes } from "./accounts/step-up.ts";
 import { appRoutes } from "./api/app.ts";
+import { assistantRoutes } from "./api/assistant.ts";
 import { diaryRoutes } from "./api/diary.ts";
 import { foodRoutes } from "./api/foods.ts";
 import { goalRoutes } from "./api/goals.ts";
@@ -86,6 +87,8 @@ export const PUBLIC_ROUTES = [
   "/api/goals",
   "/api/goals/impact",
   "/api/reports",
+  // The in-app assistant: one chat turn.
+  "/api/assistant/turns",
   // The Apple Health shortcut, with a Health export token only (SDD 12.3).
   "/api/health-export/claim",
   // The iPhone app: its sign-in link and code exchange, and the Health values it uploads.
@@ -142,6 +145,7 @@ export function createPublicApp(deps: AppDeps) {
   app.route("/", savedMealRoutes(deps));
   app.route("/", goalRoutes(deps));
   app.route("/", reportRoutes(deps));
+  app.route("/", assistantRoutes(deps));
   app.route("/", healthRoutes(deps));
   app.route("/", healthClaimRoutes(deps));
   app.route("/", appRoutes(deps));

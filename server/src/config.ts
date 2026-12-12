@@ -103,6 +103,22 @@ const configSchema = z
       .pipe(z.array(z.url({ protocol: /^https$/ })).min(1)),
     MCP_LEGACY: z.enum(["reject", "stateless"]).default("reject"),
     OFF_USER_AGENT_CONTACT: offUserAgentContact,
+    // The in-app assistant. Unset or empty turns it off: its route answers 503 assistant_disabled.
+    OPENROUTER_API_KEY: z
+      .string()
+      .optional()
+      .transform((value) => value?.trim() || undefined),
+    ASSISTANT_BASE_URL: z.url({ protocol: /^https?$/ }).default("https://openrouter.ai/api"),
+    ASSISTANT_MODEL: z.string().min(1).default("deepseek/deepseek-v4-flash"),
+    ASSISTANT_FALLBACK_MODELS: z
+      .string()
+      .default("z-ai/glm-5.3-flash")
+      .transform((value) =>
+        value
+          .split(",")
+          .map((model) => model.trim())
+          .filter(Boolean),
+      ),
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()

@@ -170,7 +170,7 @@ runs: for (let repeat = 1; repeat <= repeats; repeat++) {
       cost,
       models_used: [...new Set(traces.flatMap((trace) => trace.modelsUsed))],
       reply: outcome.reply,
-      calls,
+      calls: calls.map(({ output: _output, ...call }) => call),
       entries: state.entries.map(({ date, meal, label, amount, kcal }) => ({
         date,
         meal,
