@@ -40,7 +40,7 @@ type Output<T extends ToolDefinition> = z.infer<T["outputSchema"]>;
 type ToolError = { code: string } & Record<string, unknown>;
 
 // The services a call may use, built per call for the caller's scope and time zone.
-interface Services {
+export interface Services {
   diary: DiaryService;
   foods: FoodService;
   reports: ReportService;
@@ -48,7 +48,7 @@ interface Services {
   read: ReadDeps;
 }
 
-interface DiaryTool<T extends ToolDefinition = ToolDefinition> {
+export interface DiaryTool<T extends ToolDefinition = ToolDefinition> {
   tool: T;
   run(services: Services, input: z.infer<T["inputSchema"]>): Promise<Result<Output<T>, ToolError>>;
   // The text beside structuredContent. It states counts, dates, and ids only: food names, labels, and
@@ -243,6 +243,21 @@ export function sanitisedInput<S extends ToolDefinition["inputSchema"]>(schema: 
   return wrapper;
 }
 
+export function toolServices(
+  db: Db,
+  caller: Pick<McpCaller, "scope" | "timeZone">,
+  options: { barcodeLookup?: BarcodeLookup; now?: () => Date } = {},
+): Services {
+  const deps = { db, scope: caller.scope, timeZone: caller.timeZone, now: options.now ?? (() => new Date()) };
+  return {
+    diary: diaryService(deps),
+    foods: foodService({ ...deps, barcodeLookup: options.barcodeLookup }),
+    reports: reportService(deps),
+    savedMeals: savedMealService(deps),
+    read: deps,
+  };
+}
+
 export function registerDiaryTools(
   server: McpServer,
   db: Db,
@@ -264,17 +279,9 @@ export function registerDiaryTools(
         scopeChallenge: () => (isScopeSatisfied(tool.scope, granted) ? undefined : { scopes: [tool.scope] }),
       },
       async (input: unknown) => {
-        const deps = { db, scope: caller.scope, timeZone: caller.timeZone, now: () => new Date() };
         let result: Awaited<ReturnType<typeof run>>;
         try {
-          const services: Services = {
-            diary: diaryService(deps),
-            foods: foodService({ ...deps, barcodeLookup: options.barcodeLookup }),
-            reports: reportService(deps),
-            savedMeals: savedMealService(deps),
-            read: deps,
-          };
-          result = await run(services, input as never);
+          result = await run(toolServices(db, caller, options), input as never);
         } catch (error) {
           // The service's transaction has rolled back. The error text can hold SQL and the user's
           // own labels, so the model gets a fixed message and the log gets the class only.

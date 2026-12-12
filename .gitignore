@@ -32,3 +32,6 @@ test-results/
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Assistant benchmark output
+bench-results/
