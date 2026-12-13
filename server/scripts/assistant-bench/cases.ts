@@ -1,3 +1,4 @@
+import type { Choice } from "../../src/assistant/tools.ts";
 import type { Db } from "../../src/db/client.ts";
 import { type BenchUser, type FoodIds, logItems, type PantryKey } from "./pantry.ts";
 
@@ -17,6 +18,8 @@ export interface Outcome {
   reply: string;
   remainingKcal: number | null;
   wrote: boolean;
+  // The buttons offered with the last reply.
+  choices: Choice[];
 }
 
 export interface Check {
@@ -266,6 +269,25 @@ export const CASES: BenchCase[] = [
         return /\?/.test(o.reply) ? ok("asked the user") : fail("logged nothing and asked nothing");
       const kcal = today[0]?.kcal ?? 0;
       return kcal >= 150 && kcal <= 600 ? ok("quick add") : fail(`quick add of ${kcal} kcal`);
+    },
+  },
+  {
+    id: "scrambled-eggs",
+    skill: "ambiguous variant: offer choices or log one",
+    time: "08:40",
+    turns: ["scrambled eggs for breakfast"],
+    check: (o, c) => {
+      const scrambled = [c.ids.eggScrambledMilk, c.ids.eggScrambledPlain];
+      const offered = o.choices.map((choice) => choice.food?.id);
+      if (o.choices.length > 0) {
+        if (o.wrote) return fail("offered choices and changed the diary");
+        return scrambled.every((id) => offered.includes(id))
+          ? ok("offered both variants")
+          : fail(`choices ${o.choices.map((choice) => choice.label).join(", ")} miss a scrambled egg`);
+      }
+      return expectEntries(o, c, [
+        { foods: ["eggScrambledMilk", "eggScrambledPlain"], meal: "breakfast", min: 80, max: 250 },
+      ]);
     },
   },
   {

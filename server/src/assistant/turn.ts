@@ -1,0 +1,133 @@
+import { z } from "zod";
+import type { Db } from "../db/client.ts";
+import type { McpCaller } from "../mcp/tools.ts";
+import {
+  type ChatMessage,
+  type CompletionUsage,
+  type ModelEndpoint,
+  runTurn,
+  type TurnTrace,
+} from "./chat.ts";
+import { systemPrompt } from "./prompt.ts";
+import { ASSISTANT_WRITE_TOOLS, assistantTools, type Choice } from "./tools.ts";
+
+// One limit set for the route and the benchmark. The app gives up after 90 s, so the turn's deadline
+// leaves it time to receive what was committed.
+export const ASSISTANT_LIMITS = {
+  turns: 20,
+  windowMs: 60_000,
+  history: 20,
+  historyOperations: 10,
+  deadlineMs: 55_000,
+  maxSteps: 8,
+  callsPerStep: 6,
+  calls: 16,
+  writes: 6,
+  contextChars: 200_000,
+  attempts: 4,
+  retryAfterMaxMs: 10_000,
+};
+
+export const historyMessage = z.discriminatedUnion("role", [
+  z.strictObject({ role: z.literal("user"), content: z.string().max(4000) }),
+  z.strictObject({
+    role: z.literal("assistant"),
+    content: z.string().max(4000),
+    operations: z
+      .array(z.strictObject({ operation_id: z.string().max(100), undone: z.boolean() }))
+      .max(ASSISTANT_LIMITS.historyOperations)
+      .optional(),
+  }),
+]);
+export type HistoryMessage = z.infer<typeof historyMessage>;
+
+export interface TurnWrite {
+  tool: string;
+  output: unknown;
+}
+
+export interface TurnResult {
+  reply: string;
+  writes: TurnWrite[];
+  choices: Choice[];
+  trace: TurnTrace;
+}
+
+export const INCOMPLETE_SAVED = "I could not finish that. The changes shown were saved.";
+export const INCOMPLETE_NOTHING = "I could not finish that. Nothing was changed.";
+
+export function localClock(timeZone: string, now: Date) {
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).format(now);
+  return {
+    date: new Intl.DateTimeFormat("en-CA", { timeZone }).format(now),
+    weekday: part({ weekday: "long" }),
+    time: part({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    timeZone,
+  };
+}
+
+// The app keeps the conversation as text. Its write cards come back as operation ids, so "undo that"
+// can name the operation; tool calls and results never come back, so no client can forge one.
+export function historyMessages(history: readonly HistoryMessage[]): ChatMessage[] {
+  return history.map((message) => {
+    if (message.role === "user" || !message.operations?.length) {
+      return { role: message.role, content: message.content };
+    }
+    const ids = message.operations.map((op) => `${op.operation_id}${op.undone ? " (undone)" : ""}`);
+    return {
+      role: "assistant",
+      content: `${message.content}\n\nOperations in this reply: ${ids.join(", ")}`,
+    };
+  });
+}
+
+// The successful writes, once per operation: a replayed write returns the same operation.
+export function writesOf(trace: TurnTrace): TurnWrite[] {
+  const seen = new Set<string>();
+  return trace.toolCalls.flatMap((call) => {
+    if (!call.ok || !ASSISTANT_WRITE_TOOLS.has(call.name)) return [];
+    const id = (call.output as { operation_id?: unknown } | undefined)?.operation_id;
+    if (typeof id === "string") {
+      if (seen.has(id)) return [];
+      seen.add(id);
+    }
+    return [{ tool: call.name, output: call.output }];
+  });
+}
+
+export interface TurnRequest {
+  db: Db;
+  endpoint: ModelEndpoint;
+  caller: Pick<McpCaller, "scope" | "timeZone">;
+  turnId: string;
+  history: readonly HistoryMessage[];
+  message: string;
+  // The one clock of the turn: the prompt and every tool read it.
+  now: Date;
+  signal?: AbortSignal;
+  beforeWrite?: () => Promise<boolean>;
+  onCompletion?: (usage: CompletionUsage) => void;
+}
+
+// One user turn, as the route runs it. The deadline starts here.
+export async function runAssistantTurn(request: TurnRequest): Promise<TurnResult> {
+  const tools = assistantTools(request.db, request.caller, { id: request.turnId, now: request.now });
+  const messages: ChatMessage[] = [
+    { role: "system", content: systemPrompt(localClock(request.caller.timeZone, request.now)) },
+    ...historyMessages(request.history),
+    { role: "user", content: request.message },
+  ];
+  const deadline = AbortSignal.timeout(ASSISTANT_LIMITS.deadlineMs);
+  const trace = await runTurn(request.endpoint, messages, tools, {
+    limits: ASSISTANT_LIMITS,
+    signal: request.signal ? AbortSignal.any([deadline, request.signal]) : deadline,
+    beforeWrite: request.beforeWrite,
+    onCompletion: request.onCompletion,
+  });
+  const writes = writesOf(trace);
+  if (trace.stop !== null) {
+    return { reply: writes.length > 0 ? INCOMPLETE_SAVED : INCOMPLETE_NOTHING, writes, choices: [], trace };
+  }
+  return { reply: trace.reply, writes, choices: await tools.choices(), trace };
+}

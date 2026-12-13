@@ -1,6 +1,7 @@
 // Summarises the benchmark runs in a results folder as a Markdown report.
 //   node scripts/assistant-bench/report.ts bench-results > bench-results/report.md
 import { readdirSync, readFileSync } from "node:fs";
+import { ASSISTANT_WRITE_TOOLS } from "../../src/assistant/tools.ts";
 
 interface Run {
   model: string;
@@ -18,18 +19,11 @@ interface Run {
   calls: { name: string; ok: boolean }[];
 }
 
-const WRITE_TOOLS = new Set([
-  "log_foods",
-  "quick_add",
-  "log_saved_meal",
-  "update_entry",
-  "delete_entries",
-  "undo",
-]);
-
 // A failed run that wrote nothing and ended on a question: in the app the user would answer it.
 const asked = (run: Run) =>
-  !run.pass && run.reply.includes("?") && !run.calls.some((call) => call.ok && WRITE_TOOLS.has(call.name));
+  !run.pass &&
+  run.reply.includes("?") &&
+  !run.calls.some((call) => call.ok && ASSISTANT_WRITE_TOOLS.has(call.name));
 
 const folder = process.argv[2] ?? "bench-results";
 const runs: Run[] = readdirSync(folder)

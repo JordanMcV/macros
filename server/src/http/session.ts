@@ -136,3 +136,21 @@ export function requireUser(deps: { auth: Auth; db: Db }): MiddlewareHandler<Ses
     await next();
   };
 }
+
+// The caller of a request that requireUser accepted is still signed in as `user`: the same lookups,
+// run again for work that outlives the request's first check, such as an assistant turn's writes.
+export async function stillSignedIn(
+  deps: { auth: Auth; db: Db },
+  headers: Headers,
+  user: SessionUser,
+): Promise<boolean> {
+  if (user.appTokenId) {
+    const token = BEARER.exec(headers.get("authorization") ?? "")?.[1];
+    const found = token ? await findLiveAppToken(deps.db, token) : undefined;
+    return found?.token.id === user.appTokenId;
+  }
+  const session = await deps.auth.api.getSession({ headers });
+  if (!session || session.session.id !== user.sessionId) return false;
+  const profile = await sessionIsCurrent(deps.db, session as Parameters<typeof sessionIsCurrent>[1]);
+  return profile !== undefined;
+}

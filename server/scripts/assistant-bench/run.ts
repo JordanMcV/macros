@@ -1,17 +1,18 @@
-// Benchmarks a local model as the Macros assistant: simulated user messages against the real diary
-// tools on an in-memory database, scored by what ends up in the diary.
+// Benchmarks a hosted model as the Macros assistant: simulated user messages against the real diary
+// tools on an in-memory database, scored by what ends up in the diary. Each turn runs through the
+// same turn builder and limits as the route, with the app's text-only history between turns.
 //
-//   node scripts/assistant-bench/run.ts --model qwen/qwen3.5-9b --base-url http://mac-mini:1234 \
-//     --repeats 2 [--cases eggs-toast,delete] [--out bench-results]
+//   BENCH_API_KEY=... node scripts/assistant-bench/run.ts --model deepseek/deepseek-v4-flash \
+//     --base-url https://openrouter.ai/api --repeats 2 [--cases eggs-toast,delete] [--out bench-results]
 //
-// For a hosted model, set BENCH_API_KEY and pass --base-url https://openrouter.ai/api. The run stops
-// starting new cases once --max-cost dollars are spent. Pass --temperature default to send none.
+// The run stops once --max-cost dollars are spent, checked after every completion.
+import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { and, eq, gte, isNull } from "drizzle-orm";
-import { type ChatMessage, runTurn, type TurnTrace } from "../../src/assistant/chat.ts";
-import { systemPrompt } from "../../src/assistant/prompt.ts";
-import { assistantTools } from "../../src/assistant/tools.ts";
+import type { ModelEndpoint, TurnTrace } from "../../src/assistant/chat.ts";
+import type { Choice } from "../../src/assistant/tools.ts";
+import { type HistoryMessage, runAssistantTurn, type TurnWrite } from "../../src/assistant/turn.ts";
 import { diaryEntries } from "../../src/db/schema.ts";
 import { readDay } from "../../src/http/diary-read.ts";
 import { toolServices } from "../../src/mcp/tools.ts";
@@ -25,44 +26,50 @@ const { values } = parseArgs({
   options: {
     model: { type: "string" },
     fallback: { type: "string" },
-    "base-url": { type: "string", default: "http://mac-mini:1234" },
+    "base-url": { type: "string" },
     repeats: { type: "string", default: "2" },
     cases: { type: "string" },
     out: { type: "string", default: "bench-results" },
-    temperature: { type: "string", default: "0.2" },
     "max-cost": { type: "string", default: "3" },
   },
 });
 if (!values.model) throw new Error("--model is required");
-const model = {
-  baseUrl: values["base-url"],
+// The key goes only to a base URL named on the command line.
+if (!values["base-url"]) throw new Error("--base-url is required");
+const endpoint: ModelEndpoint = {
+  baseUrl: values["base-url"].replace(/\/+$/, ""),
   model: values.model,
   fallbackModels: values.fallback?.split(","),
   apiKey: process.env.BENCH_API_KEY?.trim() || undefined,
-  temperature: values.temperature === "default" ? undefined : Number(values.temperature),
-  maxSteps: 12,
-  timeoutMs: 600_000,
 };
 const selected = values.cases ? CASES.filter((c) => values.cases?.split(",").includes(c.id)) : CASES;
 const repeats = Number(values.repeats);
 const maxCost = Number(values["max-cost"]);
 let spent = 0;
-
-const WRITE_TOOLS = new Set([
-  "log_foods",
-  "quick_add",
-  "log_saved_meal",
-  "update_entry",
-  "delete_entries",
-  "undo",
-]);
+const budget = new AbortController();
 
 const localDate = (offsetDays = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(
     new Date(Date.now() + offsetDays * 86_400_000),
   );
-const weekday = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, weekday: "long" }).format(new Date());
 const dates = { today: localDate(), yesterday: localDate(-1) };
+
+// The instant of a wall-clock time today in the bench's zone, so the prompt and the tools share it.
+function todayAt(time: string): Date {
+  const guess = new Date(`${dates.today}T${time}:00Z`);
+  const shown = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(guess);
+  const offset = new Date(`${shown.replace(" ", "T")}Z`).getTime() - guess.getTime();
+  return new Date(guess.getTime() - offset);
+}
 
 const database = await startTestDatabase("pglite");
 const db = database.db;
@@ -92,7 +99,7 @@ async function diaryState(
   let remainingKcal: number | null = null;
   for (const date of new Set([dates.today, dates.yesterday, ...written.map((row) => row.date)])) {
     const day = await readDay(read, { date });
-    if (!day.ok) throw new Error(`readDay failed: ${JSON.stringify(day.error)}`);
+    if (!day.ok) throw new Error(`readDay failed: ${day.error.code}`);
     if (date === dates.today) remainingKcal = day.value.remaining?.energy_kcal?.remaining ?? null;
     for (const section of Object.values(day.value.meals)) {
       for (const entry of section.entries) {
@@ -111,6 +118,12 @@ async function diaryState(
   return { entries, remainingKcal };
 }
 
+const operationsOf = (writes: TurnWrite[]) =>
+  writes.flatMap((write) => {
+    const id = (write.output as { operation_id?: unknown }).operation_id;
+    return typeof id === "string" ? [{ operation_id: id, undone: false }] : [];
+  });
+
 console.log(`[Assistant bench] ${values.model}: ${selected.length} cases x ${repeats}`);
 runs: for (let repeat = 1; repeat <= repeats; repeat++) {
   for (const benchCase of selected) {
@@ -123,36 +136,52 @@ runs: for (let repeat = 1; repeat <= repeats; repeat++) {
     await seedHistory(db, user, ids, (n) => localDate(-n));
     await benchCase.setup?.(context);
 
-    const tools = assistantTools(db, user);
-    const messages: ChatMessage[] = [
-      {
-        role: "system",
-        content: systemPrompt({ date: dates.today, weekday, time: benchCase.time, timeZone: TIME_ZONE }),
-      },
-    ];
+    const now = todayAt(benchCase.time);
+    const history: HistoryMessage[] = [];
     const traces: TurnTrace[] = [];
-    const since = new Date();
+    let wrote = false;
+    let reply = "";
+    let choices: Choice[] = [];
+    let caseCost = 0;
+    const since = new Date(Math.min(Date.now(), now.getTime()));
     const started = performance.now();
-    let error: string | undefined;
-    try {
-      for (const turn of benchCase.turns) {
-        messages.push({ role: "user", content: turn });
-        traces.push(await runTurn(model, messages, tools));
-      }
-    } catch (caught) {
-      error = String(caught);
+    for (const turn of benchCase.turns) {
+      const result = await runAssistantTurn({
+        db,
+        endpoint,
+        caller: user,
+        turnId: randomUUID(),
+        history,
+        message: turn,
+        now,
+        signal: budget.signal,
+        onCompletion: (usage) => {
+          caseCost += usage.cost;
+          spent += usage.cost;
+          if (spent >= maxCost) budget.abort();
+        },
+      });
+      traces.push(result.trace);
+      wrote ||= result.writes.length > 0;
+      reply = result.reply;
+      choices = result.choices;
+      history.push(
+        { role: "user", content: turn },
+        { role: "assistant", content: result.reply, operations: operationsOf(result.writes) },
+      );
+      if (result.trace.stop && result.trace.stop !== "step_limit") break;
     }
     const seconds = (performance.now() - started) / 1000;
     const calls = traces.flatMap((trace) => trace.toolCalls);
-    const cost = traces.reduce((sum, trace) => sum + trace.cost, 0);
-    spent += cost;
+    const stopped = traces.find((trace) => trace.stop && trace.stop !== "step_limit");
     const state = await diaryState(context, since);
-    const outcome: Outcome = {
-      ...state,
-      reply: traces.at(-1)?.reply ?? "",
-      wrote: calls.some((call) => call.ok && WRITE_TOOLS.has(call.name)),
-    };
-    const check = error ? { pass: false, reason: `error: ${error}` } : benchCase.check(outcome, context);
+    const outcome: Outcome = { ...state, reply, wrote, choices };
+    const check = stopped
+      ? {
+          pass: false,
+          reason: `stopped: ${stopped.stop}${stopped.upstreamError ? ` (${stopped.upstreamError})` : ""}`,
+        }
+      : benchCase.check(outcome, context);
     const record = {
       model: values.model,
       case: benchCase.id,
@@ -164,12 +193,13 @@ runs: for (let repeat = 1; repeat <= repeats; repeat++) {
       steps: traces.reduce((sum, trace) => sum + trace.steps, 0),
       tool_calls: calls.length,
       failed_calls: calls.filter((call) => !call.ok).length,
-      step_limit: traces.some((trace) => trace.stoppedAtStepLimit),
+      step_limit: traces.some((trace) => trace.stop === "step_limit"),
       prompt_tokens: traces.reduce((sum, trace) => sum + trace.promptTokens, 0),
       completion_tokens: traces.reduce((sum, trace) => sum + trace.completionTokens, 0),
-      cost,
+      cost: caseCost,
       models_used: [...new Set(traces.flatMap((trace) => trace.modelsUsed))],
-      reply: outcome.reply,
+      reply,
+      choices: choices.map((choice) => choice.label),
       calls: calls.map(({ output: _output, ...call }) => call),
       entries: state.entries.map(({ date, meal, label, amount, kcal }) => ({
         date,
@@ -181,7 +211,7 @@ runs: for (let repeat = 1; repeat <= repeats; repeat++) {
     };
     appendFileSync(runFile, `${JSON.stringify(record)}\n`);
     console.log(
-      `${check.pass ? "PASS" : "FAIL"} ${benchCase.id} #${repeat} ${record.seconds}s ${record.tool_calls} calls (${record.failed_calls} failed) $${cost.toFixed(4)}${check.pass ? "" : ` - ${check.reason}`}`,
+      `${check.pass ? "PASS" : "FAIL"} ${benchCase.id} #${repeat} ${record.seconds}s ${record.tool_calls} calls (${record.failed_calls} failed) $${caseCost.toFixed(4)}${check.pass ? "" : ` - ${check.reason}`}`,
     );
   }
 }

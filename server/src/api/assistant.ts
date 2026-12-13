@@ -1,13 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { type ChatMessage, type LocalModel, runTurn } from "../assistant/chat.ts";
-import { systemPrompt } from "../assistant/prompt.ts";
-import { ASSISTANT_WRITE_TOOLS, assistantTools } from "../assistant/tools.ts";
+import type { ModelEndpoint } from "../assistant/chat.ts";
+import { ASSISTANT_LIMITS, historyMessage, runAssistantTurn, type TurnResult } from "../assistant/turn.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
 import { FixedWindowCounter } from "../http/rate.ts";
-import { requireUser, type SessionEnv } from "../http/session.ts";
+import { requireUser, type SessionEnv, stillSignedIn } from "../http/session.ts";
 import { describeError, log } from "../log.ts";
 import { webScope } from "../repository/index.ts";
 import { invalidRequest } from "./responses.ts";
@@ -18,33 +17,45 @@ interface Deps {
   config: Config;
 }
 
-export const ASSISTANT_LIMITS = { turns: 20, windowMs: 60_000, history: 20, maxSteps: 8, timeoutMs: 60_000 };
+export { ASSISTANT_LIMITS };
 
-// The app keeps the conversation and sends its text with each turn. Tool calls and results stay on
-// the server, so a client cannot hand the model a forged tool result.
+// A finished turn is answered again from here, without the model, when the app retries it.
+export const TURN_CACHE = { ttlMs: 15 * 60_000, maxEntries: 500 };
+
 const turnBody = z.strictObject({
-  history: z
-    .array(z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) }))
-    .max(ASSISTANT_LIMITS.history)
-    .default([]),
+  turn_id: z.uuid(),
+  history: z.array(historyMessage).max(ASSISTANT_LIMITS.history).default([]),
   message: z.string().trim().min(1).max(2000),
 });
 
-function localClock(timeZone: string, now: Date) {
-  const part = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).format(now);
-  return {
-    date: new Intl.DateTimeFormat("en-CA", { timeZone }).format(now),
-    weekday: part({ weekday: "long" }),
-    time: part({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-    timeZone,
-  };
+interface TurnResponse {
+  reply: string;
+  writes: TurnResult["writes"];
+  choices: TurnResult["choices"];
+  model: string | null;
+  stopped_at_step_limit: boolean;
+  incomplete: boolean;
 }
 
 export function assistantRoutes(deps: Deps) {
   const app = new Hono<SessionEnv>();
   const counter = new FixedWindowCounter();
+  const running = new Set<string>();
+  const finished = new Map<string, { at: number; response: TurnResponse }>();
   const { config } = deps;
+
+  const remembered = (key: string, now: number) => {
+    const hit = finished.get(key);
+    if (hit && now - hit.at > TURN_CACHE.ttlMs) finished.delete(key);
+    return hit && now - hit.at <= TURN_CACHE.ttlMs ? hit.response : undefined;
+  };
+  const remember = (key: string, response: TurnResponse, now: number) => {
+    for (const [old, entry] of finished) {
+      if (finished.size < TURN_CACHE.maxEntries && now - entry.at <= TURN_CACHE.ttlMs) break;
+      finished.delete(old);
+    }
+    finished.set(key, { at: now, response });
+  };
 
   app.use("/api/assistant/*", requireUser(deps));
 
@@ -58,52 +69,81 @@ export function assistantRoutes(deps: Deps) {
     const parsed = turnBody.safeParse(body);
     if (!parsed.success) return invalidRequest(c, parsed.error);
 
-    const model: LocalModel = {
+    const key = `${user.id}:${parsed.data.turn_id}`;
+    const stored = remembered(key, Date.now());
+    if (stored) return c.json(stored);
+    if (running.has(key)) return c.json({ error: "turn_in_progress" }, 409);
+
+    const endpoint: ModelEndpoint = {
       baseUrl: config.ASSISTANT_BASE_URL,
       model: config.ASSISTANT_MODEL,
       fallbackModels: config.ASSISTANT_FALLBACK_MODELS,
       apiKey: config.OPENROUTER_API_KEY,
-      maxSteps: ASSISTANT_LIMITS.maxSteps,
-      timeoutMs: ASSISTANT_LIMITS.timeoutMs,
     };
-    const messages: ChatMessage[] = [
-      { role: "system", content: systemPrompt(localClock(user.timeZone, new Date())) },
-      ...parsed.data.history,
-      { role: "user", content: parsed.data.message },
-    ];
-    const tools = assistantTools(deps.db, { scope: webScope(user), timeZone: user.timeZone });
     const logContext = { model: config.ASSISTANT_MODEL, history: parsed.data.history.length };
-
+    const headers = c.req.raw.headers;
     const started = performance.now();
-    let trace: Awaited<ReturnType<typeof runTurn>>;
+    running.add(key);
+    let result: TurnResult;
     try {
-      trace = await runTurn(model, messages, tools);
+      result = await runAssistantTurn({
+        db: deps.db,
+        endpoint,
+        caller: { scope: webScope(user), timeZone: user.timeZone },
+        turnId: parsed.data.turn_id,
+        history: parsed.data.history,
+        message: parsed.data.message,
+        now: new Date(),
+        signal: c.req.raw.signal,
+        beforeWrite: () => stillSignedIn(deps, headers, user),
+      });
     } catch (error) {
       log.error("[Assistant] Turn failed", { ...logContext, ...describeError(error) });
       return c.json({ error: "assistant_unavailable" }, 502);
+    } finally {
+      running.delete(key);
     }
-    const writes = trace.toolCalls
-      .filter((call) => call.ok && ASSISTANT_WRITE_TOOLS.has(call.name))
-      .map((call) => ({ tool: call.name, output: call.output }));
-    log.info("[Assistant] Turn answered", {
+
+    const { trace, writes } = result;
+    const fields = {
       ...logContext,
       models_used: trace.modelsUsed,
+      final_model: trace.finalModel,
       steps: trace.steps,
       tool_calls: trace.toolCalls.length,
       failed_calls: trace.toolCalls.filter((call) => !call.ok).length,
       writes: writes.length,
+      choices: result.choices.length,
       prompt_tokens: trace.promptTokens,
       completion_tokens: trace.completionTokens,
       cost: trace.cost,
-      stopped_at_step_limit: trace.stoppedAtStepLimit,
+      stop: trace.stop,
+      upstream_error: trace.upstreamError,
       duration_ms: Math.round(performance.now() - started),
-    });
-    return c.json({
-      reply: trace.reply,
+    };
+    if (trace.stop === "revoked" && writes.length === 0) {
+      log.warn("[Assistant] Turn stopped: signed out", fields);
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    if ((trace.stop === "upstream" || trace.stop === "aborted") && writes.length === 0) {
+      log.error("[Assistant] Turn failed", fields);
+      return c.json({ error: "assistant_unavailable" }, 502);
+    }
+    (trace.stop ? log.warn : log.info)(
+      trace.stop ? "[Assistant] Turn stopped early" : "[Assistant] Turn answered",
+      fields,
+    );
+    const response: TurnResponse = {
+      reply: result.reply,
       writes,
-      model: trace.modelsUsed.at(-1) ?? null,
-      stopped_at_step_limit: trace.stoppedAtStepLimit,
-    });
+      choices: result.choices,
+      model: trace.finalModel,
+      stopped_at_step_limit: trace.stop === "step_limit",
+      incomplete: trace.stop !== null,
+    };
+    // An incomplete turn runs again on retry; its writes replay through the ledger.
+    if (!response.incomplete) remember(key, response, Date.now());
+    return c.json(response);
   });
 
   return app;
