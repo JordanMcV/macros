@@ -197,14 +197,15 @@ final class DiaryStore {
         changed(touched)
     }
 
-    // The chat turn got no clear answer, so the assistant may have written.
-    func mayHaveWritten() async {
-        await reload([todayDate, selectedDate])
+    // The chat turn got no clear answer, so the assistant may have written: to today, or to a date
+    // the conversation touched before.
+    func mayHaveWritten(_ dates: [IsoDate] = []) async {
+        await reload([todayDate, selectedDate] + dates)
         serverMayHaveChanged()
     }
 
     // Undo for a chat card. The card shows the result, so the undo bar stays closed.
-    func undoWithoutToast(_ operationId: String) async throws -> DiaryWriteResult {
+    func undoWithoutToast(_ operationId: String, date: IsoDate) async throws -> DiaryWriteResult {
         do {
             let result = try await api.undo(UndoRequest(operationId: operationId))
             onReachability(true)
@@ -212,7 +213,7 @@ final class DiaryStore {
             return result
         } catch {
             report(error)
-            if ErrorText.isStale(error) || (error as? APIError)?.isAmbiguous == true { await reload([todayDate]) }
+            if ErrorText.isStale(error) || (error as? APIError)?.isAmbiguous == true { await reload([date, todayDate]) }
             throw error
         }
     }

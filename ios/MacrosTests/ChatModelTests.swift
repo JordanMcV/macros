@@ -12,6 +12,8 @@ private final class ChatServer: Sendable {
     }
 
     let turn = Mutex(Answer())
+    // When set, a turn waits for a signal before it answers.
+    let hold = Mutex<DispatchSemaphore?>(nil)
     private let turnData = Mutex<[Data]>([])
     private let undoData = Mutex<[Data]>([])
     let paths = Mutex<[String]>([])
@@ -23,6 +25,7 @@ private final class ChatServer: Sendable {
         switch path {
         case "/api/assistant/turns":
             turnData.withLock { $0.append(body) }
+            hold.withLock { $0 }?.wait()
             let answer = turn.withLock { $0 }
             return (answer.status, answer.headers, answer.body)
         case "/api/diary/undo":
@@ -63,13 +66,42 @@ private func fixtureObject(_ name: String) throws -> [String: Any] {
     try JSONSerialization.jsonObject(with: Fixture.data(name)) as! [String: Any]
 }
 
-private func turnJSON(reply: String, writes: [(String, String)] = [], stopped: Bool = false) throws -> [String: Any] {
+private func turnJSON(
+    reply: String, writes: [(String, String)] = [], choices: [[String: Any]] = [], stopped: Bool = false,
+    incomplete: Bool = false
+) throws -> [String: Any] {
     [
         "reply": reply,
         "writes": try writes.map { tool, fixture in ["tool": tool, "output": try fixtureObject(fixture)] },
+        "choices": choices,
         "model": NSNull(),
         "stopped_at_step_limit": stopped,
+        "incomplete": incomplete,
     ]
+}
+
+private var yoghurtChoices: [[String: Any]] {
+    [
+    [
+        "label": "Fage Total 0%, 1 pot",
+        "food": [
+            "id": "f1", "name": "Fage Total 0%", "brand": "Fage", "serving_label": "1 pot (170 g)", "kcal": 97,
+            "protein_g": 17, "carbs_g": 5.1, "fat_g": 0,
+        ],
+    ],
+    ["label": "Something else", "food": NSNull()],
+    ]
+}
+
+// Start-up that waits until the test lets it finish, and records what the recording was asked to do.
+@MainActor
+private final class FakeRecording: DictationRecording {
+    var started = false
+    var cancelled = false
+    var finished = false
+    func start() throws { started = true }
+    func finish() async { finished = true }
+    func cancel() async { cancelled = true }
 }
 
 @MainActor
@@ -78,11 +110,11 @@ struct ChatModelTests {
 
     private func makeChat(
         _ server: ChatServer = ChatServer(), defaults: UserDefaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!,
-        today: @escaping () -> IsoDate = { "2026-11-02" }
+        now: @escaping () -> Date = { .now }, today: @escaping () -> IsoDate = { "2026-11-02" }
     ) -> (ChatModel, DiaryStore, LiveAPI, UserDefaults) {
         let (api, _, _) = StubURLProtocol.api { server.handle($0) }
         let diary = DiaryStore(api: api, toasts: ToastCenter(), today: today)
-        return (ChatModel(api: api, diary: diary, defaults: defaults, today: today), diary, api, defaults)
+        return (ChatModel(api: api, diary: diary, defaults: defaults, userId: "u1", now: now, today: today), diary, api, defaults)
     }
 
     // MARK: Request
@@ -111,10 +143,12 @@ struct ChatModelTests {
 
     @Test func theRequestCarriesHistoryAndMessage() throws {
         let request = AssistantTurnRequest(
+            turnId: "t1",
             history: [AssistantHistoryMessage(role: .user, content: "Two eggs"), AssistantHistoryMessage(role: .assistant, content: "Logged.")],
             message: "And toast")
         let object = try JSONSerialization.jsonObject(with: JSON.encoder.encode(request)) as! [String: Any]
         #expect(object["message"] as? String == "And toast")
+        #expect(object["turn_id"] as? String == "t1")
         let history = object["history"] as! [[String: String]]
         #expect(history == [["role": "user", "content": "Two eggs"], ["role": "assistant", "content": "Logged."]])
     }
@@ -240,9 +274,11 @@ struct ChatModelTests {
 
     @Test func failuresMapToTheBoardWords() {
         #expect(SendFailure.from(APIError.offline) == SendFailure(line: "Not sent. No connection."))
-        #expect(
-            SendFailure.from(APIError.rateLimited(retryAfter: 30))
-                == SendFailure(line: "Not sent.", notice: "Too many messages. Try again in a minute."))
+        let start = Date(timeIntervalSince1970: 1000)
+        let limited = SendFailure.from(APIError.rateLimited(retryAfter: 30), now: start)
+        #expect(limited.text(at: start) == "Not sent. Try again in 30 s.")
+        #expect(limited.text(at: start.addingTimeInterval(30)) == "Not sent.")
+        #expect(SendFailure.from(APIError.server(status: 409, code: "turn_in_progress", currentVersion: nil)).retryable)
         let disabled = SendFailure.from(APIError.server(status: 503, code: "assistant_disabled", currentVersion: nil))
         #expect(disabled.notice == "Chat is off. The server has no OpenRouter key.")
         #expect(!disabled.retryable)
@@ -272,7 +308,7 @@ struct ChatModelTests {
         await chat.send("Toast")
         await diary.load(today)
 
-        #expect(chat.messages[0].failure?.notice == "Too many messages. Try again in a minute.")
+        #expect(chat.messages[0].failure?.retryAt != nil)
         #expect(diary.loadErrors[today] == nil)
         #expect(diary.days[today] != nil)
     }
@@ -330,7 +366,7 @@ struct ChatModelTests {
     @Test func aMessageSendingWhenTheAppClosedCanBeSentAgain() throws {
         let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
         let transcript = ChatTranscript(day: today, messages: [ChatMessage(kind: .user("Toast"), state: .sending)])
-        defaults.set(try JSONEncoder().encode(transcript), forKey: ChatModel.storageKey)
+        defaults.set(try JSONEncoder().encode(transcript), forKey: ChatModel.storageKey("u1"))
 
         let chat = makeChat(defaults: defaults).0
 
@@ -359,5 +395,289 @@ struct ChatModelTests {
         #expect(card.totalKcal == .complete(282))
         card.result.items[1].nutrients.energyKcal = nil
         #expect(card.totalKcal == .atLeast(190, unknownEntries: 1))
+    }
+
+    // MARK: Turn safety
+
+    @Test func retryUsesTheSameTurnIdAsTheFailedAttemptAlsoAfterARelaunch() async throws {
+        let server = ChatServer()
+        server.answer(502, ["error": "assistant_unavailable"])
+        let (chat, _, _, defaults) = makeChat(server)
+        await chat.send("Two eggs")
+        await chat.retry(chat.messages[0].id)
+        let reopened = makeChat(server, defaults: defaults).0
+        server.answer(200, try turnJSON(reply: "Logged."))
+        await reopened.retry(reopened.messages[0].id)
+        await reopened.send("And toast")
+
+        let ids = server.turnBodies.compactMap { $0["turn_id"] as? String }
+        #expect(ids.count == 4)
+        #expect(Set(ids.prefix(3)).count == 1)
+        #expect(ids[0] == ids[0].lowercased() && UUID(uuidString: ids[0]) != nil)
+        #expect(ids[3] != ids[0])
+    }
+
+    @Test func aTurnStillRunningOnTheServerIsAmbiguous() async throws {
+        let server = ChatServer()
+        server.answer(409, ["error": "turn_in_progress"])
+        let (chat, _, _, _) = makeChat(server)
+
+        await chat.send("Two eggs")
+
+        #expect(chat.messages[0].failure?.retryable == true)
+        #expect(server.paths.withLock { $0 }.contains("/api/diary/days/\(today)"))
+    }
+
+    @Test func aReplyThatCannotBeReadReloadsTheDiary() async throws {
+        let server = ChatServer()
+        server.answer(200, ["reply": 3])
+        let (chat, _, _, _) = makeChat(server)
+
+        await chat.send("Two eggs")
+
+        #expect(chat.messages[0].failure?.retryable == true)
+        #expect(server.paths.withLock { $0 }.contains("/api/diary/days/\(today)"))
+    }
+
+    @Test func anIncompleteTurnShowsItsReplyAndCards() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "I stopped early.", writes: [("log_foods", "log-foods")], incomplete: true))
+        let (chat, _, _, _) = makeChat(server)
+
+        await chat.send("Two eggs")
+
+        #expect(chat.messages.count == 3)
+        #expect(chat.messages[2].kind == .reply("I stopped early."))
+    }
+
+    @Test func aReplyAfterSignOutIsDroppedAndNotSaved() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods")]))
+        let gate = DispatchSemaphore(value: 0)
+        server.hold.withLock { $0 = gate }
+        let (chat, diary, _, defaults) = makeChat(server)
+        let revision = diary.revision
+
+        let turn = Task { await chat.send("Two eggs") }
+        while !chat.isSending { await Task.yield() }
+        chat.signedOut()
+        gate.signal()
+        _ = await turn.value
+
+        #expect(chat.messages.isEmpty)
+        #expect(!chat.isSending)
+        #expect(defaults.data(forKey: ChatModel.storageKey("u1")) == nil)
+        #expect(diary.revision == revision)
+        chat.signedIn(as: "u2")
+        #expect(chat.messages.isEmpty)
+    }
+
+    @Test func clearWhileATurnRunsDropsTheReplyButTheDiaryReloads() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods")]))
+        let gate = DispatchSemaphore(value: 0)
+        server.hold.withLock { $0 = gate }
+        let (chat, diary, _, defaults) = makeChat(server)
+        let revision = diary.revision
+
+        let turn = Task { await chat.send("Two eggs") }
+        while !chat.isSending { await Task.yield() }
+        chat.clear()
+        #expect(!chat.isSending)
+        gate.signal()
+        _ = await turn.value
+
+        #expect(chat.messages.isEmpty)
+        #expect(defaults.data(forKey: ChatModel.storageKey("u1")) == nil)
+        #expect(diary.revision > revision)
+    }
+
+    @Test func eachUserHasTheirOwnTranscript() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged."))
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Two eggs")
+
+        chat.signedIn(as: "u2")
+        #expect(chat.messages.isEmpty)
+        chat.signedIn(as: "u1")
+        #expect(chat.messages.count == 2)
+    }
+
+    @Test func retryOnANewDayStartsTheDayInsteadOfSending() async throws {
+        let server = ChatServer()
+        server.answer(502, ["error": "assistant_unavailable"])
+        var now = "2026-11-02"
+        let (chat, _, _, _) = makeChat(server, today: { now })
+        await chat.send("Two eggs")
+        let failed = chat.messages[0].id
+
+        now = "2026-11-03"
+        server.answer(200, try turnJSON(reply: "Logged."))
+        await chat.retry(failed)
+
+        #expect(server.turnBodies.count == 1)
+        #expect(chat.day == "2026-11-03")
+        #expect(chat.messages.isEmpty)
+    }
+
+    @Test func retryWaitsForRetryAfter() async throws {
+        let server = ChatServer()
+        server.answer(429, ["error": "rate_limited"], headers: ["Retry-After": "40"])
+        var clock = Date(timeIntervalSince1970: 1000)
+        let (chat, _, _, _) = makeChat(server, now: { clock })
+        await chat.send("Two eggs")
+        let failure = try #require(chat.messages[0].failure)
+        #expect(failure.text(at: clock) == "Not sent. Try again in 40 s.")
+        #expect(!failure.canRetry(at: clock))
+
+        server.answer(200, try turnJSON(reply: "Logged."))
+        await chat.retry(chat.messages[0].id)
+        #expect(server.turnBodies.count == 1)
+
+        clock = clock.addingTimeInterval(41)
+        await chat.retry(chat.messages[0].id)
+        #expect(server.turnBodies.count == 2)
+        #expect(chat.messages[0].state == .sent)
+    }
+
+    @Test func historyCarriesTheOperationsOfEachReply() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods")]))
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Toast")
+        await chat.undo(chat.messages[1].id)
+        server.answer(200, try turnJSON(reply: "OK."))
+
+        await chat.send("Put it back")
+
+        let history = try #require(server.turnBodies.last?["history"] as? [[String: Any]])
+        #expect(history.count == 2)
+        #expect(history[0]["operations"] == nil)
+        let operations = try #require(history[1]["operations"] as? [[String: Any]])
+        let logged = try Fixture.decode(DiaryWriteResult.self, "log-foods")
+        #expect(operations.count == 1)
+        #expect(operations[0]["operation_id"] as? String == logged.operationId)
+        #expect(operations[0]["undone"] as? Bool == true)
+    }
+
+    @Test func clampCountsUTF16AndKeepsWholeCharacters() {
+        #expect(AssistantTurnRequest.clamp("abc", to: 3) == "abc")
+        let text = String(repeating: "a", count: 1999) + "\u{1F600}"
+        #expect(text.count == 2000)
+        #expect(text.utf16.count == 2001)
+        #expect(AssistantTurnRequest.clamp(text, to: 2000) == String(repeating: "a", count: 1999))
+        #expect(AssistantTurnRequest.clamp("e\u{301}x", to: 1) == "")
+    }
+
+    // MARK: Choices
+
+    @Test func choicesDecodeAndStayWithTheReply() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Which yoghurt was it?", choices: yoghurtChoices))
+        let (chat, _, _, defaults) = makeChat(server)
+
+        await chat.send("Some yoghurt")
+
+        let choices = try #require(chat.messages.last?.choices)
+        #expect(choices.isActive)
+        #expect(choices.options.count == 2)
+        #expect(choices.options[0].food?.servingLabel == "1 pot (170 g)")
+        #expect(choices.options[0].food?.kcal == 97)
+        #expect(choices.options[1].food == nil)
+        #expect(makeChat(server, defaults: defaults).0.messages.last?.choices == choices)
+    }
+
+    @Test func chooseSendsTheLabelOnceAsANewTurn() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Which yoghurt was it?", choices: yoghurtChoices))
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Some yoghurt")
+        let question = try #require(chat.messages.last)
+        let option = try #require(question.choices?.options.first)
+        server.answer(200, try turnJSON(reply: "Logged."))
+
+        #expect(await chat.choose(option, from: question.id))
+        #expect(await chat.choose(option, from: question.id) == false)
+
+        let bodies = server.turnBodies
+        #expect(bodies.count == 2)
+        #expect(bodies[1]["message"] as? String == "Fage Total 0%, 1 pot")
+        #expect(bodies[1]["turn_id"] as? String != bodies[0]["turn_id"] as? String)
+        let answered = try #require(chat.messages.first { $0.id == question.id }?.choices)
+        #expect(answered.chosen == 0)
+        #expect(!answered.isActive)
+    }
+
+    @Test func choicesOnAnOlderMessageCloseWhenTheUserTypesInstead() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Which yoghurt was it?", choices: yoghurtChoices))
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Some yoghurt")
+        let question = try #require(chat.messages.last)
+        server.answer(200, try turnJSON(reply: "Logged."))
+
+        await chat.send("Glenisk, 1 pot")
+
+        let closed = try #require(chat.messages.first { $0.id == question.id }?.choices)
+        #expect(!closed.isActive)
+        #expect(closed.chosen == nil)
+        #expect(await chat.choose(closed.options[0], from: question.id) == false)
+        #expect(server.turnBodies.count == 2)
+    }
+
+    @Test func aChoiceAccessibilityLabelReadsNameServingAndEnergy() throws {
+        let data = try JSONSerialization.data(withJSONObject: yoghurtChoices)
+        let options = try JSON.decoder.decode([AssistantChoice].self, from: data)
+        #expect(ChoiceCard.accessibilityLabel(options[0]) == "Fage Total 0%, 1 pot (170 g), 97 kilocalories")
+        #expect(ChoiceCard.accessibilityLabel(options[1]) == "Something else")
+    }
+
+    // MARK: Dictation
+
+    @Test func stopDuringStartUpNeverTurnsTheMicrophoneOn() async throws {
+        let recording = FakeRecording()
+        let (ready, release) = AsyncStream<Void>.makeStream()
+        var preparing = false
+        let dictation = Dictation(requestPermission: { true }) { _, _, _ in
+            preparing = true
+            for await _ in ready { break }
+            return recording
+        }
+
+        // Stop while the speech assets download.
+        let start = Task { await dictation.start(vocabulary: []) }
+        while !preparing { await Task.yield() }
+        await dictation.stop()
+        #expect(dictation.phase == .idle)
+        release.yield()
+        await start.value
+
+        #expect(!recording.started)
+        #expect(recording.cancelled)
+        #expect(dictation.phase == .idle)
+        await dictation.stop()
+        #expect(dictation.phase == .idle)
+    }
+
+    @Test func dictationStopsAndKeepsTheWords() async throws {
+        let recording = FakeRecording()
+        var deliver: (@MainActor (String, Bool) -> Void)?
+        let dictation = Dictation(requestPermission: { true }) { _, onResult, _ in
+            deliver = onResult
+            return recording
+        }
+
+        await dictation.start(vocabulary: [])
+        #expect(dictation.phase == .listening)
+        #expect(recording.started)
+        deliver?("Two eggs", true)
+        await dictation.stop()
+
+        #expect(recording.finished)
+        #expect(dictation.transcript == "Two eggs")
+        #expect(dictation.phase == .idle)
+        deliver?("late words", true)
+        #expect(dictation.transcript == "Two eggs")
     }
 }

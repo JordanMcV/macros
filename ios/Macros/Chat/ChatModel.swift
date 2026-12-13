@@ -6,26 +6,44 @@ struct SendFailure: Codable, Hashable, Sendable {
     var line: String
     var notice: String?
     var retryable = true
+    // After a 429: Retry waits until this time.
+    var retryAt: Date?
 
     static let interrupted = SendFailure(line: "Not sent. The app closed before the reply.")
 
-    static func from(_ error: Error) -> SendFailure {
+    static func from(_ error: Error, now: Date = .now) -> SendFailure {
         guard let error = error as? APIError else { return SendFailure(line: "Not sent. Something went wrong.") }
         switch error {
         case .offline:
             return SendFailure(line: "Not sent. No connection.")
-        case .rateLimited:
-            return SendFailure(line: "Not sent.", notice: "Too many messages. Try again in a minute.")
+        case .rateLimited(let seconds):
+            return SendFailure(line: "Not sent.", retryAt: now.addingTimeInterval(TimeInterval(seconds)))
         case .server(_, "assistant_disabled", _):
             return SendFailure(line: "Not sent.", notice: "Chat is off. The server has no OpenRouter key.", retryable: false)
         case .server(_, "assistant_unavailable", _):
             return SendFailure(line: "No reply. The assistant is not available now.")
+        case .server(_, "turn_in_progress", _):
+            return SendFailure(line: "No reply yet. The assistant is still working on this message.")
+        case .decoding:
+            return SendFailure(line: "No reply. The app could not read the answer.")
         case .unauthenticated:
             return SendFailure(line: "Not sent. \(ErrorText.describe(error))", retryable: false)
         default:
             return SendFailure(line: "Not sent. \(ErrorText.describe(error))")
         }
     }
+
+    func waitSeconds(at now: Date) -> Int? {
+        guard let retryAt, retryAt > now else { return nil }
+        return Int(retryAt.timeIntervalSince(now).rounded(.up))
+    }
+
+    func text(at now: Date) -> String {
+        guard let seconds = waitSeconds(at: now) else { return line }
+        return "\(line) Try again in \(seconds) s."
+    }
+
+    func canRetry(at now: Date) -> Bool { retryable && waitSeconds(at: now) == nil }
 }
 
 // A diary write the assistant made, shown as a card with Undo.
@@ -62,6 +80,16 @@ struct ChatCard: Codable, Hashable, Sendable {
     }
 }
 
+// The answers the assistant offered under one reply. They can be used once, and only until the
+// next message.
+struct ChatChoices: Codable, Hashable, Sendable {
+    var options: [AssistantChoice]
+    var chosen: Int?
+    var closed = false
+
+    var isActive: Bool { !closed }
+}
+
 struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     enum Kind: Codable, Hashable, Sendable {
         case user(String)
@@ -79,6 +107,10 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var kind: Kind
     var state: State = .sent
+    var choices: ChatChoices?
+
+    // A user message is one turn; every attempt to send it carries the same id.
+    var turnId: String { id.uuidString.lowercased() }
 
     var failure: SendFailure? {
         if case .failed(let failure) = state { return failure }
@@ -93,7 +125,8 @@ struct ChatTranscript: Codable, Hashable, Sendable {
 }
 
 // The Chat tab: the user's messages, the assistant's replies, and a card for each diary write. The
-// transcript is kept for the current day, in memory and in UserDefaults; a new day starts empty.
+// transcript is kept for the current day, in memory and in UserDefaults under the signed-in user;
+// a new day starts empty.
 @MainActor
 @Observable
 final class ChatModel {
@@ -105,16 +138,28 @@ final class ChatModel {
     private let diary: DiaryStore
     private let defaults: UserDefaults
     private let today: () -> IsoDate
-    static let storageKey = "chat.transcript"
+    private let now: () -> Date
+    private(set) var userId: String?
+    // Changes on sign-out, on a change of account and on Clear chat. A reply to a turn sent in an
+    // earlier session is not shown or saved.
+    private var session = 0
+    static let storageKeyPrefix = "chat.transcript"
 
-    init(api: any MacrosAPI, diary: DiaryStore, defaults: UserDefaults = .standard, today: @escaping () -> IsoDate) {
+    init(
+        api: any MacrosAPI, diary: DiaryStore, defaults: UserDefaults = .standard, userId: String? = nil,
+        now: @escaping () -> Date = { .now }, today: @escaping () -> IsoDate
+    ) {
         self.api = api
         self.diary = diary
         self.defaults = defaults
+        self.userId = userId
+        self.now = now
         self.today = today
-        transcript = Self.load(from: defaults) ?? ChatTranscript(day: today())
+        transcript = Self.load(from: defaults, userId: userId) ?? ChatTranscript(day: today())
         startNewDayIfNeeded()
     }
+
+    static func storageKey(_ userId: String) -> String { "\(storageKeyPrefix).\(userId)" }
 
     var messages: [ChatMessage] { transcript.messages }
     var day: IsoDate { transcript.day }
@@ -124,19 +169,42 @@ final class ChatModel {
     // Sends a message unless a turn is on the way. Returns false when it did not take the message.
     @discardableResult
     func send(_ text: String) async -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = AssistantTurnRequest.clamp(
+            text.trimmingCharacters(in: .whitespacesAndNewlines), to: AssistantTurnRequest.messageLimit)
         guard !trimmed.isEmpty, !isSending else { return false }
         startNewDayIfNeeded()
-        let message = ChatMessage(kind: .user(String(trimmed.prefix(AssistantTurnRequest.messageLimit))), state: .sending)
+        closeChoices()
+        let message = ChatMessage(kind: .user(trimmed), state: .sending)
         transcript.messages.append(message)
         await run(message.id)
         return true
     }
 
-    // Sends a failed message again, from the end of the conversation.
+    // Sends the answer the user tapped, once.
+    @discardableResult
+    func choose(_ option: AssistantChoice, from messageId: UUID) async -> Bool {
+        guard !isSending, let index = transcript.messages.firstIndex(where: { $0.id == messageId }),
+            let choices = transcript.messages[index].choices, choices.isActive,
+            let chosen = choices.options.firstIndex(of: option)
+        else { return false }
+        if transcript.day != today() {
+            startNewDayIfNeeded()
+            return false
+        }
+        transcript.messages[index].choices?.chosen = chosen
+        return await send(option.label)
+    }
+
+    // Sends a failed message again, from the end of the conversation, with the same turn id. A
+    // message from an earlier day is not sent as today's: the new day starts instead.
     func retry(_ id: UUID) async {
-        guard !isSending, let index = transcript.messages.firstIndex(where: { $0.id == id }),
-            transcript.messages[index].failure?.retryable == true
+        guard !isSending else { return }
+        if transcript.day != today() {
+            startNewDayIfNeeded()
+            return
+        }
+        guard let index = transcript.messages.firstIndex(where: { $0.id == id }),
+            transcript.messages[index].failure?.canRetry(at: now()) == true
         else { return }
         var message = transcript.messages.remove(at: index)
         message.state = .sending
@@ -148,27 +216,48 @@ final class ChatModel {
         guard let index = transcript.messages.firstIndex(where: { $0.id == id }),
             case .user(let text) = transcript.messages[index].kind
         else { return }
-        let request = AssistantTurnRequest(history: Self.history(before: index, in: transcript.messages), message: text)
+        let request = AssistantTurnRequest(
+            turnId: transcript.messages[index].turnId, history: Self.history(before: index, in: transcript.messages),
+            message: text)
         let day = transcript.day
+        let session = self.session
+        let owner = userId
+        let earlierDates = cardDates
         isSending = true
         save()
-        defer { isSending = false }
+        defer { if session == self.session { isSending = false } }
         do {
             let turn = try await api.assistantTurn(request)
-            if transcript.day == day {
+            if session == self.session, transcript.day == day {
                 setState(.sent, of: id)
                 append(turn)
                 save()
             }
-            await diary.applied(turn.writes.map(\.output))
+            if owner == userId { await diary.applied(turn.writes.map(\.output)) }
         } catch {
-            if transcript.day == day {
-                setState(.failed(SendFailure.from(error)), of: id)
+            if session == self.session, transcript.day == day {
+                setState(.failed(SendFailure.from(error, now: now())), of: id)
                 save()
             }
-            if let apiError = error as? APIError, apiError.isAmbiguous, apiError.code != "assistant_disabled" {
-                await diary.mayHaveWritten()
-            }
+            if owner == userId, Self.mayHaveWritten(error) { await diary.mayHaveWritten(earlierDates) }
+        }
+    }
+
+    // An answer that does not say whether the turn wrote: no answer, a server error, a turn still
+    // running, or a 200 the app could not read.
+    private static func mayHaveWritten(_ error: Error) -> Bool {
+        guard let error = error as? APIError else { return false }
+        switch error {
+        case .decoding: return true
+        case .server(_, "assistant_disabled", _): return false
+        case .server(_, "turn_in_progress", _): return true
+        default: return error.isAmbiguous
+        }
+    }
+
+    private var cardDates: [IsoDate] {
+        transcript.messages.compactMap { message in
+            if case .card(let card) = message.kind { card.result.date } else { nil }
         }
     }
 
@@ -179,27 +268,47 @@ final class ChatModel {
             }
             transcript.messages.append(ChatMessage(kind: .card(ChatCard(tool: write.tool, result: write.output))))
         }
+        let choices = turn.choices.isEmpty ? nil : ChatChoices(options: turn.choices)
         let reply = turn.reply.trimmingCharacters(in: .whitespacesAndNewlines)
         if !reply.isEmpty {
-            transcript.messages.append(ChatMessage(kind: .reply(reply)))
-        } else if turn.stoppedAtStepLimit || turn.writes.isEmpty {
-            transcript.messages.append(ChatMessage(kind: .notice("The assistant stopped before it replied.")))
+            transcript.messages.append(ChatMessage(kind: .reply(reply), choices: choices))
+        } else if turn.stoppedAtStepLimit || turn.writes.isEmpty || choices != nil {
+            transcript.messages.append(ChatMessage(kind: .notice("The assistant stopped before it replied."), choices: choices))
         }
     }
 
-    // The text of the conversation before `index`: sent messages and replies, the last 20.
+    private func closeChoices() {
+        for index in transcript.messages.indices where transcript.messages[index].choices?.closed == false {
+            transcript.messages[index].choices?.closed = true
+        }
+    }
+
+    // The conversation before `index`: sent messages and replies, the last 20. A reply carries the
+    // operations of the cards shown above it, the last 10.
     static func history(before index: Int, in messages: [ChatMessage]) -> [AssistantHistoryMessage] {
-        let text = messages.prefix(index).compactMap { message -> AssistantHistoryMessage? in
+        var history: [AssistantHistoryMessage] = []
+        var operations: [AssistantOperation] = []
+        for message in messages.prefix(index) {
             switch message.kind {
             case .user(let text) where message.state == .sent:
-                AssistantHistoryMessage(role: .user, content: String(text.prefix(AssistantTurnRequest.historyContentLimit)))
+                operations = []
+                history.append(AssistantHistoryMessage(role: .user, content: limit(text)))
+            case .card(let card):
+                operations.append(AssistantOperation(operationId: card.result.operationId, undone: card.undone))
             case .reply(let text):
-                AssistantHistoryMessage(role: .assistant, content: String(text.prefix(AssistantTurnRequest.historyContentLimit)))
+                let recent = Array(operations.suffix(AssistantTurnRequest.operationLimit))
+                history.append(
+                    AssistantHistoryMessage(role: .assistant, content: limit(text), operations: recent.isEmpty ? nil : recent))
+                operations = []
             default:
-                nil
+                break
             }
         }
-        return Array(text.suffix(AssistantTurnRequest.historyLimit))
+        return Array(history.suffix(AssistantTurnRequest.historyLimit))
+    }
+
+    private static func limit(_ text: String) -> String {
+        AssistantTurnRequest.clamp(text, to: AssistantTurnRequest.historyContentLimit)
     }
 
     // MARK: Cards
@@ -209,7 +318,7 @@ final class ChatModel {
         undoing.insert(id)
         defer { undoing.remove(id) }
         do {
-            _ = try await diary.undoWithoutToast(card.result.operationId)
+            _ = try await diary.undoWithoutToast(card.result.operationId, date: card.result.date)
             updateCard(id) { $0.undone = true; $0.undoError = nil }
         } catch {
             if (error as? APIError)?.code == "already_undone" {
@@ -256,7 +365,7 @@ final class ChatModel {
         transcript.messages[index].state = state
     }
 
-    // MARK: Day and storage
+    // MARK: Day, session and storage
 
     func startNewDayIfNeeded() {
         let now = today()
@@ -265,19 +374,37 @@ final class ChatModel {
         save()
     }
 
+    // Clear chat: today's conversation starts again. The diary keeps its entries.
     func clear() {
+        session += 1
+        isSending = false
         transcript = ChatTranscript(day: today())
-        defaults.removeObject(forKey: Self.storageKey)
+        if let userId { defaults.removeObject(forKey: Self.storageKey(userId)) }
+    }
+
+    // The profile loaded: show this user's conversation of today.
+    func signedIn(as userId: String) {
+        guard userId != self.userId else { return }
+        session += 1
+        isSending = false
+        self.userId = userId
+        transcript = Self.load(from: defaults, userId: userId) ?? ChatTranscript(day: today())
+        startNewDayIfNeeded()
+    }
+
+    func signedOut() {
+        clear()
+        userId = nil
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(transcript) else { return }
-        defaults.set(data, forKey: Self.storageKey)
+        guard let userId, let data = try? JSONEncoder().encode(transcript) else { return }
+        defaults.set(data, forKey: Self.storageKey(userId))
     }
 
     // A message still sending when the app closed has no reply; it can be sent again.
-    private static func load(from defaults: UserDefaults) -> ChatTranscript? {
-        guard let data = defaults.data(forKey: storageKey),
+    private static func load(from defaults: UserDefaults, userId: String?) -> ChatTranscript? {
+        guard let userId, let data = defaults.data(forKey: storageKey(userId)),
             var transcript = try? JSONDecoder().decode(ChatTranscript.self, from: data)
         else { return nil }
         for index in transcript.messages.indices where transcript.messages[index].state == .sending {

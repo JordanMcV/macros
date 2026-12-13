@@ -153,11 +153,28 @@ actor SampleAPI: MacrosAPI {
     }
 
     // A scripted assistant: it logs the sample foods the message names. "pizza" fails as offline,
-    // and "soup" waits a minute, for the chat states screenshot.
+    // "soup" waits a minute, for the chat states screenshot, and "yoghurt" asks which one.
     func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn {
         let text = body.message.lowercased()
         try await Task.sleep(for: .seconds(text.contains("soup") ? 60 : 1.5))
         if text.contains("pizza") { throw APIError.offline }
+        if text.contains("yoghurt"), !text.contains("greek") {
+            let greek = SampleData.foods[7]
+            return AssistantTurn(
+                reply: "Which yoghurt was it?", writes: [],
+                choices: [
+                    AssistantChoice(
+                        label: "Glenisk Greek style yogurt, 1 pot",
+                        food: .init(id: greek.foodId, name: greek.name, brand: greek.brand, servingLabel: "1 pot (150 g)",
+                                    kcal: 134, proteinG: 8.4, carbsG: 6.9, fatG: 8)),
+                    AssistantChoice(
+                        label: "Fage Total 0%, 1 pot",
+                        food: .init(id: "sample-fage", name: "Fage Total 0%", brand: "Fage", servingLabel: "1 pot (170 g)",
+                                    kcal: 97, proteinG: 17, carbsG: 5.1, fatG: 0)),
+                    AssistantChoice(label: "Something else", food: nil),
+                ],
+                model: "sample", stoppedAtStepLimit: false)
+        }
         let known: [(word: String, food: Int, count: Double)] = [
             ("toast", 0, 2), ("banana", 5, 1), ("milk", 4, 1), ("porridge", 3, 1), ("yog", 7, 1),
         ]

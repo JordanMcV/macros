@@ -125,6 +125,11 @@ extension MainView {
             tab = .chat
             await app.chat.send("Two slices of toast and a banana for breakfast")
             await app.chat.send("And a glass of milk")
+        case .chatQuestion:
+            app.chat.clear()
+            tab = .chat
+            await app.chat.send("Two slices of toast for lunch")
+            await app.chat.send("And some yoghurt")
         case .chatStates:
             app.chat.clear()
             tab = .chat
