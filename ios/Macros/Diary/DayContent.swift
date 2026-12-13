@@ -6,7 +6,6 @@ struct DayContent: View {
     @State private var editing: Entry?
     @State private var mealAction: MealActionTarget?
     @State private var deleting: Entry?
-    @State private var rowFrames = RowFrames()
     @State private var showsGoals = false
 
     var body: some View {
@@ -27,15 +26,6 @@ struct DayContent: View {
             #endif
         }
         .refreshable { await store.load(date) }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 30, coordinateSpace: .global).onEnded { value in
-                let dx = value.translation.width
-                guard abs(dx) > 90, abs(dx) > abs(value.translation.height) * 2 else { return }
-                // A swipe that starts on an entry opens its Delete action, not the next day.
-                guard !rowFrames.containsRow(atY: value.startLocation.y) else { return }
-                withAnimation { store.selectedDate = Dates.addDays(date, dx < 0 ? 1 : -1) }
-            }
-        )
         .sheet(item: $editing) { entry in
             EntryEditSheet(entry: entry, date: date)
         }
@@ -70,7 +60,6 @@ struct DayContent: View {
                     onEdit: { editing = $0 },
                     deleting: $deleting,
                     onDelete: delete,
-                    rowFrames: rowFrames,
                     onAction: { mealAction = MealActionTarget(day: day, meal: meal, action: $0) },
                     onAdd: { store.addTarget = AddTarget(date: day.date, meal: meal) })
             }
@@ -90,15 +79,6 @@ struct DayContent: View {
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, 24, for: .scrollContent)
         }
-    }
-}
-
-// The on-screen frames of the entry rows. A plain class, so scrolling does not redraw the day.
-final class RowFrames {
-    var frames: [String: CGRect] = [:]
-
-    func containsRow(atY y: CGFloat) -> Bool {
-        frames.values.contains { y >= $0.minY && y <= $0.maxY }
     }
 }
 
@@ -172,7 +152,6 @@ struct MealSectionView: View {
     let onEdit: (Entry) -> Void
     @Binding var deleting: Entry?
     let onDelete: (Entry) -> Void
-    let rowFrames: RowFrames
     let onAction: (MealAction) -> Void
     let onAdd: () -> Void
 
@@ -202,10 +181,6 @@ struct MealSectionView: View {
                     } message: {
                         Text("You can undo this afterwards.")
                     }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                        rowFrames.frames[entry.entryId] = $0
-                    }
-                    .onDisappear { rowFrames.frames[entry.entryId] = nil }
             }
             Button(action: onAdd) {
                 Label("Add food", systemImage: "plus.circle")
