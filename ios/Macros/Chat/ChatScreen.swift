@@ -9,6 +9,7 @@ struct ChatScreen: View {
     @State private var dictation = Dictation()
     @State private var vocabulary: [String] = []
     @State private var editing: EditTarget?
+    @State private var confirmingClear = false
     @FocusState private var focused: Bool
 
     struct EditTarget: Identifiable {
@@ -35,6 +36,7 @@ struct ChatScreen: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
+                .onTapGesture { focused = false }
                 .onChange(of: chat.messages.count) { scrollToBottom(proxy) }
                 .onChange(of: chat.isSending) { scrollToBottom(proxy) }
             }
@@ -50,6 +52,15 @@ struct ChatScreen: View {
             .sheet(item: $editing) { target in
                 EntryEditSheet(entry: target.entry, date: target.date)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New chat", systemImage: "square.and.pencil") { confirmingClear = true }
+                        .disabled(chat.isSending || chat.messages.isEmpty)
+                        .confirmationDialog("Start a new chat?", isPresented: $confirmingClear, titleVisibility: .visible) {
+                            Button("Clear chat", role: .destructive) { chat.clear() }
+                        }
+                }
+            }
         }
         .task {
             chat.startNewDayIfNeeded()
@@ -62,8 +73,12 @@ struct ChatScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { chat.startNewDayIfNeeded() }
-            if phase == .background, dictation.isActive { Task { await dictation.stop() } }
+            if phase == .background { Task { await dictation.cancel() } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            chat.startNewDayIfNeeded()
+        }
+        .onDisappear { Task { await dictation.cancel() } }
     }
 
     @ViewBuilder private var composer: some View {
@@ -140,23 +155,37 @@ private struct MessageView: View {
     var body: some View {
         switch message.kind {
         case .user(let text):
-            UserBubble(text: text, failure: message.failure, canRetry: !chat.isSending) {
+            UserBubble(text: text, failure: message.failure, isSending: chat.isSending) {
                 Task { await chat.retry(message.id) }
             }
         case .reply(let text):
-            Text(Self.markdown(text))
-                .font(.body)
-                .lineSpacing(2)
-                .textSelection(.enabled)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(Self.markdown(text))
+                    .font(.body)
+                    .lineSpacing(2)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                choices
+            }
         case .card(let card):
             WriteCard(
                 card: card, today: chat.day, undoing: chat.undoing.contains(message.id),
                 onUndo: { Task { await chat.undo(message.id) } },
                 onEdit: { onEdit($0, card) })
         case .notice(let text):
-            SystemLine(text: text)
+            VStack(spacing: 10) {
+                SystemLine(text: text)
+                choices
+            }
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        if let choices = message.choices {
+            ChoiceCard(choices: choices, canChoose: !chat.isSending) { option in
+                Task { await chat.choose(option, from: message.id) }
+            }
         }
     }
 
@@ -169,7 +198,7 @@ private struct MessageView: View {
 private struct UserBubble: View {
     let text: String
     let failure: SendFailure?
-    let canRetry: Bool
+    let isSending: Bool
     let onRetry: () -> Void
 
     var body: some View {
@@ -189,16 +218,19 @@ private struct UserBubble: View {
                     .textSelection(.enabled)
             }
             if let failure {
-                HStack(spacing: 8) {
-                    Text(failure.line)
-                        .font(.footnote)
-                        .foregroundStyle(Color.destructive)
-                    if failure.retryable {
-                        Button("Retry", action: onRetry)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.tint)
-                            .buttonStyle(.borderless)
-                            .disabled(!canRetry)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 8) {
+                        Text(failure.text(at: context.date))
+                            .font(.footnote)
+                            .foregroundStyle(Color.destructive)
+                            .monospacedDigit()
+                        if failure.retryable {
+                            Button("Retry", action: onRetry)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.tint)
+                                .buttonStyle(.borderless)
+                                .disabled(isSending || !failure.canRetry(at: context.date))
+                        }
                     }
                 }
                 .padding(.horizontal, 4)

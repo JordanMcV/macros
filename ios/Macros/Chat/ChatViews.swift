@@ -107,6 +107,71 @@ struct WriteCard: View {
     }
 }
 
+// The answers the assistant offers to its question, as one card. A tap sends the answer; then the
+// card is inactive, as it is on an older message.
+struct ChoiceCard: View {
+    let choices: ChatChoices
+    let canChoose: Bool
+    let onChoose: (AssistantChoice) -> Void
+
+    private var isActive: Bool { choices.isActive && canChoose }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(choices.options.enumerated()), id: \.offset) { index, option in
+                if index > 0 { Divider().padding(.leading, 16) }
+                Button { onChoose(option) } label: { row(option, chosen: choices.chosen == index) }
+                    .buttonStyle(.plain)
+                    .disabled(!isActive)
+                    .opacity(isActive || choices.chosen == index ? 1 : 0.45)
+                    .accessibilityLabel(Self.accessibilityLabel(option))
+                    .accessibilityHint(isActive ? "Sends this answer" : "")
+                    .accessibilityAddTraits(choices.chosen == index ? .isSelected : [])
+            }
+        }
+        .background(Color.card, in: .rect(cornerRadius: 22))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ option: AssistantChoice, chosen: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(option.food?.name ?? option.label)
+                    .font(.body)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                if let serving = option.food?.servingLabel {
+                    Text(serving)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let kcal = option.food?.kcal {
+                ValueUnit(value: Format.kcal(kcal), unit: "kcal")
+            }
+            if chosen {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.success)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .contentShape(.rect)
+    }
+
+    static func accessibilityLabel(_ option: AssistantChoice) -> String {
+        guard let food = option.food else { return option.label }
+        var parts = [food.name, food.servingLabel]
+        if let kcal = food.kcal { parts.append("\(Format.kcal(kcal)) kilocalories") }
+        return parts.joined(separator: ", ")
+    }
+}
+
 // The glass bar above the tab bar. The microphone shows while the field is empty, Send once it has text.
 struct ChatComposer: View {
     @Binding var text: String
@@ -126,9 +191,8 @@ struct ChatComposer: View {
                 .onSubmit(onSend)
                 .padding(.vertical, 11)
                 .onChange(of: text) { _, new in
-                    if new.count > AssistantTurnRequest.messageLimit {
-                        text = String(new.prefix(AssistantTurnRequest.messageLimit))
-                    }
+                    let clamped = AssistantTurnRequest.clamp(new, to: AssistantTurnRequest.messageLimit)
+                    if clamped != new { text = clamped }
                 }
                 .accessibilityLabel("Message")
             if isEmpty {
