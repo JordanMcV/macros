@@ -108,8 +108,19 @@ const configSchema = z
       .string()
       .optional()
       .transform((value) => value?.trim() || undefined),
-    ASSISTANT_BASE_URL: z.url({ protocol: /^https?$/ }).default("https://openrouter.ai/api"),
-    ASSISTANT_MODEL: z.string().min(1).default("deepseek/deepseek-v4-flash"),
+    // An origin with an optional path: the client appends /v1/chat/completions.
+    ASSISTANT_BASE_URL: z
+      .url({ protocol: /^https?$/ })
+      .default("https://openrouter.ai/api")
+      .refine(
+        (value) => {
+          const url = new URL(value);
+          return !url.username && !url.password && !/[?#]/.test(value);
+        },
+        { message: "Use an origin and path, without credentials, query, or fragment" },
+      )
+      .transform((value) => value.replace(/\/+$/, "")),
+    ASSISTANT_MODEL: z.string().trim().min(1).default("deepseek/deepseek-v4-flash"),
     ASSISTANT_FALLBACK_MODELS: z
       .string()
       .default("z-ai/glm-5.3-flash")

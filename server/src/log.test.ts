@@ -39,6 +39,13 @@ describe("log", () => {
     });
   });
 
+  it("keeps the assistant's token counts, which are numbers, not secrets", () => {
+    expect(redact({ prompt_tokens: 120, completion_tokens: 30 })).toEqual({
+      prompt_tokens: 120,
+      completion_tokens: 30,
+    });
+  });
+
   it("carries request_id, user_id, and client from the context", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});

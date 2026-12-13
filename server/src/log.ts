@@ -27,7 +27,7 @@ export function addLogContext(fields: LogContext) {
 // SDD 15: tokens, codes, and passkey payloads never reach the log.
 const SECRET_KEY =
   /token|code|secret|password|passkey|assertion|attestation|credential|authorization|cookie|challenge|signature|publickey|response|verifier|state|redirect/i;
-const SAFE_KEYS = new Set(["error_code"]);
+const SAFE_KEYS = new Set(["error_code", "prompt_tokens", "completion_tokens"]);
 
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 5) return "[truncated]";

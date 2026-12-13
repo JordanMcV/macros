@@ -44,6 +44,21 @@ describe("config", () => {
     expect(padded.success && padded.data.ALERT_WEBHOOK_URL).toBe("https://hooks.example/x");
   });
 
+  it("takes the assistant base URL as an origin and path, without a trailing slash", () => {
+    const set = parse({ ASSISTANT_BASE_URL: "https://model.example/api/" });
+    expect(set.success && set.data.ASSISTANT_BASE_URL).toBe("https://model.example/api");
+    for (const value of [
+      "https://model.example/api?key=value",
+      "https://model.example/api#part",
+      "https://user:pass@model.example/api",
+    ]) {
+      expect(parse({ ASSISTANT_BASE_URL: value }).success, value).toBe(false);
+    }
+    expect(parse({ ASSISTANT_MODEL: "   " }).success).toBe(false);
+    const model = parse({ ASSISTANT_MODEL: " deepseek/deepseek-v4-flash " });
+    expect(model.success && model.data.ASSISTANT_MODEL).toBe("deepseek/deepseek-v4-flash");
+  });
+
   it("leaves the Open Food Facts lookup disabled unless a contact is set", () => {
     for (const value of [undefined, "", "   "]) {
       const result = parse({ OFF_USER_AGENT_CONTACT: value });
