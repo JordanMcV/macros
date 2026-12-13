@@ -68,7 +68,7 @@ final class AppModel {
         #if DEBUG
         if isSample { defaults = UserDefaults(suiteName: "sample")! }
         #endif
-        return ChatModel(api: api, diary: diary, defaults: defaults) { [unowned self] in self.today }
+        return ChatModel(api: api, diary: diary, defaults: defaults, userId: me?.user.id) { [unowned self] in self.today }
     }
 
     private func makeHealth() -> HealthSync {
@@ -104,6 +104,7 @@ final class AppModel {
     func noteTimeZone(_ identifier: String) {
         guard TimeZone(identifier: identifier) != nil, defaults.string(forKey: Self.timeZoneKey) != identifier else { return }
         defaults.set(identifier, forKey: Self.timeZoneKey)
+        chat.startNewDayIfNeeded()
     }
 
     var today: IsoDate { Dates.isoDate(of: .now, in: timeZone) }
@@ -144,6 +145,8 @@ final class AppModel {
             self.me = me
             noteTimeZone(me.timeZone)
             diary.profileLoaded()
+            chat.signedIn(as: me.user.id)
+            chat.startNewDayIfNeeded()
             reachable = true
             phase = .signedIn
             if !wasSignedIn { await didSignIn() }
@@ -199,14 +202,14 @@ final class AppModel {
         }
         tokenStore.delete()
         me = nil
-        chat.clear()
+        chat.signedOut()
         phase = .signedOut
     }
 
     func handleUnauthenticated() {
         tokenStore.delete()
         me = nil
-        chat.clear()
+        chat.signedOut()
         phase = .signedOut
     }
 
