@@ -233,15 +233,15 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					296959799AE2998F124C16A2 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = ABCDE12345;
 						ProvisioningStyle = Automatic;
 					};
 					7C6F1C1A4D817C843DA63E64 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = ABCDE12345;
 						ProvisioningStyle = Automatic;
 					};
 					9CA28C53638BBE42370F8F17 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = ABCDE12345;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -360,7 +360,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				APP_BUNDLE_ID = dev.macros.app;
+				APP_BUNDLE_ID = dev.macros.app.abcde12345;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -394,7 +394,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = ABCDE12345;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -422,7 +422,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				APP_BUNDLE_ID = dev.macros.app;
+				APP_BUNDLE_ID = dev.macros.app.abcde12345;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -456,7 +456,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = ABCDE12345;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
