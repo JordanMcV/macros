@@ -226,10 +226,10 @@ private struct MediumView: View {
     let asOf: Date?
 
     var body: some View {
-        HStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
                 HeroNumber(day: day)
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
                 if let asOf {
                     AsOf(date: asOf)
                 } else {
@@ -243,27 +243,28 @@ private struct MediumView: View {
                     }
                 }
             }
-            .frame(width: 132, alignment: .leading)
-            VStack(spacing: 10) {
+            Spacer(minLength: 8)
+            HStack(alignment: .bottom, spacing: 14) {
                 ForEach(Macro.all(day)) { macro in
-                    VStack(spacing: 5) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(macro.name).font(.footnote.weight(.semibold))
-                            Spacer(minLength: 4)
-                            Text("\(macro.grams)\(Text(macro.amount.goal.map { " / \(Format.nutrient(.proteinG, $0)) g" } ?? " g").foregroundStyle(.secondary))")
-                                .font(.system(size: 13, design: .monospaced))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(macro.name)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text("\(macro.grams)\(Text(macro.amount.goal.map { " / \(Format.nutrient(.proteinG, $0)) g" } ?? " g").foregroundStyle(.secondary))")
+                            .font(.system(size: 13, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                         if macro.amount.goal != nil {
                             Bar(fraction: macro.amount.fraction, color: macro.barColor)
+                                .padding(.top, 2)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .frame(maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
