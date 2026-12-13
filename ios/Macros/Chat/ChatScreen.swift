@@ -22,9 +22,6 @@ struct ChatScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if chat.messages.isEmpty && !chat.isSending {
-                            EmptyChat()
-                        }
                         ForEach(chat.messages) { message in
                             MessageView(message: message, onEdit: edit)
                         }
@@ -132,17 +129,6 @@ struct ChatScreen: View {
             .filter { seen.insert($0.lowercased()).inserted }
             .prefix(100)
             .map { $0 }
-    }
-}
-
-private struct EmptyChat: View {
-    var body: some View {
-        Text("Say what you ate, or ask how much is left today.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 40)
     }
 }
 
