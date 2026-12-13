@@ -266,9 +266,7 @@ final class SpeechRecording: DictationRecording {
         let engine = AVAudioEngine()
         let node = engine.inputNode
         let feed = AudioFeed(converter: converter, continuation: input, onLevel: onLevel)
-        node.installTap(onBus: 0, bufferSize: 2048, format: node.outputFormat(forBus: 0)) { buffer, time in
-            feed.send(buffer, at: time)
-        }
+        node.installTap(onBus: 0, bufferSize: 2048, format: node.outputFormat(forBus: 0), block: feed.tapBlock())
         self.engine = engine
         engine.prepare()
         try engine.start()
@@ -320,6 +318,12 @@ private final class AudioFeed: @unchecked Sendable {
         self.converter = converter
         self.continuation = continuation
         self.onLevel = onLevel
+    }
+
+    // Built outside the main actor: a closure written in `start()` would inherit its isolation,
+    // and the runtime check traps when the audio thread calls it.
+    nonisolated func tapBlock() -> AVAudioNodeTapBlock {
+        { [self] buffer, time in send(buffer, at: time) }
     }
 
     func send(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
