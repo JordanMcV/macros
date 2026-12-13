@@ -152,6 +152,32 @@ actor SampleAPI: MacrosAPI {
         return CreateSavedMealResult(operationId: UUID().uuidString.lowercased(), savedMeal: meal, quickAddEntryIds: [])
     }
 
+    // A scripted assistant: it logs the sample foods the message names. "pizza" fails as offline,
+    // and "soup" waits a minute, for the chat states screenshot.
+    func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn {
+        let text = body.message.lowercased()
+        try await Task.sleep(for: .seconds(text.contains("soup") ? 60 : 1.5))
+        if text.contains("pizza") { throw APIError.offline }
+        let known: [(word: String, food: Int, count: Double)] = [
+            ("toast", 0, 2), ("banana", 5, 1), ("milk", 4, 1), ("porridge", 3, 1), ("yog", 7, 1),
+        ]
+        let items = known.filter { text.contains($0.word) }.map { pick in
+            let food = SampleData.foods[pick.food]
+            return LogFoodItem(foodId: food.foodId, quantity: .serving(id: food.servings[0].servingId, count: pick.count))
+        }
+        guard !items.isEmpty else {
+            return AssistantTurn(
+                reply: "Sample mode knows toast, banana, milk, porridge and yoghurt.", writes: [], model: nil,
+                stoppedAtStepLimit: false)
+        }
+        let meal = Meal.allCases.first { text.contains($0.rawValue) } ?? .snacks
+        let result = try await logFoods(LogFoodsRequest(date: today, meal: meal, items: items))
+        let left = result.days.first?.remaining?.energyKcal?.remaining ?? 0
+        return AssistantTurn(
+            reply: "Logged to \(meal.lowercased). You have **\(Format.kcal(left)) kcal** left today.",
+            writes: [AssistantWrite(tool: .logFoods, output: result)], model: "sample", stoppedAtStepLimit: false)
+    }
+
     func searchFoods(_ text: String) async throws -> [Food] {
         try await Task.sleep(for: .milliseconds(150))
         if text.allSatisfy(\.isNumber) { return SampleData.foods.filter { $0.barcode == text } }

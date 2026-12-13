@@ -75,6 +75,8 @@ protocol MacrosAPI: Sendable {
     func logSavedMeal(_ body: LogSavedMealRequest) async throws -> DiaryWriteResult
     func createSavedMeal(_ body: CreateSavedMealRequest) async throws -> CreateSavedMealResult
 
+    func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn
+
     func searchFoods(_ text: String) async throws -> [Food]
     func recentFoods() async throws -> [RecentFood]
     func frequentFoods() async throws -> [RecentFood]
@@ -243,9 +245,13 @@ final class LiveAPI: MacrosAPI {
     }
 
     // A write retries once on an answer that the same request may fix; the idempotency key in the
-    // body makes the retry safe. A write without a key passes `retries: false`.
-    func call<B: Encodable, T: Decodable>(_ method: String, _ path: String, body: B?, retries: Bool = true) async throws -> T {
-        let request = try Self.makeRequest(baseURL: baseURL, method: method, path: path, body: body, token: token())
+    // body makes the retry safe. A write without a key passes `retries: false`. A route with its own
+    // rate limit passes `sharedLimit: false`, so its 429 does not hold every other request.
+    func call<B: Encodable, T: Decodable>(
+        _ method: String, _ path: String, body: B?, retries: Bool = true, timeout: TimeInterval = 20, sharedLimit: Bool = true
+    ) async throws -> T {
+        let request = try Self.makeRequest(
+            baseURL: baseURL, method: method, path: path, body: body, token: token(), timeout: timeout)
         do {
             try gate.check()
             do {
@@ -254,7 +260,7 @@ final class LiveAPI: MacrosAPI {
                 return try await Self.send(request, session: session)
             }
         } catch APIError.rateLimited(let seconds) {
-            gate.hold(seconds: seconds)
+            if sharedLimit { gate.hold(seconds: seconds) }
             throw APIError.rateLimited(retryAfter: seconds)
         } catch APIError.unauthenticated {
             onUnauthenticated()
@@ -269,10 +275,10 @@ final class LiveAPI: MacrosAPI {
     }
 
     static func makeRequest<B: Encodable>(
-        baseURL: URL, method: String, path: String, body: B?, token: String?
+        baseURL: URL, method: String, path: String, body: B?, token: String?, timeout: TimeInterval = 20
     ) throws -> URLRequest {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw APIError.decoding("bad path \(path)") }
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }

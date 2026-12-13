@@ -31,4 +31,5 @@ struct OpenWebAction {
 
 extension EnvironmentValues {
     @Entry var openWeb = OpenWebAction()
+    @Entry var openSettings: () -> Void = {}
 }

@@ -11,6 +11,7 @@ struct MacrosApp: App {
                 .environment(app)
                 .environment(app.diary)
                 .environment(app.health)
+                .environment(app.chat)
                 .task { await app.start() }
         }
         .onChange(of: scenePhase) { old, new in

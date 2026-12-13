@@ -188,6 +188,35 @@ final class DiaryStore {
         }
     }
 
+    // Writes the chat assistant made on the server: reload the days they touched, as after a write here.
+    func applied(_ results: [DiaryWriteResult]) async {
+        let touched = Array(Set(results.flatMap { [$0.date] + $0.days.map(\.date) }))
+        guard !touched.isEmpty else { return }
+        onReachability(true)
+        await reload(touched)
+        changed(touched)
+    }
+
+    // The chat turn got no clear answer, so the assistant may have written.
+    func mayHaveWritten() async {
+        await reload([todayDate, selectedDate])
+        serverMayHaveChanged()
+    }
+
+    // Undo for a chat card. The card shows the result, so the undo bar stays closed.
+    func undoWithoutToast(_ operationId: String) async throws -> DiaryWriteResult {
+        do {
+            let result = try await api.undo(UndoRequest(operationId: operationId))
+            onReachability(true)
+            await applied([result])
+            return result
+        } catch {
+            report(error)
+            if ErrorText.isStale(error) || (error as? APIError)?.isAmbiguous == true { await reload([todayDate]) }
+            throw error
+        }
+    }
+
     // A new goal changes the remaining values of the days from its start, and the reports.
     func goalChanged() async {
         revision += 1

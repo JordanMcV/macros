@@ -7,6 +7,7 @@ struct SettingsScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var confirmingSignOut = false
     @State private var path: [SettingsPage] = []
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -49,6 +50,11 @@ struct SettingsScreen: View {
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                }
+            }
             .confirmationDialog("Sign out of macros on this iPhone?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await app.signOut() } }
             } message: {
