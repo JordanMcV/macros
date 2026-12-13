@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiaryScreen: View {
     @Environment(DiaryStore.self) private var store
+    @Environment(\.openSettings) private var openSettings
     @State private var choosingDate = false
 
     var body: some View {
@@ -24,6 +25,10 @@ struct DiaryScreen: View {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Pick a date", systemImage: "calendar") { choosingDate = true }
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Settings", systemImage: "gearshape", action: openSettings)
                     }
                 }
                 .sheet(isPresented: $choosingDate) {

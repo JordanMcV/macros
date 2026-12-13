@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case diary, chat, foods, reports, settings, add
+    case diary, chat, foods, reports, add
 }
 
 struct MainView: View {
@@ -9,6 +9,7 @@ struct MainView: View {
     @Environment(DiaryStore.self) private var store
     @State private var tab: AppTab = .diary
     @State private var webPage: WebPage?
+    @State private var showsSettings = false
 
     var body: some View {
         @Bindable var store = store
@@ -25,9 +26,6 @@ struct MainView: View {
             Tab("Reports", systemImage: "chart.bar", value: AppTab.reports) {
                 ReportsScreen()
             }
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsScreen()
-            }
             // The prominent role puts this tab apart, as the glass button beside the tab bar. Choosing
             // it opens Add food and keeps the current tab.
             Tab("Add food", systemImage: "plus", value: AppTab.add, role: .prominent) {
@@ -40,10 +38,13 @@ struct MainView: View {
         .sheet(item: $store.addTarget) { target in
             AddFoodSheet(target: target)
         }
+        // The tab bar holds 5 items with Add food, so Settings opens from the Diary toolbar.
+        .sheet(isPresented: $showsSettings) { SettingsSheet() }
         .sheet(item: $webPage) { page in
             SafariView(url: page.url).ignoresSafeArea()
         }
         .environment(\.openWeb, OpenWebAction { webPage = WebPage(path: $0) })
+        .environment(\.openSettings, { showsSettings = true })
         .task { await openSampleScreen() }
     }
 
@@ -58,6 +59,19 @@ struct MainView: View {
                     tab = next
                 }
             })
+    }
+}
+
+// Settings opens web pages over its own sheet.
+private struct SettingsSheet: View {
+    @State private var webPage: WebPage?
+
+    var body: some View {
+        SettingsScreen()
+            .sheet(item: $webPage) { page in
+                SafariView(url: page.url).ignoresSafeArea()
+            }
+            .environment(\.openWeb, OpenWebAction { webPage = WebPage(path: $0) })
     }
 }
 
@@ -117,7 +131,7 @@ extension MainView {
             await app.chat.send("Half a pizza")
             await app.chat.send("A bowl of chicken soup")
         case .settings, .health, .goals, .goalsBackdated:
-            tab = .settings
+            showsSettings = true
         case .reports, .reports30, .reports90:
             tab = .reports
         case .foods, .foodsSaved, .createFood, .createFoodScan, .foodCreated, .savedMealEdit, .savedMealConflict, .savedMealDelete:
