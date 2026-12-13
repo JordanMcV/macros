@@ -187,4 +187,32 @@ describe("head_match", () => {
     expect(head("whole milk", "Semi-skimmed milk")).toBe(false);
     expect(head("porridge", "Porridge oats")).toBe(false);
   });
+
+  it("keeps percentages as variants but drops counts and sizes", () => {
+    expect(head("0% greek yoghurt", "Greek yoghurt 10%")).toBe(false);
+    expect(head("0% greek yoghurt", "Greek yoghurt 0%")).toBe(true);
+    expect(head("0% fat yoghurt", "Greek style yoghurt 5% fat")).toBe(false);
+    expect(head("2% milk", "Whole milk")).toBe(false);
+    expect(head("2 eggs", "Free range eggs")).toBe(true);
+    expect(head("200g yoghurt", "Greek yoghurt 10%")).toBe(true);
+  });
+
+  it("takes query words from the brand only when the query names the whole brand", () => {
+    expect(head("whole milk", "Semi-skimmed milk", "Whole Foods Market")).toBe(false);
+    expect(head("avonmore milk", "Semi-skimmed milk", "Avonmore")).toBe(true);
+  });
+
+  it("treats a claim word alone as a food word, and skips units", () => {
+    expect(head("garlic", "Garlic salt")).toBe(false);
+    expect(head("coconut", "Coconut sugar")).toBe(false);
+    expect(head("yoghurt", "Natural yoghurt low fat")).toBe(true);
+    expect(head("cola", "Cola sugar free")).toBe(true);
+    expect(head("milk", "Semi-skimmed milk 1 L")).toBe(true);
+  });
+
+  it("does not let butter name peanut butter", () => {
+    expect(head("butter", "Peanut butter", "Whole Earth")).toBe(false);
+    expect(head("peanut butter", "Smooth peanut butter")).toBe(true);
+    expect(head("butter", "Salted butter")).toBe(true);
+  });
 });

@@ -347,6 +347,61 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     });
   });
 
+  describe("search for an explicit variant against the usual food", () => {
+    const scope: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+    const made = { ten: "", zero: "", peanut: "", butter: "", milk: "" };
+    let service: FoodService;
+
+    beforeAll(async () => {
+      await database.db
+        .insert(user)
+        .values({ id: scope.userId, name: "User", email: `${scope.userId}@users.macros.invalid` });
+      service = foodService({ db: database.db, scope, now });
+      const diary = diaryService({ db: database.db, scope, timeZone: "Europe/Dublin", now });
+      const insert = async (row: ReturnType<typeof synced>) =>
+        (await database.db.insert(foods).values(row).returning())[0]?.id ?? "";
+      made.ten = await insert(synced("Greek yoghurt 10%", { brand: "Fage" }));
+      made.zero = await insert(synced("Greek yoghurt 0%", { brand: "Fage" }));
+      made.peanut = await insert(synced("Peanut butter", { brand: "Whole Earth" }));
+      made.butter = await insert(synced("Butter", { brand: "Kerrygold" }));
+      made.milk = await insert(synced("Organic semi skimmed milk", { brand: "Avonmore" }));
+      const chocolates: string[] = [];
+      for (let index = 0; index < 210; index += 1) {
+        chocolates.push(await insert(synced(`Milk chocolate bar ${index}`, { brand: "Choc" })));
+      }
+      const log = async (foodIds: string[]) => {
+        for (let start = 0; start < foodIds.length; start += 20) {
+          ok(
+            await diary.logFoods({
+              idempotency_key: key(),
+              date: "2026-10-25",
+              meal: "snacks",
+              items: foodIds.slice(start, start + 20).map((food_id) => ({ food_id, grams: 100 })),
+            }),
+          );
+        }
+      };
+      await log([made.ten, made.ten, made.ten, made.peanut, made.peanut]);
+      await log(Array.from({ length: 10 }, () => made.milk));
+      await log(chocolates);
+    });
+
+    it('puts the 0% yoghurt first for "0% greek yoghurt", though the 10% one is usual', async () => {
+      const result = ok(await service.search({ query: "0% greek yoghurt" }));
+      expect(result.foods[0]?.food_id).toBe(made.zero);
+    });
+
+    it('puts butter first for "butter", though peanut butter is usual', async () => {
+      const result = ok(await service.search({ query: "butter" }));
+      expect(result.foods[0]?.food_id).toBe(made.butter);
+    });
+
+    it("finds the usual milk among more than 200 logged foods that share the word", async () => {
+      const result = ok(await service.search({ query: "milk" }));
+      expect(result.foods[0]?.food_id).toBe(made.milk);
+    });
+  });
+
   describe("create_food", () => {
     it("converts values per serving to per 100 g and keeps the serving", async () => {
       const created = createFood.outputSchema.parse(

@@ -67,8 +67,18 @@ const AMOUNT_WORDS = new Set(
   ].map(stem),
 );
 // Nutrition claims at the end of a name describe the food rather than name it ("Greek style yoghurt
-// 0% fat").
-const CLAIM_WORDS = new Set(["fat", "free", "sugar", "salt"]);
+// 0% fat", "low fat", "sugar free"). A claim word alone is a food word: "Garlic salt" is salt.
+const CLAIM_WORDS = new Set(["fat", "sugar", "salt"]);
+const CLAIM_LEADS = new Set([...QUALIFIERS, "no", "less"]);
+// Pack-size units left as words once punctuation is gone ("Semi-skimmed milk 1 L").
+const UNIT_WORDS = new Set(["kg", "g", "ml", "cl", "l"]);
+// Words that, before the main word, make another food: peanut butter is not butter. The query must
+// name them too. Short on purpose; most modifiers name a kind of the food ("cheese & onion crisps").
+const OTHER_FOOD_BEFORE: Record<string, Set<string>> = {
+  butter: new Set(["peanut", "almond", "cashew", "hazelnut", "nut", "cocoa", "apple", "shea"]),
+};
+// A percentage names a variant ("0% yoghurt", "2% milk"), unlike a count ("2 eggs").
+const PERCENT = /(\d{1,3}(?:[.,]\d{1,2})?) ?%/g;
 const PACK_TEXT_MAX = 200;
 const NUMBER = "\\d{1,5}(?:[.,]\\d{1,3})?";
 const UNIT = "kg|g|ml|cl|l";
@@ -96,6 +106,7 @@ export interface QueryTerms {
   tokens: Set<string>;
   variants: string[];
   packSizes: PackSize[];
+  percents: number[];
 }
 
 // A size in grams or millilitres, with the pack count when the text states one.
@@ -114,7 +125,12 @@ export interface MatchFlags {
 
 export function queryTerms(query: string): QueryTerms {
   const tokens = normaliseSearchText(query).split(" ").filter(Boolean);
-  return { tokens: new Set(tokens), variants: [...variantPhrases(tokens)], packSizes: packSizes(query) };
+  return {
+    tokens: new Set(tokens),
+    variants: [...variantPhrases(tokens)],
+    packSizes: packSizes(query),
+    percents: percents(query),
+  };
 }
 
 // Conservative: a flag is true only when the query asks for the attribute and the candidate has it.
@@ -145,25 +161,65 @@ export function matchFlags(
   };
 }
 
-// The query names the food by its main word: every query word, apart from amounts and numbers, is in
-// the name or brand, and one of them is the main word, the last word of the name's head (the name
-// before the first comma), not counting numbers, variant words, and nutrition claims at the end. So
-// "milk" and "a pint of milk" name "Semi-skimmed milk" and "Milk, whole", but "onion" names neither
-// "Onion rings" nor "Cheese & onion crisps", and "whole milk" does not name "Semi-skimmed milk".
+// The query names the food by its main word: every query word, apart from amounts and counts, is in
+// the name (or in the brand, when the query names the whole brand), every percentage in the query is
+// in the name, and one of the words is the main word. The main word is the last word of the name's
+// head (the name before the first comma), not counting numbers, units, variant words, and nutrition
+// claims at the end. So "milk" and "a pint of milk" name "Semi-skimmed milk" and "Milk, whole", but
+// "onion" names neither "Onion rings" nor "Cheese & onion crisps", "whole milk" does not name
+// "Semi-skimmed milk", and "0% yoghurt" does not name "Greek yoghurt 10%".
 // Conservative on purpose: a miss leaves history a bounded boost, a false match lifts the wrong food.
-export function headMatch(terms: QueryTerms, candidate: { searchText: string; name: string }): boolean {
-  const wanted = [...terms.tokens].filter((token) => !/\d/.test(token)).map(stem);
-  const query = wanted.filter((word) => !AMOUNT_WORDS.has(word));
+export function headMatch(terms: QueryTerms, candidate: { name: string; brand: string | null }): boolean {
+  const query = [...terms.tokens]
+    .filter((token) => !/\d/.test(token))
+    .map(stem)
+    .filter((word) => !AMOUNT_WORDS.has(word));
   if (query.length === 0) {
     return false;
   }
   const words = (text: string) => normaliseSearchText(text).split(" ").filter(Boolean).map(stem);
-  const all = new Set(words(candidate.searchText));
+  const brand = words(candidate.brand ?? "");
+  const brandNamed = brand.length > 0 && brand.every((word) => query.includes(word));
+  const available = new Set([...words(candidate.name), ...(brandNamed ? brand : [])]);
+  const namePercents = percents(candidate.name);
+  if (!terms.percents.every((wanted) => namePercents.includes(wanted))) {
+    return false;
+  }
   const head = words(candidate.name.split(",")[0] ?? "");
-  const main = head.findLast(
-    (word) => !/\d/.test(word) && !VARIANT_WORDS.has(word) && !CLAIM_WORDS.has(word),
+  const index = mainWordIndex(head);
+  const main = head[index];
+  if (main === undefined || !query.includes(main) || !query.every((word) => available.has(word))) {
+    return false;
+  }
+  const before = head[index - 1];
+  return before === undefined || !OTHER_FOOD_BEFORE[main]?.has(before) || query.includes(before);
+}
+
+// The index of the head's main word, or -1 when every word is a number, unit, variant, or claim.
+function mainWordIndex(head: readonly string[]): number {
+  let index = head.length - 1;
+  while (index >= 0) {
+    const word = head[index] ?? "";
+    const previous = head[index - 1];
+    if (/\d/.test(word) || UNIT_WORDS.has(word) || VARIANT_WORDS.has(word)) {
+      index -= 1;
+    } else if (word === "free" && previous !== undefined) {
+      index -= 2;
+    } else if (CLAIM_WORDS.has(word) && previous !== undefined && /\d/.test(previous)) {
+      index -= 1;
+    } else if (CLAIM_WORDS.has(word) && previous !== undefined && CLAIM_LEADS.has(previous)) {
+      index -= 2;
+    } else {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function percents(text: string): number[] {
+  return [...text.slice(0, PACK_TEXT_MAX).matchAll(PERCENT)].map((match) =>
+    Number((match[1] ?? "").replace(",", ".")),
   );
-  return main !== undefined && query.includes(main) && query.every((word) => all.has(word));
 }
 
 // A generic food the query names: a CoFID food, or the user's own custom food, where every query word

@@ -326,31 +326,31 @@ export function historyFor(executor: Executor, scope: UserScope) {
       );
     },
 
-    // Foods logged in the last HISTORY_DAYS that text search may show, with the same whole-text
-    // similarity as foods.search(). Trigram search misses a short query against a long name ("milk"
-    // against "semi skimmed milk avonmore"), so the food service adds the ones the query names.
+    // Foods logged in the last HISTORY_DAYS that text search may show, most often and most recently
+    // logged first, with the same whole-text similarity as foods.search(). Trigram search misses a
+    // short query against a long name ("milk" against "semi skimmed milk avonmore"), so the food
+    // service adds the ones the query names. The order is by use, not similarity, so many similar
+    // foods logged once cannot push the usual food past the limit.
     async searchable(query: string, limit: number): Promise<Array<Food & { similarity: number }>> {
       const normalised = normaliseSearchText(query);
       if (normalised === "") {
         return [];
       }
-      const logged = executor
-        .select({ id: diaryEntries.foodId })
+      const similarity = sql<number>`similarity(${foods.searchText}, ${normalised})`;
+      const result = await executor
+        .select({ food: foods, similarity })
         .from(diaryEntries)
+        .innerJoin(foods, eq(foods.id, diaryEntries.foodId))
         .where(
           and(
             owned(scope),
             live,
-            isNotNull(diaryEntries.foodId),
             sql`${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS})`,
+            foodSearchable(scope),
           ),
-        );
-      const similarity = sql<number>`similarity(${foods.searchText}, ${normalised})`;
-      const result = await executor
-        .select({ food: foods, similarity })
-        .from(foods)
-        .where(and(inArray(foods.id, logged), foodSearchable(scope)))
-        .orderBy(desc(similarity), asc(foods.id))
+        )
+        .groupBy(foods.id)
+        .orderBy(desc(sql`count(*)`), desc(sql`max(${diaryEntries.recordedAt})`), asc(foods.id))
         .limit(limit);
       return result.map((row) => ({ ...row.food, similarity: Number(row.similarity) }));
     },
