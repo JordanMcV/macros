@@ -153,3 +153,38 @@ describe("generic_match", () => {
     expect(generic("onion", "Onion soup", "custom")).toBe(false);
   });
 });
+
+describe("head_match", () => {
+  const head = (query: string, name: string, brand: string | null = null) =>
+    matchFlags(queryTerms(query), candidate(name, brand, "off")).head_match;
+
+  it("matches when the query names the main word of the name and every query word is there", () => {
+    expect(head("milk", "Semi-skimmed milk", "Avonmore")).toBe(true);
+    expect(head("milk", "Milk, whole, pasteurised")).toBe(true);
+    expect(head("semi skimmed milk", "Semi-skimmed milk")).toBe(true);
+    expect(head("avonmore milk", "Semi-skimmed milk", "Avonmore")).toBe(true);
+    expect(head("chicken", "Chicken, breast, grilled, without skin, meat only")).toBe(true);
+    expect(head("eggs", "Eggs, chicken, whole, fried")).toBe(true);
+  });
+
+  it("ignores amounts, numbers, and filler words in the query", () => {
+    expect(head("a pint of milk", "Semi-skimmed milk")).toBe(true);
+    expect(head("mozzarella ball", "Mozzarella", "Galbani")).toBe(true);
+    expect(head("2 slices of bread", "Wholemeal bread")).toBe(true);
+    expect(head("greek yoghurt pot", "Greek style yoghurt 0% fat", "Fage")).toBe(true);
+    expect(head("a pint", "Semi-skimmed milk")).toBe(false);
+  });
+
+  it("skips numbers, variant words, and nutrition claims at the end of the name", () => {
+    expect(head("yoghurt", "Greek style yoghurt 0% fat")).toBe(true);
+    expect(head("milk", "Milk semi skimmed")).toBe(true);
+  });
+
+  it("does not match a food that only contains the query word, or lacks a query word", () => {
+    expect(head("onion", "Onion rings")).toBe(false);
+    expect(head("onion", "Cheese & onion crisps", "Tayto")).toBe(false);
+    expect(head("chicken", "Eggs, chicken, whole, fried")).toBe(false);
+    expect(head("whole milk", "Semi-skimmed milk")).toBe(false);
+    expect(head("porridge", "Porridge oats")).toBe(false);
+  });
+});

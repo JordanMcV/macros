@@ -26,7 +26,7 @@ import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
 import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
 import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
 import type { BarcodeLookup } from "./barcode-lookup.ts";
-import { matchFlags, queryTerms } from "./match.ts";
+import { headMatch, matchFlags, type QueryTerms, queryTerms } from "./match.ts";
 
 export interface FoodServiceDeps {
   db: Executor;
@@ -60,6 +60,7 @@ const pairingsInput = z.object({ food_id: z.uuid(), date: mcpSchemas.isoDate, me
 // Trigram candidates fetched before re-ranking; the result is cut to the request's limit after.
 export const SEARCH_CANDIDATES = 50;
 export const COFID_CANDIDATES = 50;
+export const LOGGED_CANDIDATES = 200;
 export const SEARCH_DEFAULT_LIMIT = 10;
 export const LIST_LIMIT_MAX = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,13 +91,24 @@ export function foodService(deps: FoodServiceDeps) {
     return outcome === "stored" ? data.foods.findByBarcode(barcode) : local;
   }
 
-  // Trigram candidates plus CoFID candidates, without repeats.
-  async function textCandidates(query: string): Promise<Array<Food & { similarity: number }>> {
+  // Trigram candidates, CoFID candidates, and the foods the user logged that the query names by their
+  // main word, without repeats.
+  async function textCandidates(
+    query: string,
+    terms: QueryTerms,
+  ): Promise<Array<Food & { similarity: number }>> {
     // In sequence: the executor may be a transaction on one connection.
     const closest = await data.foods.search(query, SEARCH_CANDIDATES);
     const cofid = await data.foods.searchCofid(query, COFID_CANDIDATES);
-    const seen = new Set(closest.map((food) => food.id));
-    return [...closest, ...cofid.filter((food) => !seen.has(food.id))];
+    const logged = await data.history.searchable(query, LOGGED_CANDIDATES);
+    const seen = new Set<string>();
+    return [...closest, ...cofid, ...logged.filter((food) => headMatch(terms, food))].filter((food) => {
+      if (seen.has(food.id)) {
+        return false;
+      }
+      seen.add(food.id);
+      return true;
+    });
   }
 
   return {
@@ -111,12 +123,12 @@ export function foodService(deps: FoodServiceDeps) {
       if (query !== undefined && normaliseSearchText(query).length > SEARCH_QUERY_MAX) {
         return invalid(`The query is longer than ${SEARCH_QUERY_MAX} characters.`);
       }
+      const terms = queryTerms(query ?? "");
       const candidates: Array<Food & { similarity: number }> =
         barcode !== undefined
           ? (await findBarcode(barcode)).map((food) => ({ ...food, similarity: 1 }))
-          : await textCandidates(query ?? "");
+          : await textCandidates(query ?? "", terms);
       const history = await data.history.forFoods(candidates.map((food) => food.id));
-      const terms = queryTerms(query ?? "");
       const now = deps.now();
       const scored = candidates.map((food) => ({
         food,
@@ -124,7 +136,13 @@ export function foodService(deps: FoodServiceDeps) {
           exact_barcode: barcode !== undefined,
           similarity: food.similarity,
           ...(barcode !== undefined
-            ? { brand_match: false, variant_match: false, pack_size_match: false, generic_match: false }
+            ? {
+                brand_match: false,
+                variant_match: false,
+                pack_size_match: false,
+                generic_match: false,
+                head_match: false,
+              }
             : matchFlags(terms, food)),
         },
         signals: signalsFor(food, history.get(food.id), now),

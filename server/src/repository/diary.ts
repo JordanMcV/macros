@@ -1,8 +1,8 @@
-import type { Result } from "@macros/shared";
+import { normaliseSearchText, type Result } from "@macros/shared";
 import { and, asc, between, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { dayRecords, diaryEntries, foods, goals } from "../db/schema.ts";
-import { foodsFor } from "./foods.ts";
-import { type Executor, foodVisible, type UserScope } from "./scope.ts";
+import { type Food, foodsFor } from "./foods.ts";
+import { type Executor, foodSearchable, foodVisible, type UserScope } from "./scope.ts";
 
 export type Entry = typeof diaryEntries.$inferSelect;
 export type EntryInput = Omit<
@@ -324,6 +324,35 @@ export function historyFor(executor: Executor, scope: UserScope) {
           .orderBy(desc(windowed), desc(lastAt), asc(diaryEntries.foodId))
           .limit(limit),
       );
+    },
+
+    // Foods logged in the last HISTORY_DAYS that text search may show, with the same whole-text
+    // similarity as foods.search(). Trigram search misses a short query against a long name ("milk"
+    // against "semi skimmed milk avonmore"), so the food service adds the ones the query names.
+    async searchable(query: string, limit: number): Promise<Array<Food & { similarity: number }>> {
+      const normalised = normaliseSearchText(query);
+      if (normalised === "") {
+        return [];
+      }
+      const logged = executor
+        .select({ id: diaryEntries.foodId })
+        .from(diaryEntries)
+        .where(
+          and(
+            owned(scope),
+            live,
+            isNotNull(diaryEntries.foodId),
+            sql`${diaryEntries.recordedAt} >= now() - make_interval(days => ${HISTORY_DAYS})`,
+          ),
+        );
+      const similarity = sql<number>`similarity(${foods.searchText}, ${normalised})`;
+      const result = await executor
+        .select({ food: foods, similarity })
+        .from(foods)
+        .where(and(inArray(foods.id, logged), foodSearchable(scope)))
+        .orderBy(desc(similarity), asc(foods.id))
+        .limit(limit);
+      return result.map((row) => ({ ...row.food, similarity: Number(row.similarity) }));
     },
   };
 }

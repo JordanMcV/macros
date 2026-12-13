@@ -9,6 +9,9 @@ export interface Relevance {
   // A CoFID food or the user's custom food that the query names (server/src/foods/match.ts). Counts
   // only for a generic query.
   generic_match: boolean;
+  // The query names the candidate by its main word (server/src/foods/match.ts). With history, this
+  // makes the candidate the user's usual food for the query.
+  head_match: boolean;
 }
 
 export interface RankSignals {
@@ -58,16 +61,26 @@ export function tierOf(relevance: Relevance): number {
   return [relevance.brand_match, relevance.variant_match, relevance.pack_size_match].filter(Boolean).length;
 }
 
-// `generic` is true for a query without brand terms, where CoFID's generic foods help.
-export function boostScore(signals: RankSignals, generic: boolean): number {
+// Frequency and recency of logging, 0 to 1.
+function historyScore(signals: RankSignals): number {
   const frequency = clamp(signals.times_logged, 0, HISTORY_FREQUENCY_CAP) / HISTORY_FREQUENCY_CAP;
   const days = signals.days_since_logged;
   const recency =
     days === null || !Number.isFinite(days) || days < 0
       ? 0
       : 1 - Math.min(days, HISTORY_RECENCY_DAYS) / HISTORY_RECENCY_DAYS;
+  return (frequency + recency) / 2;
+}
+
+// A food the user logged in the history window that the query names by its main word.
+function isUsual(candidate: RankCandidate): boolean {
+  return candidate.relevance.head_match && candidate.signals.times_logged > 0;
+}
+
+// `generic` is true for a query without brand terms, where CoFID's generic foods help.
+export function boostScore(signals: RankSignals, generic: boolean): number {
   const total =
-    (HISTORY_BOOST_MAX * (frequency + recency)) / 2 +
+    HISTORY_BOOST_MAX * historyScore(signals) +
     (signals.own_custom ? CUSTOM_BOOST : 0) +
     (signals.uk_ie ? UK_IE_BOOST : 0) +
     COMPLETENESS_BOOST_MAX * clamp(signals.completeness, 0, 1) +
@@ -75,28 +88,36 @@ export function boostScore(signals: RankSignals, generic: boolean): number {
   return Math.min(total, MAX_TOTAL_BOOST);
 }
 
-// Re-ranks candidates already filtered for visibility, scope, and retirement (SDD 11.6): by tier,
-// then, for a generic query, the generic foods the query names, then by similarity plus bounded boosts,
-// then by input order. So for "onion", "Onions, raw" outranks closer product names such as "Onion" with
-// no label values or "Onion rings". History stays a bounded boost and never joins the named group.
+// Re-ranks candidates already filtered for visibility, scope, and retirement (SDD 11.6): by tier;
+// then the user's usual foods, most often and most recently logged first; then, for a generic query,
+// the generic foods the query names; then by similarity plus bounded boosts; then by input order.
+// So for "milk", the semi-skimmed milk the user logs outranks whole milk and CoFID's "Milk, whole",
+// but "whole milk" still puts whole milk first, because the usual milk does not have the word "whole".
+// History alone stays a bounded boost: a logged "Onion rings" does not join the usual foods for
+// "onion", because "onion" is not its main word.
 export function rankCandidates<T extends RankCandidate>(
   candidates: readonly T[],
   query: { generic: boolean },
 ): Ranked<T>[] {
-  const preferred = ({ candidate }: Ranked<T>) => query.generic && candidate.relevance.generic_match;
   return candidates
     .map((candidate, index) => {
       const relevance = clamp(candidate.relevance.similarity, 0, 1);
       const boost = boostScore(candidate.signals, query.generic);
+      const usual = isUsual(candidate);
       return {
         index,
+        usual,
+        history: usual ? historyScore(candidate.signals) : 0,
+        preferred: query.generic && candidate.relevance.generic_match,
         ranked: { candidate, tier: tierOf(candidate.relevance), relevance, boost, score: relevance + boost },
       };
     })
     .sort(
       (a, b) =>
         b.ranked.tier - a.ranked.tier ||
-        Number(preferred(b.ranked)) - Number(preferred(a.ranked)) ||
+        Number(b.usual) - Number(a.usual) ||
+        b.history - a.history ||
+        Number(b.preferred) - Number(a.preferred) ||
         b.ranked.score - a.ranked.score ||
         a.index - b.index,
     )

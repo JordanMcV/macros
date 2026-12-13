@@ -31,6 +31,44 @@ const VARIANT_WORDS = new Set([
 // joins the word before it ("sugar free"). So a plain "skimmed" request does not match a semi
 // skimmed product, and "reduced sugar" does not match "sugar free".
 const QUALIFIERS = new Set(["semi", "reduced", "low", "half", "extra"]);
+// Words that say how much, not what ("a pint of milk", "mozzarella ball"). Compared after stem().
+const AMOUNT_WORDS = new Set(
+  [
+    "a",
+    "an",
+    "the",
+    "of",
+    "some",
+    "my",
+    "usual",
+    "half",
+    "pint",
+    "glass",
+    "cup",
+    "mug",
+    "bowl",
+    "slice",
+    "piece",
+    "ball",
+    "pot",
+    "tub",
+    "bag",
+    "can",
+    "bottle",
+    "handful",
+    "teaspoon",
+    "tablespoon",
+    "tsp",
+    "tbsp",
+    "portion",
+    "serving",
+    "gram",
+    "litre",
+  ].map(stem),
+);
+// Nutrition claims at the end of a name describe the food rather than name it ("Greek style yoghurt
+// 0% fat").
+const CLAIM_WORDS = new Set(["fat", "free", "sugar", "salt"]);
 const PACK_TEXT_MAX = 200;
 const NUMBER = "\\d{1,5}(?:[.,]\\d{1,3})?";
 const UNIT = "kg|g|ml|cl|l";
@@ -71,6 +109,7 @@ export interface MatchFlags {
   variant_match: boolean;
   pack_size_match: boolean;
   generic_match: boolean;
+  head_match: boolean;
 }
 
 export function queryTerms(query: string): QueryTerms {
@@ -82,7 +121,8 @@ export function queryTerms(query: string): QueryTerms {
 // Brand: every word of the candidate's brand is in the query. Variant: every variant phrase in the
 // query is a variant phrase of the candidate. Pack size: a size in the query equals one in the
 // candidate's name or brand, in grams or millilitres ("1.5 l" equals "1500 ml", never "5 l"), with the
-// same count when the query states one. Ranges match nothing. Generic: see genericMatch.
+// same count when the query states one. Ranges match nothing. Generic: see genericMatch. Head: see
+// headMatch.
 export function matchFlags(
   terms: QueryTerms,
   candidate: { searchText: string; name: string; brand: string | null; source: string },
@@ -101,7 +141,29 @@ export function matchFlags(
       ),
     ),
     generic_match: genericMatch(terms, candidate),
+    head_match: headMatch(terms, candidate),
   };
+}
+
+// The query names the food by its main word: every query word, apart from amounts and numbers, is in
+// the name or brand, and one of them is the main word, the last word of the name's head (the name
+// before the first comma), not counting numbers, variant words, and nutrition claims at the end. So
+// "milk" and "a pint of milk" name "Semi-skimmed milk" and "Milk, whole", but "onion" names neither
+// "Onion rings" nor "Cheese & onion crisps", and "whole milk" does not name "Semi-skimmed milk".
+// Conservative on purpose: a miss leaves history a bounded boost, a false match lifts the wrong food.
+export function headMatch(terms: QueryTerms, candidate: { searchText: string; name: string }): boolean {
+  const wanted = [...terms.tokens].filter((token) => !/\d/.test(token)).map(stem);
+  const query = wanted.filter((word) => !AMOUNT_WORDS.has(word));
+  if (query.length === 0) {
+    return false;
+  }
+  const words = (text: string) => normaliseSearchText(text).split(" ").filter(Boolean).map(stem);
+  const all = new Set(words(candidate.searchText));
+  const head = words(candidate.name.split(",")[0] ?? "");
+  const main = head.findLast(
+    (word) => !/\d/.test(word) && !VARIANT_WORDS.has(word) && !CLAIM_WORDS.has(word),
+  );
+  return main !== undefined && query.includes(main) && query.every((word) => all.has(word));
 }
 
 // A generic food the query names: a CoFID food, or the user's own custom food, where every query word

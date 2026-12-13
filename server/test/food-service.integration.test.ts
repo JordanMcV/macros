@@ -271,6 +271,82 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
     });
   });
 
+  describe("search for the usual food", () => {
+    const usual = { semi: "", whole: "", cofidWhole: "", crisps: "" };
+    const carol: UserScope = { userId: randomUUID(), client: "web", clientLabel: "web", grantId: null };
+    let c: FoodService;
+
+    beforeAll(async () => {
+      await database.db
+        .insert(user)
+        .values({ id: carol.userId, name: "User", email: `${carol.userId}@users.macros.invalid` });
+      c = foodService({ db: database.db, scope: carol, now });
+      const carolDiary = diaryService({ db: database.db, scope: carol, timeZone: "Europe/Dublin", now });
+      const insert = async (row: ReturnType<typeof synced>) =>
+        (await database.db.insert(foods).values(row).returning())[0]?.id ?? "";
+      usual.semi = await insert(synced("Semi-skimmed milk", { brand: "Lakeland" }));
+      usual.whole = await insert(synced("Whole milk", { brand: "Lakeland" }));
+      usual.cofidWhole = await insert(
+        synced("Milk, whole, pasteurised, average", {
+          source: "cofid",
+          sourceId: "14-001",
+          inScope: true,
+        }),
+      );
+      usual.crisps = await insert(synced("Cheese & onion crisps", { brand: "Tayto", inScope: true }));
+      const log = async (food_id: string, times: number) => {
+        for (let count = 0; count < times; count += 1) {
+          ok(
+            await carolDiary.logFoods({
+              idempotency_key: key(),
+              date: "2026-10-25",
+              meal: "snacks",
+              items: [{ food_id, grams: 100 }],
+            }),
+          );
+        }
+      };
+      await log(usual.semi, 5);
+      await log(usual.whole, 1);
+      await log(usual.crisps, 12);
+    });
+
+    it('finds and ranks the usual milk first for "milk", though trigram search alone misses it', async () => {
+      const closest = (await dataFor(database.db, carol).foods.search("milk", 50)).map((food) => food.id);
+      expect(closest).not.toContain(usual.semi);
+      const result = validFoods(ok(await c.search({ query: "milk" })));
+      expect(result.foods.slice(0, 3).map((food) => food.food_id)).toEqual([
+        usual.semi,
+        usual.whole,
+        usual.cofidWhole,
+      ]);
+      expect(result.foods[0]?.logged_before).toBe(true);
+    });
+
+    it("ignores amount words in the query", async () => {
+      const result = ok(await c.search({ query: "a pint of milk" }));
+      expect(result.foods[0]?.food_id).toBe(usual.semi);
+    });
+
+    it('still puts whole milk first for "whole milk"', async () => {
+      const result = ok(await c.search({ query: "whole milk" }));
+      expect(result.foods[0]?.food_id).toBe(usual.whole);
+      expect(result.foods.map((food) => food.food_id)).not.toContain(usual.semi);
+    });
+
+    it("does not lift a logged food whose main word the query does not name", async () => {
+      const result = ok(await c.search({ query: "onion", limit: 20 }));
+      expect(result.foods[0]?.food_id).toBe(ids.onionRaw);
+      expect(ok(await c.search({ query: "crisps" })).foods[0]?.food_id).toBe(usual.crisps);
+    });
+
+    it("keeps the usual food per user", async () => {
+      const result = ok(await a.search({ query: "milk" }));
+      expect(result.foods.map((food) => food.food_id)).not.toContain(usual.semi);
+      expect(result.foods[0]?.food_id).toBe(usual.cofidWhole);
+    });
+  });
+
   describe("create_food", () => {
     it("converts values per serving to per 100 g and keeps the serving", async () => {
       const created = createFood.outputSchema.parse(

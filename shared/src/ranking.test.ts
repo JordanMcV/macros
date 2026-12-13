@@ -21,6 +21,7 @@ const noRelevance: Relevance = {
   variant_match: false,
   pack_size_match: false,
   generic_match: false,
+  head_match: false,
 };
 const noSignals: RankSignals = {
   times_logged: 0,
@@ -175,6 +176,54 @@ describe("rankCandidates", () => {
     const raw = food("Yogurt, Greek style, plain", { similarity: 0.5, generic_match: true }, { cofid: true });
     const variant = food("Greek Yogurt Unsweetened", { similarity: 0.4, variant_match: true });
     expect(names([raw, variant], true)).toEqual(["Greek Yogurt Unsweetened", "Yogurt, Greek style, plain"]);
+  });
+});
+
+describe("rankCandidates for the user's usual food", () => {
+  const semi = food(
+    "Semi-skimmed milk, Avonmore",
+    { similarity: 0.19, head_match: true },
+    { times_logged: 8, days_since_logged: 2 },
+  );
+
+  it("puts a logged food the query names first, above a closer match and a named CoFID food", () => {
+    const whole = food("Whole milk, Avonmore", { similarity: 0.25, head_match: true }, { uk_ie: true });
+    const cofid = food(
+      "Milk, whole, pasteurised",
+      { similarity: 0.16, generic_match: true, head_match: true },
+      { cofid: true, completeness: 1 },
+    );
+    expect(names([whole, cofid, semi], true)).toEqual([
+      "Semi-skimmed milk, Avonmore",
+      "Milk, whole, pasteurised",
+      "Whole milk, Avonmore",
+    ]);
+  });
+
+  it("orders usual foods by how often and how recently they were logged, not by similarity", () => {
+    const once = food(
+      "Whole milk, Avonmore",
+      { similarity: 0.6, head_match: true },
+      { times_logged: 1, days_since_logged: 20 },
+    );
+    expect(names([once, semi])).toEqual(["Semi-skimmed milk, Avonmore", "Whole milk, Avonmore"]);
+  });
+
+  it("leaves a logged food the query does not name as a bounded boost", () => {
+    const whole = food("Whole milk, Avonmore", { similarity: 0.5, head_match: true });
+    const unnamed = { ...semi, relevance: { ...semi.relevance, head_match: false } };
+    expect(names([unnamed, whole])).toEqual(["Whole milk, Avonmore", "Semi-skimmed milk, Avonmore"]);
+  });
+
+  it("needs history: a food the query names but the user never logged is not usual", () => {
+    const named = food("Whole milk, Avonmore", { similarity: 0.19, head_match: true });
+    const closer = food("Milk chocolate", { similarity: 0.3 });
+    expect(names([named, closer])).toEqual(["Milk chocolate", "Whole milk, Avonmore"]);
+  });
+
+  it("never lifts a usual food above an explicit match", () => {
+    const variant = food("Milk, skimmed", { similarity: 0.15, variant_match: true });
+    expect(names([semi, variant])).toEqual(["Milk, skimmed", "Semi-skimmed milk, Avonmore"]);
   });
 });
 
