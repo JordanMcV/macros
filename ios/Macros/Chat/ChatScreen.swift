@@ -10,6 +10,7 @@ struct ChatScreen: View {
     @State private var vocabulary: [String] = []
     @State private var editing: EditTarget?
     @State private var confirmingClear = false
+    @State private var listHeight: CGFloat = 0
     @FocusState private var focused: Bool
 
     struct EditTarget: Identifiable {
@@ -33,10 +34,16 @@ struct ChatScreen: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+                    // Fills the visible area, so a tap on empty space below a short chat also
+                    // closes the keyboard. Buttons in the cards still take their own taps.
+                    .frame(maxWidth: .infinity, minHeight: listHeight, alignment: .bottom)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = false }
                 }
                 .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .onTapGesture { focused = false }
+                .scrollBounceBehavior(.always)
+                .scrollDismissesKeyboard(.immediately)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 .onChange(of: chat.messages.count) { scrollToBottom(proxy) }
                 .onChange(of: chat.isSending) { scrollToBottom(proxy) }
             }
