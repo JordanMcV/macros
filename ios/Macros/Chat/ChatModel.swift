@@ -133,6 +133,8 @@ final class ChatModel {
     private(set) var transcript: ChatTranscript
     private(set) var isSending = false
     private(set) var undoing: Set<UUID> = []
+    // Counts the requests to put the keyboard up, as from the widget's Log food button.
+    private(set) var focusRequests = 0
 
     private let api: any MacrosAPI
     private let diary: DiaryStore
@@ -144,6 +146,8 @@ final class ChatModel {
     // earlier session is not shown or saved.
     private var session = 0
     static let storageKeyPrefix = "chat.transcript"
+
+    func requestFocus() { focusRequests += 1 }
 
     init(
         api: any MacrosAPI, diary: DiaryStore, defaults: UserDefaults = .standard, userId: String? = nil,

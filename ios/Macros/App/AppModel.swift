@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import AuthenticationServices
 import SwiftUI
+import WidgetKit
 
 @MainActor
 @Observable
@@ -118,6 +119,7 @@ final class AppModel {
         }
         #endif
         await retryRevocation()
+        if !isSample { tokenStore.moveToSharedGroup() }
         guard isSample || tokenStore.load() != nil else {
             phase = .signedOut
             return
@@ -149,7 +151,10 @@ final class AppModel {
             chat.startNewDayIfNeeded()
             reachable = true
             phase = .signedIn
-            if !wasSignedIn { await didSignIn() }
+            if !wasSignedIn {
+                WidgetCenter.shared.reloadAllTimelines()
+                await didSignIn()
+            }
         } catch APIError.unauthenticated {
             tokenStore.delete()
             phase = .signedOut
@@ -204,6 +209,7 @@ final class AppModel {
         me = nil
         chat.signedOut()
         phase = .signedOut
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func handleUnauthenticated() {
@@ -211,6 +217,7 @@ final class AppModel {
         me = nil
         chat.signedOut()
         phase = .signedOut
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     // MARK: Health

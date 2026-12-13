@@ -12,6 +12,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
+    # Device builds pass their own APP_BUNDLE_ID; the widget extension's id follows it.
+    APP_BUNDLE_ID: dev.macros.app
 targets:
   Macros:
     type: application
@@ -24,10 +26,14 @@ targets:
       properties:
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
+        keychain-access-groups: ["$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared"]
+    dependencies:
+      - target: MacrosWidgets
     info:
       path: Config/Info.plist
       properties:
         CFBundleDisplayName: macros
+        MacrosKeychainGroup: $(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -43,11 +49,41 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [dev.macros.app.health-sync]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.macros.app
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: true
+  MacrosWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        type: syncedFolder
+      - Macros/API/Models.swift
+      - Macros/Auth/TokenStore.swift
+      - Macros/Config.swift
+      - Macros/Shared/Dates.swift
+      - Macros/Shared/Format.swift
+      - Macros/Shared/Theme.swift
+      - Macros/Assets.xcassets
+    entitlements:
+      path: Config/Widgets.entitlements
+      properties:
+        keychain-access-groups: ["$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared"]
+    info:
+      path: Config/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: macros
+        MacrosKeychainGroup: $(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: true
   MacrosTests:
     type: bundle.unit-test
     platform: iOS

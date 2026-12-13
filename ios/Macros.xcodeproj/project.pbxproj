@@ -8,6 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		1121801FAC2BB34CB7A40B45 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = 81E1E8F23C2F53D4EE06B873 /* Fixtures */; };
+		5828686D608D52259912196C /* MacrosWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		643ABCA0CD90B044BAB5CC92 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1104A8C740920222BE84181 /* Assets.xcassets */; };
+		8E11B2462A72374CEDCA1984 /* Dates.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCA36B9029CA96375BF0CF98 /* Dates.swift */; };
+		A2F8102362C63D1C61CFAF8C /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF812E01F8A58123222DD91 /* Models.swift */; };
+		C3C724E79C79AF07D5B289F2 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2534B7AFFF55BA521DE970 /* Theme.swift */; };
+		C683C6F2A582D285145EACD5 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DD369A205482943704DA4A /* Config.swift */; };
+		DF9F3B3A841A1D62E835065E /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A3578A3102ABE8DFAAB79 /* Format.swift */; };
+		E799EAC746CEB3787CF9B8DA /* TokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12264CE1E12A2777D90D9F1E /* TokenStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,12 +26,41 @@
 			remoteGlobalIDString = 296959799AE2998F124C16A2;
 			remoteInfo = Macros;
 		};
+		D576C8FF655C0CDF8D1885EA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 274A8E8FE6969083AA24A0B9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7C6F1C1A4D817C843DA63E64;
+			remoteInfo = MacrosWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		ED3E3C62EF1BEAAEA69AADBB /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5828686D608D52259912196C /* MacrosWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		03DD369A205482943704DA4A /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
+		12264CE1E12A2777D90D9F1E /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenStore.swift; sourceTree = "<group>"; };
+		37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MacrosWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B2534B7AFFF55BA521DE970 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		6BF812E01F8A58123222DD91 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		81E1E8F23C2F53D4EE06B873 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = SOURCE_ROOT; };
 		8AF97569E9EA3390F2BF6E8A /* Macros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Macros.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8F372438350AD8A5267E340A /* MacrosTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrosTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		996A3578A3102ABE8DFAAB79 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
+		D1104A8C740920222BE84181 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		FCA36B9029CA96375BF0CF98 /* Dates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dates.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -34,6 +71,15 @@
 			explicitFolders = (
 			);
 			path = Macros;
+			sourceTree = "<group>";
+		};
+		A6A37400D1D7B85B3EBE8ECD /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Widgets;
 			sourceTree = "<group>";
 		};
 		FC5E2341C5B9BE0EC63CEF19 /* MacrosTests */ = {
@@ -48,13 +94,52 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXGroup section */
+		4D8FA671FDC0DA6F75E3522E /* API */ = {
+			isa = PBXGroup;
+			children = (
+				6BF812E01F8A58123222DD91 /* Models.swift */,
+			);
+			path = API;
+			sourceTree = "<group>";
+		};
+		6F0B449747B001E485D6CB1D /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				12264CE1E12A2777D90D9F1E /* TokenStore.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
 		82FF25ECB345FD618E382BBF /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				8AF97569E9EA3390F2BF6E8A /* Macros.app */,
 				8F372438350AD8A5267E340A /* MacrosTests.xctest */,
+				37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A1DF1ADD48503B25C0D53018 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				FCA36B9029CA96375BF0CF98 /* Dates.swift */,
+				996A3578A3102ABE8DFAAB79 /* Format.swift */,
+				3B2534B7AFFF55BA521DE970 /* Theme.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A796C6520B5CCEBC501E79AA /* Macros */ = {
+			isa = PBXGroup;
+			children = (
+				D1104A8C740920222BE84181 /* Assets.xcassets */,
+				03DD369A205482943704DA4A /* Config.swift */,
+				4D8FA671FDC0DA6F75E3522E /* API */,
+				6F0B449747B001E485D6CB1D /* Auth */,
+				A1DF1ADD48503B25C0D53018 /* Shared */,
+			);
+			path = Macros;
 			sourceTree = "<group>";
 		};
 		D5BA915CE45EB045000A8D7A = {
@@ -62,7 +147,9 @@
 			children = (
 				81E1E8F23C2F53D4EE06B873 /* Fixtures */,
 				193A15F7069BC186CC4A6DBB /* Macros */,
+				A796C6520B5CCEBC501E79AA /* Macros */,
 				FC5E2341C5B9BE0EC63CEF19 /* MacrosTests */,
+				A6A37400D1D7B85B3EBE8ECD /* Widgets */,
 				82FF25ECB345FD618E382BBF /* Products */,
 			);
 			sourceTree = "<group>";
@@ -76,10 +163,12 @@
 			buildPhases = (
 				5BD274F76B7B4D5AB9F43D9C /* Sources */,
 				D881B02F207BD9995F95C79D /* Resources */,
+				ED3E3C62EF1BEAAEA69AADBB /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				815DFA4A4CD8153FE5EE3E59 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				193A15F7069BC186CC4A6DBB /* Macros */,
@@ -90,6 +179,27 @@
 			productName = Macros;
 			productReference = 8AF97569E9EA3390F2BF6E8A /* Macros.app */;
 			productType = "com.apple.product-type.application";
+		};
+		7C6F1C1A4D817C843DA63E64 /* MacrosWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 59BA9F32C85DD40ABD4C7CCE /* Build configuration list for PBXNativeTarget "MacrosWidgets" */;
+			buildPhases = (
+				208F24755FB9C9826A6A8E9B /* Sources */,
+				3650DE563E26DA137A82B820 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A6A37400D1D7B85B3EBE8ECD /* Widgets */,
+			);
+			name = MacrosWidgets;
+			packageProductDependencies = (
+			);
+			productName = MacrosWidgets;
+			productReference = 37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		9CA28C53638BBE42370F8F17 /* MacrosTests */ = {
 			isa = PBXNativeTarget;
@@ -126,6 +236,10 @@
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
+					7C6F1C1A4D817C843DA63E64 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
 					9CA28C53638BBE42370F8F17 = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -147,12 +261,21 @@
 			projectRoot = "";
 			targets = (
 				296959799AE2998F124C16A2 /* Macros */,
+				7C6F1C1A4D817C843DA63E64 /* MacrosWidgets */,
 				9CA28C53638BBE42370F8F17 /* MacrosTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3650DE563E26DA137A82B820 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				643ABCA0CD90B044BAB5CC92 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		43AA4D9B0E111F7B8D2E28ED /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -171,6 +294,19 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		208F24755FB9C9826A6A8E9B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C683C6F2A582D285145EACD5 /* Config.swift in Sources */,
+				8E11B2462A72374CEDCA1984 /* Dates.swift in Sources */,
+				DF9F3B3A841A1D62E835065E /* Format.swift in Sources */,
+				A2F8102362C63D1C61CFAF8C /* Models.swift in Sources */,
+				C3C724E79C79AF07D5B289F2 /* Theme.swift in Sources */,
+				E799EAC746CEB3787CF9B8DA /* TokenStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		5BD274F76B7B4D5AB9F43D9C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -193,6 +329,11 @@
 			target = 296959799AE2998F124C16A2 /* Macros */;
 			targetProxy = C561F0F332ACCDEDBA86FE19 /* PBXContainerItemProxy */;
 		};
+		815DFA4A4CD8153FE5EE3E59 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7C6F1C1A4D817C843DA63E64 /* MacrosWidgets */;
+			targetProxy = D576C8FF655C0CDF8D1885EA /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -209,7 +350,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.macros.app;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -219,6 +360,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APP_BUNDLE_ID = dev.macros.app;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -280,6 +422,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				APP_BUNDLE_ID = dev.macros.app;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -344,6 +487,42 @@
 			};
 			name = Debug;
 		};
+		89023783CB3B3382F72B67FC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).widgets";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		940E7F500FE12401BD6D9E4A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).widgets";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		D9EA2867645C0F62193F404F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -374,7 +553,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.macros.app;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -405,6 +584,15 @@
 			buildConfigurations = (
 				E085EE56E7B267E181889C80 /* Debug */,
 				146F423D88109921B3D80586 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		59BA9F32C85DD40ABD4C7CCE /* Build configuration list for PBXNativeTarget "MacrosWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				940E7F500FE12401BD6D9E4A /* Debug */,
+				89023783CB3B3382F72B67FC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

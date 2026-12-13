@@ -46,6 +46,22 @@ struct MainView: View {
         .environment(\.openWeb, OpenWebAction { webPage = WebPage(path: $0) })
         .environment(\.openSettings, { showsSettings = true })
         .task { await openSampleScreen() }
+        .onOpenURL(perform: openWidgetLink)
+    }
+
+    // The widgets open today in Diary, or Chat with the keyboard up.
+    private func openWidgetLink(_ url: URL) {
+        guard url.scheme == AppConfig.callbackScheme else { return }
+        switch url.host() {
+        case "diary":
+            store.selectedDate = store.todayDate
+            tab = .diary
+        case "chat":
+            tab = .chat
+            app.chat.requestFocus()
+        default:
+            break
+        }
     }
 
     private var selection: Binding<AppTab> {

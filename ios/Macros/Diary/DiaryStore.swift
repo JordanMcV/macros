@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 // What the Add food sheet logs to.
 struct AddTarget: Identifiable, Hashable {
@@ -65,6 +66,8 @@ final class DiaryStore {
         do {
             let day = try await api.day(date)
             onTimeZone(day.timeZone)
+            // The widgets show today; a change here refreshes them from the server.
+            if date == today(), days[date] != day { WidgetCenter.shared.reloadAllTimelines() }
             days[date] = day
             loadErrors[date] = nil
             onReachability(true)

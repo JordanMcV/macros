@@ -35,6 +35,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>MacrosKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared</string>
 	<key>NSCameraUsageDescription</key>
 	<string>macros uses the camera to scan food barcodes.</string>
 	<key>NSHealthShareUsageDescription</key>

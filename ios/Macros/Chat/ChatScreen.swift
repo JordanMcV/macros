@@ -11,6 +11,7 @@ struct ChatScreen: View {
     @State private var editing: EditTarget?
     @State private var confirmingClear = false
     @FocusState private var focused: Bool
+    @State private var handledFocusRequests = 0
 
     struct EditTarget: Identifiable {
         var entry: Entry
@@ -72,6 +73,7 @@ struct ChatScreen: View {
         }
         .task {
             chat.startNewDayIfNeeded()
+            takeFocusRequest()
             await loadVocabulary()
             #if DEBUG
             if SampleScreen.current == .chatVoice {
@@ -86,7 +88,14 @@ struct ChatScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             chat.startNewDayIfNeeded()
         }
+        .onChange(of: chat.focusRequests) { takeFocusRequest() }
         .onDisappear { Task { await dictation.cancel() } }
+    }
+
+    private func takeFocusRequest() {
+        guard chat.focusRequests != handledFocusRequests else { return }
+        handledFocusRequests = chat.focusRequests
+        if !dictation.isActive { focused = true }
     }
 
     @ViewBuilder private var composer: some View {
