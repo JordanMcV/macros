@@ -32,6 +32,7 @@ final class AppModel {
     private static let timeZoneKey = "profile.timeZone"
     @ObservationIgnored private(set) lazy var diary: DiaryStore = makeDiary()
     @ObservationIgnored private(set) lazy var health = makeHealth()
+    @ObservationIgnored private(set) lazy var chat = makeChat()
     var showsHealthOnboarding = false
 
     init(
@@ -60,6 +61,14 @@ final class AppModel {
         store.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
         return store
+    }
+
+    private func makeChat() -> ChatModel {
+        var defaults = self.defaults
+        #if DEBUG
+        if isSample { defaults = UserDefaults(suiteName: "sample")! }
+        #endif
+        return ChatModel(api: api, diary: diary, defaults: defaults) { [unowned self] in self.today }
     }
 
     private func makeHealth() -> HealthSync {
@@ -190,12 +199,14 @@ final class AppModel {
         }
         tokenStore.delete()
         me = nil
+        chat.clear()
         phase = .signedOut
     }
 
     func handleUnauthenticated() {
         tokenStore.delete()
         me = nil
+        chat.clear()
         phase = .signedOut
     }
 

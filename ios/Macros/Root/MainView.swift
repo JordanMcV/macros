@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: Hashable {
-    case diary, foods, reports, settings, add
+    case diary, chat, foods, reports, settings, add
 }
 
 struct MainView: View {
@@ -15,6 +15,9 @@ struct MainView: View {
         TabView(selection: selection) {
             Tab("Diary", systemImage: "book.closed", value: AppTab.diary) {
                 DiaryScreen()
+            }
+            Tab("Chat", systemImage: "bubble.left", value: AppTab.chat) {
+                ChatScreen()
             }
             Tab("Foods", systemImage: "fork.knife", value: AppTab.foods) {
                 FoodsScreen()
@@ -103,6 +106,16 @@ extension MainView {
             store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
         case .undo:
             app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))
+        case .chat, .chatVoice:
+            app.chat.clear()
+            tab = .chat
+            await app.chat.send("Two slices of toast and a banana for breakfast")
+            await app.chat.send("And a glass of milk")
+        case .chatStates:
+            app.chat.clear()
+            tab = .chat
+            await app.chat.send("Half a pizza")
+            await app.chat.send("A bowl of chicken soup")
         case .settings, .health, .goals, .goalsBackdated:
             tab = .settings
         case .reports, .reports30, .reports90:

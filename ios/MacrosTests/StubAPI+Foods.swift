@@ -8,3 +8,7 @@ extension StubAPI {
     func editSavedMeal(_ id: String, _ body: EditSavedMealRequest) async throws -> SavedMeal { fatalError() }
     func deleteSavedMeal(_ id: String, _ body: DeleteSavedMealRequest) async throws -> DeleteSavedMealResult { fatalError() }
 }
+
+extension StubAPI {
+    func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn { fatalError() }
+}
