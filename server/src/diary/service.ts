@@ -429,6 +429,20 @@ export function diaryService(deps: DiaryServiceDeps) {
             entry_ids: input.entry_ids.filter((id) => !found.has(id)),
           });
         }
+        const changed = input.entry_ids.flatMap((entryId, index) => {
+          const expected = input.versions?.[index];
+          const entry = entries.find((candidate) => candidate.id === entryId);
+          return expected !== undefined && entry && entry.version !== expected
+            ? [{ entry_id: entryId, current_version: entry.version }]
+            : [];
+        });
+        if (changed.length > 0) {
+          return reject({
+            code: "version_conflict",
+            message: "Some entries changed since you read them. Read them again.",
+            entries: changed,
+          });
+        }
         const deleted = await data.entries.softDelete(input.entry_ids);
         const dates = unique(entries.map((entry) => entry.localDate));
         return {

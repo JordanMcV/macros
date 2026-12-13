@@ -281,18 +281,28 @@ export const updateEntry = {
 export const deleteEntries = {
   name: "delete_entries",
   title: "Delete diary entries",
-  description: `Delete diary entries by id. undo reverses it within 7 days. ${RETRY}`,
+  description: `Delete diary entries by id. Send versions, from the entries you read, to refuse the delete when an entry changed since. undo reverses it within 7 days. ${RETRY}`,
   scope: "macros:write",
   annotations: write(true),
-  inputSchema: z.strictObject({
-    idempotency_key: idempotencyKey,
-    entry_ids: z
-      .array(id)
-      .min(1)
-      .max(MAX_DELETE_ENTRIES)
-      .refine((ids) => new Set(ids).size === ids.length, { message: "Entry ids must be unique" })
-      .meta({ uniqueItems: true }),
-  }),
+  inputSchema: z
+    .strictObject({
+      idempotency_key: idempotencyKey,
+      entry_ids: z
+        .array(id)
+        .min(1)
+        .max(MAX_DELETE_ENTRIES)
+        .refine((ids) => new Set(ids).size === ids.length, { message: "Entry ids must be unique" })
+        .meta({ uniqueItems: true }),
+      versions: z
+        .array(z.number().int().positive())
+        .max(MAX_DELETE_ENTRIES)
+        .optional()
+        .describe("The version of each entry, in the same order as entry_ids."),
+    })
+    .refine((input) => input.versions === undefined || input.versions.length === input.entry_ids.length, {
+      message: "Send one version per entry id",
+      path: ["versions"],
+    }),
   outputSchema: diaryWriteResult.extend({ days: z.array(daySummary).min(1).max(MAX_DELETE_ENTRIES) }),
 } satisfies ToolDefinition;
 
