@@ -1,9 +1,16 @@
+import AppIntents
 import SwiftUI
 
 @main
 struct MacrosApp: App {
-    @State private var app = AppModel.launchModel()
+    @State private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let app = AppModel.launchModel()
+        _app = State(initialValue: app)
+        AppDependencyManager.shared.add(dependency: app)
+    }
 
     var body: some Scene {
         WindowGroup {

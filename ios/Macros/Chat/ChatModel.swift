@@ -10,12 +10,13 @@ struct SendFailure: Codable, Hashable, Sendable {
     var retryAt: Date?
 
     static let interrupted = SendFailure(line: "Not sent. The app closed before the reply.")
+    static let offline = SendFailure(line: "Not sent. No connection.")
 
     static func from(_ error: Error, now: Date = .now) -> SendFailure {
         guard let error = error as? APIError else { return SendFailure(line: "Not sent. Something went wrong.") }
         switch error {
         case .offline:
-            return SendFailure(line: "Not sent. No connection.")
+            return .offline
         case .rateLimited(let seconds):
             return SendFailure(line: "Not sent.", retryAt: now.addingTimeInterval(TimeInterval(seconds)))
         case .server(_, "assistant_disabled", _):
@@ -44,6 +45,21 @@ struct SendFailure: Codable, Hashable, Sendable {
     }
 
     func canRetry(at now: Date) -> Bool { retryable && waitSeconds(at: now) == nil }
+}
+
+enum SiriTurn: Sendable {
+    case answered(SiriAnswer)
+    case failed(SendFailure)
+    // A message from the app was still on its way.
+    case busy
+}
+
+struct SiriAnswer: Sendable {
+    var turnId: UUID
+    var cards: [ChatCard] = []
+    var reply: String?
+    var choices: [AssistantChoice] = []
+    var choicesMessageId: UUID?
 }
 
 // A diary write the assistant made, shown as a card with Undo.
@@ -173,30 +189,39 @@ final class ChatModel {
     // Sends a message unless a turn is on the way. Returns false when it did not take the message.
     @discardableResult
     func send(_ text: String) async -> Bool {
+        await submit(text) != nil
+    }
+
+    // Sends a message and returns its id, or nil when it did not take the message.
+    private func submit(_ text: String) async -> UUID? {
         let trimmed = AssistantTurnRequest.clamp(
             text.trimmingCharacters(in: .whitespacesAndNewlines), to: AssistantTurnRequest.messageLimit)
-        guard !trimmed.isEmpty, !isSending else { return false }
+        guard !trimmed.isEmpty, !isSending else { return nil }
         startNewDayIfNeeded()
         closeChoices()
         let message = ChatMessage(kind: .user(trimmed), state: .sending)
         transcript.messages.append(message)
         await run(message.id)
-        return true
+        return message.id
     }
 
     // Sends the answer the user tapped, once.
     @discardableResult
     func choose(_ option: AssistantChoice, from messageId: UUID) async -> Bool {
+        await submitChoice(option, from: messageId) != nil
+    }
+
+    private func submitChoice(_ option: AssistantChoice, from messageId: UUID) async -> UUID? {
         guard !isSending, let index = transcript.messages.firstIndex(where: { $0.id == messageId }),
             let choices = transcript.messages[index].choices, choices.isActive,
             let chosen = choices.options.firstIndex(of: option)
-        else { return false }
+        else { return nil }
         if transcript.day != today() {
             startNewDayIfNeeded()
-            return false
+            return nil
         }
         transcript.messages[index].choices?.chosen = chosen
-        return await send(option.label)
+        return await submit(option.label)
     }
 
     // Sends a failed message again, from the end of the conversation, with the same turn id. A
@@ -313,6 +338,50 @@ final class ChatModel {
 
     private static func limit(_ text: String) -> String {
         AssistantTurnRequest.clamp(text, to: AssistantTurnRequest.historyContentLimit)
+    }
+
+    // MARK: Siri
+
+    // Siri sends through the chat, so the conversation shows in the Chat tab.
+    func sendFromSiri(_ text: String) async -> SiriTurn {
+        guard let id = await submit(text) else { return .busy }
+        return siriTurn(id)
+    }
+
+    func chooseFromSiri(_ option: AssistantChoice, from messageId: UUID) async -> SiriTurn {
+        guard let id = await submitChoice(option, from: messageId) else { return .busy }
+        return siriTurn(id)
+    }
+
+    // What followed the user message `id`: its cards, the reply and any open choices.
+    func siriTurn(_ id: UUID) -> SiriTurn {
+        guard let index = transcript.messages.firstIndex(where: { $0.id == id }) else { return .failed(.interrupted) }
+        if let failure = transcript.messages[index].failure { return .failed(failure) }
+        var answer = SiriAnswer(turnId: id)
+        for message in transcript.messages[(index + 1)...] {
+            switch message.kind {
+            case .user: return .answered(answer)
+            case .card(let card): answer.cards.append(card)
+            case .reply(let text), .notice(let text):
+                answer.reply = answer.reply ?? text
+                if let choices = message.choices, choices.isActive {
+                    answer.choices = choices.options
+                    answer.choicesMessageId = message.id
+                }
+            }
+        }
+        return .answered(answer)
+    }
+
+    // Undo from the Siri result: every card of the turn that can still be undone.
+    func undoSiriTurn(_ id: UUID) async {
+        guard let index = transcript.messages.firstIndex(where: { $0.id == id }) else { return }
+        var cardIds: [UUID] = []
+        for message in transcript.messages[(index + 1)...] {
+            if case .user = message.kind { break }
+            if case .card(let card) = message.kind, card.canUndo { cardIds.append(message.id) }
+        }
+        for cardId in cardIds { await undo(cardId) }
     }
 
     // MARK: Cards

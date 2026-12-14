@@ -681,3 +681,76 @@ struct ChatModelTests {
         #expect(dictation.transcript == "Two eggs")
     }
 }
+
+// MARK: Siri
+
+extension ChatModelTests {
+    @Test func siriGetsTheCardsAndReplyOfItsTurn() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods")]))
+        let (chat, _, _, _) = makeChat(server)
+
+        guard case .answered(let answer) = await chat.sendFromSiri("Toast") else { Issue.record("Expected an answer"); return }
+
+        #expect(answer.turnId == chat.messages[0].id)
+        #expect(answer.cards.map(\.tool) == [.logFoods])
+        #expect(answer.reply == "Logged.")
+        #expect(answer.choices.isEmpty)
+    }
+
+    @Test func siriAnswersAChoiceInTheSameConversation() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Which yoghurt?", choices: yoghurtChoices))
+        let (chat, _, _, _) = makeChat(server)
+        guard case .answered(let question) = await chat.sendFromSiri("Yoghurt"), let from = question.choicesMessageId else {
+            Issue.record("Expected a question")
+            return
+        }
+        #expect(question.choices.map(\.label) == ["Fage Total 0%, 1 pot", "Something else"])
+
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods")]))
+        guard case .answered(let answer) = await chat.chooseFromSiri(question.choices[0], from: from) else {
+            Issue.record("Expected an answer")
+            return
+        }
+
+        #expect(server.turnBodies.last?["message"] as? String == "Fage Total 0%, 1 pot")
+        #expect(answer.cards.count == 1)
+        #expect(answer.choices.isEmpty)
+    }
+
+    @Test func siriUndoUndoesEveryCardOfTheTurn() async throws {
+        let server = ChatServer()
+        server.answer(200, try turnJSON(reply: "Logged.", writes: [("log_foods", "log-foods"), ("quick_add", "quick-add")]))
+        let (chat, _, _, _) = makeChat(server)
+        guard case .answered(let answer) = await chat.sendFromSiri("Toast and a snack") else { Issue.record("Expected an answer"); return }
+
+        await chat.undoSiriTurn(answer.turnId)
+
+        #expect(server.undoBodies.count == 2)
+        guard case .answered(let after) = chat.siriTurn(answer.turnId) else { Issue.record("Expected an answer"); return }
+        #expect(after.cards.allSatisfy { $0.undone })
+    }
+
+    @Test func anOfflineSendIsTheOfflineFailure() {
+        #expect(SendFailure.from(APIError.offline) == .offline)
+    }
+
+    @Test func siriLinesAreShortAndBuiltFromTheNumbers() throws {
+        let day = TodaySnapshot.sample
+        #expect(SiriText.left(day) == "1,070 kcal left. Protein 110 of 160 grams, carbs 140 of 220, fat 55 of 70.")
+
+        var over = day
+        over.kcalLeft = -230
+        #expect(SiriText.left(over).hasPrefix("230 kcal over."))
+
+        let result = try Fixture.decode(DiaryWriteResult.self, "log-foods")
+        let answer = SiriAnswer(turnId: UUID(), cards: [ChatCard(tool: .logFoods, result: result)], reply: "Logged to lunch.")
+        let line = SiriText.logged(answer, today: day)
+        #expect(line.hasPrefix("Logged "))
+        #expect(line.hasSuffix("You have 1,070 kcal left."))
+
+        let question = SiriAnswer(turnId: UUID(), reply: "A large egg has about 72 kcal.")
+        #expect(SiriText.logged(question, today: day) == "A large egg has about 72 kcal.")
+    }
+}

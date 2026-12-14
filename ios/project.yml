@@ -64,6 +64,8 @@ targets:
       - Macros/Config.swift
       - Macros/Shared/Dates.swift
       - Macros/Shared/Format.swift
+      - Macros/Shared/TodayState.swift
+      - Macros/Siri/OpenChatIntent.swift
       - Macros/Shared/Theme.swift
       - Macros/Assets.xcassets
     entitlements:

@@ -127,6 +127,18 @@ final class AppModel {
         await refreshMe()
     }
 
+    enum SiriBlock { case signedOut, unreachable }
+
+    // Siri may start the app in the background, before any screen has loaded the profile.
+    func readyForSiri() async -> SiriBlock? {
+        if me == nil { await start() }
+        switch phase {
+        case .signedIn: return nil
+        case .signedOut: return .signedOut
+        case .launching, .offline: return .unreachable
+        }
+    }
+
     func retryRevocation() async {
         guard let token = pendingRevocation.load() else { return }
         do {

@@ -7,6 +7,20 @@ struct MacrosWidgets: WidgetBundle {
     var body: some Widget {
         TodayWidget()
         TodayRingWidget()
+        LogFoodControl()
+    }
+}
+
+// Control Center, the Lock Screen and the Action button: opens Chat with the keyboard up.
+struct LogFoodControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "log-food") {
+            ControlWidgetButton(action: OpenChatIntent()) {
+                Label("Log food", systemImage: "bubble.left")
+            }
+        }
+        .displayName("Log food")
+        .description("Opens the chat in macros, ready to type.")
     }
 }
 

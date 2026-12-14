@@ -10,10 +10,12 @@
 		1121801FAC2BB34CB7A40B45 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = 81E1E8F23C2F53D4EE06B873 /* Fixtures */; };
 		5828686D608D52259912196C /* MacrosWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		643ABCA0CD90B044BAB5CC92 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1104A8C740920222BE84181 /* Assets.xcassets */; };
+		8A7AC6CB30A309FC79393A35 /* OpenChatIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44496DD4EE040D780B2488A /* OpenChatIntent.swift */; };
 		8E11B2462A72374CEDCA1984 /* Dates.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCA36B9029CA96375BF0CF98 /* Dates.swift */; };
 		A2F8102362C63D1C61CFAF8C /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF812E01F8A58123222DD91 /* Models.swift */; };
 		C3C724E79C79AF07D5B289F2 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2534B7AFFF55BA521DE970 /* Theme.swift */; };
 		C683C6F2A582D285145EACD5 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DD369A205482943704DA4A /* Config.swift */; };
+		D2034FC11D054AE0AA5D6676 /* TodayState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71F905FBC6079FB1F50A079 /* TodayState.swift */; };
 		DF9F3B3A841A1D62E835065E /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A3578A3102ABE8DFAAB79 /* Format.swift */; };
 		E799EAC746CEB3787CF9B8DA /* TokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12264CE1E12A2777D90D9F1E /* TokenStore.swift */; };
 /* End PBXBuildFile section */
@@ -59,7 +61,9 @@
 		8AF97569E9EA3390F2BF6E8A /* Macros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Macros.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8F372438350AD8A5267E340A /* MacrosTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrosTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		996A3578A3102ABE8DFAAB79 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
+		B71F905FBC6079FB1F50A079 /* TodayState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayState.swift; sourceTree = "<group>"; };
 		D1104A8C740920222BE84181 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D44496DD4EE040D780B2488A /* OpenChatIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenChatIntent.swift; sourceTree = "<group>"; };
 		FCA36B9029CA96375BF0CF98 /* Dates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dates.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -120,12 +124,21 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		8D59CF91730A122FFB8CF62C /* Siri */ = {
+			isa = PBXGroup;
+			children = (
+				D44496DD4EE040D780B2488A /* OpenChatIntent.swift */,
+			);
+			path = Siri;
+			sourceTree = "<group>";
+		};
 		A1DF1ADD48503B25C0D53018 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
 				FCA36B9029CA96375BF0CF98 /* Dates.swift */,
 				996A3578A3102ABE8DFAAB79 /* Format.swift */,
 				3B2534B7AFFF55BA521DE970 /* Theme.swift */,
+				B71F905FBC6079FB1F50A079 /* TodayState.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -138,6 +151,7 @@
 				4D8FA671FDC0DA6F75E3522E /* API */,
 				6F0B449747B001E485D6CB1D /* Auth */,
 				A1DF1ADD48503B25C0D53018 /* Shared */,
+				8D59CF91730A122FFB8CF62C /* Siri */,
 			);
 			path = Macros;
 			sourceTree = "<group>";
@@ -146,8 +160,8 @@
 			isa = PBXGroup;
 			children = (
 				81E1E8F23C2F53D4EE06B873 /* Fixtures */,
-				193A15F7069BC186CC4A6DBB /* Macros */,
 				A796C6520B5CCEBC501E79AA /* Macros */,
+				193A15F7069BC186CC4A6DBB /* Macros */,
 				FC5E2341C5B9BE0EC63CEF19 /* MacrosTests */,
 				A6A37400D1D7B85B3EBE8ECD /* Widgets */,
 				82FF25ECB345FD618E382BBF /* Products */,
@@ -302,7 +316,9 @@
 				8E11B2462A72374CEDCA1984 /* Dates.swift in Sources */,
 				DF9F3B3A841A1D62E835065E /* Format.swift in Sources */,
 				A2F8102362C63D1C61CFAF8C /* Models.swift in Sources */,
+				8A7AC6CB30A309FC79393A35 /* OpenChatIntent.swift in Sources */,
 				C3C724E79C79AF07D5B289F2 /* Theme.swift in Sources */,
+				D2034FC11D054AE0AA5D6676 /* TodayState.swift in Sources */,
 				E799EAC746CEB3787CF9B8DA /* TokenStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
