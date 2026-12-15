@@ -65,6 +65,26 @@ function grounded(outcome: Outcome): Check | null {
   return null;
 }
 
+function odeonMediumSweet(outcome: Outcome): Check {
+  const failed = grounded(outcome);
+  if (failed) return failed;
+  const p = outcome.proposal as Proposal;
+  if (host(p.source_url) !== "odeon.co.uk") return { pass: false, reason: `not official: ${p.source_url}` };
+  const wrong = [
+    ["kcal", p.kcal, 876.74, 2],
+    ["fat", p.fat_g, 35.45, 0.2],
+    ["carbs", p.carbs_g, 117.29, 0.5],
+    ["protein", p.protein_g, 13.66, 0.2],
+  ].filter(
+    ([, value, truth, tolerance]) => !near(value as number | null, truth as number, tolerance as number),
+  );
+  if (wrong.length)
+    return { pass: false, reason: `wrong ${wrong.map(([name, value]) => `${name}=${value}`).join(" ")}` };
+  if (p.serving_grams !== null && !near(p.serving_grams, 191, 2))
+    return { pass: false, reason: `grams ${p.serving_grams}, expected 191` };
+  return { pass: true, reason: "ok" };
+}
+
 const CINEWORLD_HOSTS = ["cineworld.co.uk", "cineworld.ie", "cms-assets.webediamovies.pro"];
 
 function cineworld(id: string, message: string, kcal: number, grams: number): LookupCase {
@@ -124,26 +144,13 @@ export const CASES: LookupCase[] = [
   {
     id: "odeon-sweet-medium",
     message: "Going to the Odeon tonight, can you look up the medium sweet popcorn?",
-    check(outcome) {
-      const failed = grounded(outcome);
-      if (failed) return failed;
-      const p = outcome.proposal as Proposal;
-      if (host(p.source_url) !== "odeon.co.uk")
-        return { pass: false, reason: `not official: ${p.source_url}` };
-      const wrong = [
-        ["kcal", p.kcal, 876.74, 2],
-        ["fat", p.fat_g, 35.45, 0.2],
-        ["carbs", p.carbs_g, 117.29, 0.5],
-        ["protein", p.protein_g, 13.66, 0.2],
-      ].filter(
-        ([, value, truth, tolerance]) => !near(value as number | null, truth as number, tolerance as number),
-      );
-      if (wrong.length)
-        return { pass: false, reason: `wrong ${wrong.map(([name, value]) => `${name}=${value}`).join(" ")}` };
-      if (p.serving_grams !== null && !near(p.serving_grams, 191, 2))
-        return { pass: false, reason: `grams ${p.serving_grams}, expected 191` };
-      return { pass: true, reason: "ok" };
-    },
+    check: odeonMediumSweet,
+  },
+  // Said as a plain log request. The pantry has generic popcorn, which must not stand in for it.
+  {
+    id: "odeon-log-plain",
+    message: "Log the Odeon medium sweet popcorn",
+    check: odeonMediumSweet,
   },
   {
     id: "dominos-strippers",
