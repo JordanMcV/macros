@@ -55,8 +55,8 @@ describe("config", () => {
       expect(parse({ ASSISTANT_BASE_URL: value }).success, value).toBe(false);
     }
     expect(parse({ ASSISTANT_MODEL: "   " }).success).toBe(false);
-    const model = parse({ ASSISTANT_MODEL: " deepseek/deepseek-v4-flash " });
-    expect(model.success && model.data.ASSISTANT_MODEL).toBe("deepseek/deepseek-v4-flash");
+    const model = parse({ ASSISTANT_MODEL: " deepseek/deepseek-v4.1-flash-1017 " });
+    expect(model.success && model.data.ASSISTANT_MODEL).toBe("deepseek/deepseek-v4.1-flash-1017");
   });
 
   it("leaves the Open Food Facts lookup disabled unless a contact is set", () => {

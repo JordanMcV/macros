@@ -120,7 +120,7 @@ const configSchema = z
         { message: "Use an origin and path, without credentials, query, or fragment" },
       )
       .transform((value) => value.replace(/\/+$/, "")),
-    ASSISTANT_MODEL: z.string().trim().min(1).default("deepseek/deepseek-v4-flash"),
+    ASSISTANT_MODEL: z.string().trim().min(1).default("deepseek/deepseek-v4.1-flash-1017"),
     ASSISTANT_FALLBACK_MODELS: z
       .string()
       .default("z-ai/glm-5.3-flash")

@@ -56,7 +56,7 @@ class FakeModel {
   }
 }
 
-const text = (content: string, model = "deepseek/deepseek-v4-flash"): Reply => ({
+const text = (content: string, model = "deepseek/deepseek-v4.1-flash-1017"): Reply => ({
   body: {
     model,
     choices: [{ message: { content } }],
@@ -65,7 +65,7 @@ const text = (content: string, model = "deepseek/deepseek-v4-flash"): Reply => (
 });
 const calls = (
   list: { id?: string; name: string; args: unknown }[],
-  model = "deepseek/deepseek-v4-flash",
+  model = "deepseek/deepseek-v4.1-flash-1017",
 ): Reply => ({
   body: {
     model,
@@ -186,7 +186,7 @@ describe.skipIf(!testDatabaseKind)(`assistant API (${testDatabaseKind})`, () => 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       reply: "Logged 2 slices of toast to breakfast.",
-      model: "deepseek/deepseek-v4-flash",
+      model: "deepseek/deepseek-v4.1-flash-1017",
       stopped_at_step_limit: false,
       incomplete: false,
       choices: [],
@@ -202,8 +202,8 @@ describe.skipIf(!testDatabaseKind)(`assistant API (${testDatabaseKind})`, () => 
 
     const first = fake.requests[0];
     expect(first?.authorization).toBe("Bearer test-openrouter-key");
-    expect(first?.body.model).toBe("deepseek/deepseek-v4-flash");
-    expect(first?.body.models).toEqual(["deepseek/deepseek-v4-flash", "z-ai/glm-5.3-flash"]);
+    expect(first?.body.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+    expect(first?.body.models).toEqual(["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3-flash"]);
     expect(first?.body).not.toHaveProperty("temperature");
     expect(first?.body.messages.map((m: { role: string }) => m.role)).toEqual([
       "system",
@@ -220,13 +220,13 @@ describe.skipIf(!testDatabaseKind)(`assistant API (${testDatabaseKind})`, () => 
 
   it("reports the model of the final completion", async () => {
     fake.replies = [
-      toolCall("get_day", { date: "today" }, "deepseek/deepseek-v4-flash"),
+      toolCall("get_day", { date: "today" }, "deepseek/deepseek-v4.1-flash-1017"),
       toolCall("get_day", { date: "yesterday" }, "z-ai/glm-5.3-flash"),
-      text("You have 1,800 kcal left.", "deepseek/deepseek-v4-flash"),
+      text("You have 1,800 kcal left.", "deepseek/deepseek-v4.1-flash-1017"),
     ];
     const res = await turn(alice, { message: "How much is left?" });
     expect(res.body).toMatchObject({ reply: "You have 1,800 kcal left.", writes: [] });
-    expect(res.body.model).toBe("deepseek/deepseek-v4-flash");
+    expect(res.body.model).toBe("deepseek/deepseek-v4.1-flash-1017");
     fake.replies = [text("You have 1,800 kcal left.", "z-ai/glm-5.3-flash")];
     expect((await turn(alice, { message: "And now?" })).body.model).toBe("z-ai/glm-5.3-flash");
   });

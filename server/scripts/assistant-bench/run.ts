@@ -2,7 +2,7 @@
 // tools on an in-memory database, scored by what ends up in the diary. Each turn runs through the
 // same turn builder and limits as the route, with the app's text-only history between turns.
 //
-//   BENCH_API_KEY=... node scripts/assistant-bench/run.ts --model deepseek/deepseek-v4-flash \
+//   BENCH_API_KEY=... node scripts/assistant-bench/run.ts --model deepseek/deepseek-v4.1-flash-1017 \
 //     --base-url https://openrouter.ai/api --repeats 2 [--cases eggs-toast,delete] [--out bench-results]
 //
 // The run stops once --max-cost dollars are spent, checked after every completion.
