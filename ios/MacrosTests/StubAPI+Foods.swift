@@ -11,4 +11,7 @@ extension StubAPI {
 
 extension StubAPI {
     func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn { fatalError() }
+    func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult {
+        fatalError()
+    }
 }

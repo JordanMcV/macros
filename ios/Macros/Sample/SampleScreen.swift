@@ -5,7 +5,7 @@ import Foundation
 enum SampleScreen: String {
     case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, undo, settings, health, signIn, offline, scan, meals
     case reports, reports30, reports90, goals, goalsBackdated
-    case chat, chatVoice, chatStates, chatQuestion
+    case chat, chatVoice, chatStates, chatQuestion, chatLookup
     case foods, foodsSaved, createFood, createFoodScan, foodCreated, savedMealEdit, savedMealConflict, savedMealDelete
 
     static var current: SampleScreen? {

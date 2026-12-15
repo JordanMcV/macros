@@ -306,3 +306,183 @@ private struct Waveform: View {
         .accessibilityHidden(true)
     }
 }
+
+// A food the assistant read from a web page. The head names the source; nothing is saved until
+// Save and log. A macro the source does not give shows as "unknown", never as zero.
+struct ProposalCard: View {
+    let item: ChatProposal
+    let saving: Bool
+    let canAct: Bool
+    let onMeal: (Meal) -> Void
+    let onSave: () -> Void
+    let onDismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    private var proposal: AssistantProposal { item.proposal }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            source
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(proposal.name)
+                        .foregroundStyle(item.dismissed ? Color.secondary : Color.primary)
+                        .lineLimit(2)
+                    Text([proposal.brand, proposal.servingText].compactMap { $0 }.joined(separator: " · "))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                ValueUnit(value: Format.kcal(proposal.kcal), unit: "kcal")
+                    .foregroundStyle(item.dismissed ? Color.secondary : Color.primary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
+            .accessibilityElement(children: .combine)
+
+            HStack(alignment: .top, spacing: 8) {
+                macro("Protein", proposal.proteinG, color: .protein)
+                macro("Carbs", proposal.carbsG, color: .carbs)
+                macro("Fat", proposal.fatG, color: .fat)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+
+            if item.dismissed {
+                Divider()
+                Text("Not saved")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+            } else {
+                Divider()
+                mealRow
+                Divider()
+                buttons
+                if let error = item.error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.destructive)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+        .background(Color.card, in: .rect(cornerRadius: 22))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("New food from \(proposal.sourceHost), not saved")
+    }
+
+    private var source: some View {
+        Button {
+            if let url = URL(string: proposal.sourceUrl), url.scheme == "https" { openURL(url) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.tint)
+                Text(proposal.sourceHost)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.tint)
+                    .lineLimit(1)
+                badge
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(proposal.sourceHost)")
+        .accessibilityHint(proposal.sourceKind == .official ? "Official source" : "Not the official source")
+    }
+
+    private var badge: some View {
+        let official = proposal.sourceKind == .official
+        let color = official ? Color.success : Color.over
+        return Text(official ? "Official" : "Not official")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(color.opacity(0.14), in: .capsule)
+            .fixedSize()
+    }
+
+    private func macro(_ label: String, _ value: Double?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+                Text(label).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let value {
+                ValueUnit(value: Format.quantity(value), unit: "g")
+            } else {
+                Text("unknown").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(value.map { "\(label) \(Format.quantity($0)) grams" } ?? "\(label) unknown")
+    }
+
+    private var mealRow: some View {
+        Menu {
+            Picker("Meal", selection: Binding(get: { item.meal }, set: onMeal)) {
+                ForEach(Meal.allCases) { meal in Text(meal.label).tag(meal) }
+            }
+        } label: {
+            HStack {
+                Text("Meal").foregroundStyle(Color.primary)
+                Spacer()
+                Text(item.meal.label).foregroundStyle(Color.tint)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.tint)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .contentShape(.rect)
+        }
+        .disabled(saving || !canAct)
+        .accessibilityLabel("Meal: \(item.meal.label). Change meal")
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button(action: onDismiss) {
+                Text("Not this")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.track, in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .disabled(saving)
+            Button(action: onSave) {
+                Group {
+                    if saving {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Save and log").font(.subheadline.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.tintFill, in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .disabled(saving || !canAct)
+            .opacity(canAct ? 1 : 0.5)
+            .accessibilityHint("Saves the food to your foods and logs one serving")
+        }
+        .padding(8)
+    }
+}

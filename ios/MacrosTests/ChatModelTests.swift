@@ -16,6 +16,8 @@ private final class ChatServer: Sendable {
     let hold = Mutex<DispatchSemaphore?>(nil)
     private let turnData = Mutex<[Data]>([])
     private let undoData = Mutex<[Data]>([])
+    private let confirmData = Mutex<[Data]>([])
+    let confirm = Mutex(Answer())
     let paths = Mutex<[String]>([])
 
     func handle(_ request: URLRequest) -> (status: Int, headers: [String: String], body: Data) {
@@ -28,6 +30,10 @@ private final class ChatServer: Sendable {
             hold.withLock { $0 }?.wait()
             let answer = turn.withLock { $0 }
             return (answer.status, answer.headers, answer.body)
+        case let path where path.hasPrefix("/api/assistant/proposals/"):
+            confirmData.withLock { $0.append(body) }
+            let answer = confirm.withLock { $0 }
+            return (answer.status, answer.headers, answer.body)
         case "/api/diary/undo":
             undoData.withLock { $0.append(body) }
             return (200, [:], try! Fixture.data("undo"))
@@ -38,6 +44,12 @@ private final class ChatServer: Sendable {
 
     var turnBodies: [[String: Any]] { turnData.withLock { $0 }.map(Self.object) }
     var undoBodies: [[String: Any]] { undoData.withLock { $0 }.map(Self.object) }
+    var confirmBodies: [[String: Any]] { confirmData.withLock { $0 }.map(Self.object) }
+
+    func answerConfirm(_ status: Int, _ json: Any) {
+        let body = try! JSONSerialization.data(withJSONObject: json)
+        confirm.withLock { $0 = Answer(status: status, body: body) }
+    }
 
     private static func object(_ data: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -77,6 +89,15 @@ private func turnJSON(
         "model": NSNull(),
         "stopped_at_step_limit": stopped,
         "incomplete": incomplete,
+    ]
+}
+
+private func proposalJSON(macros: Bool = true, grams: Any = 191) -> [String: Any] {
+    [
+        "id": "6f1c2a52-6c34-4d0e-9a7e-2f6f4f1d9b11", "name": "Sweet popcorn, medium", "brand": "ODEON",
+        "serving_name": "Medium", "serving_grams": grams, "kcal": 876.74,
+        "protein_g": macros ? 13.66 : NSNull(), "carbs_g": macros ? 117.29 : NSNull(), "fat_g": macros ? 35.45 : NSNull(),
+        "source_url": "https://www.odeon.co.uk/media/nutrition.pdf", "source_kind": "official",
     ]
 }
 
@@ -752,5 +773,103 @@ extension ChatModelTests {
 
         let question = SiriAnswer(turnId: UUID(), reply: "A large egg has about 72 kcal.")
         #expect(SiriText.logged(question, today: day) == "A large egg has about 72 kcal.")
+    }
+
+    // MARK: Looked-up foods
+
+    @Test func aLookupShowsTheReplyThenAnOpenProposalForTheMealOfTheTime() async throws {
+        let server = ChatServer()
+        var json = try turnJSON(reply: "Found it in Odeon's nutrition PDF.")
+        json["proposals"] = [proposalJSON(macros: false)]
+        server.answer(200, json)
+        let (chat, diary, _, _) = makeChat(server)
+
+        await chat.send("Odeon medium sweet popcorn")
+
+        #expect(chat.messages.count == 3)
+        #expect(chat.messages[1].kind == .reply("Found it in Odeon's nutrition PDF."))
+        guard case .proposal(let item) = chat.messages[2].kind else { Issue.record("Expected a proposal"); return }
+        #expect(item.isOpen)
+        #expect(item.meal == diary.defaultMeal())
+        #expect(item.proposal.proteinG == nil)
+        #expect(item.proposal.sourceHost == "odeon.co.uk")
+        #expect(item.proposal.servingText == "Medium, 191 g")
+        #expect(item.proposal.sourceKind == .official)
+    }
+
+    @Test func savingAProposalConfirmsItOnceAndBecomesTheWriteCard() async throws {
+        let server = ChatServer()
+        var json = try turnJSON(reply: "Found it.")
+        json["proposals"] = [proposalJSON()]
+        server.answer(200, json)
+        server.answerConfirm(200, ["food_id": "f-1", "write": ["tool": "log_foods", "output": try fixtureObject("log-foods")]])
+        let (chat, diary, _, _) = makeChat(server)
+        await chat.send("Odeon popcorn")
+        let id = chat.messages[2].id
+        chat.setProposalMeal(id, .dinner)
+        let revision = diary.revision
+
+        await chat.saveProposal(id)
+        await chat.saveProposal(id)
+
+        #expect(server.confirmBodies.count == 1)
+        #expect(server.confirmBodies[0]["meal"] as? String == "dinner")
+        #expect(server.confirmBodies[0]["date"] as? String == today)
+        #expect(server.paths.withLock { $0 }.contains("/api/assistant/proposals/6f1c2a52-6c34-4d0e-9a7e-2f6f4f1d9b11/confirm"))
+        guard case .card(let card) = chat.messages[2].kind else { Issue.record("Expected a write card"); return }
+        #expect(card.tool == .logFoods)
+        #expect(card.canUndo)
+        #expect(diary.revision > revision)
+    }
+
+    @Test func aFailedSaveKeepsTheProposalOpenWithTheError() async throws {
+        let server = ChatServer()
+        var json = try turnJSON(reply: "Found it.")
+        json["proposals"] = [proposalJSON()]
+        server.answer(200, json)
+        server.answerConfirm(422, ["error": "confirm_failed"])
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Odeon popcorn")
+        let id = chat.messages[2].id
+
+        await chat.saveProposal(id)
+
+        guard case .proposal(let item) = chat.messages[2].kind else { Issue.record("Expected a proposal"); return }
+        #expect(item.isOpen)
+        #expect(item.error != nil)
+        #expect(!chat.saving.contains(id))
+    }
+
+    @Test func notThisClosesTheProposalAndItStaysClosedAfterARelaunch() async throws {
+        let server = ChatServer()
+        var json = try turnJSON(reply: "Found it.")
+        json["proposals"] = [proposalJSON(grams: NSNull())]
+        server.answer(200, json)
+        let (chat, _, api, defaults) = makeChat(server)
+        await chat.send("Odeon popcorn")
+        let id = chat.messages[2].id
+
+        chat.dismissProposal(id)
+        await chat.saveProposal(id)
+
+        #expect(server.confirmBodies.isEmpty)
+        let diary = DiaryStore(api: api, toasts: ToastCenter()) { "2026-11-02" }
+        let relaunched = ChatModel(api: api, diary: diary, defaults: defaults, userId: "u1") { "2026-11-02" }
+        guard case .proposal(let item) = relaunched.messages[2].kind else { Issue.record("Expected a proposal"); return }
+        #expect(item.dismissed)
+        #expect(item.proposal.servingText == "Medium")
+    }
+
+    @Test func aTurnWithOnlyAProposalAndNoReplyDoesNotSayItStopped() async throws {
+        let server = ChatServer()
+        var json = try turnJSON(reply: "")
+        json["proposals"] = [proposalJSON()]
+        server.answer(200, json)
+        let (chat, _, _, _) = makeChat(server)
+
+        await chat.send("Odeon popcorn")
+
+        #expect(chat.messages.count == 2)
+        guard case .proposal = chat.messages[1].kind else { Issue.record("Expected a proposal"); return }
     }
 }

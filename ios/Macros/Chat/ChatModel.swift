@@ -96,6 +96,17 @@ struct ChatCard: Codable, Hashable, Sendable {
     }
 }
 
+// A food the assistant looked up, shown as a card until the user saves it or says it is not this.
+// Saving turns it into the write card of the entry it logged.
+struct ChatProposal: Codable, Hashable, Sendable {
+    var proposal: AssistantProposal
+    var meal: Meal
+    var dismissed = false
+    var error: String?
+
+    var isOpen: Bool { !dismissed }
+}
+
 // The answers the assistant offered under one reply. They can be used once, and only until the
 // next message.
 struct ChatChoices: Codable, Hashable, Sendable {
@@ -111,6 +122,7 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         case user(String)
         case reply(String)
         case card(ChatCard)
+        case proposal(ChatProposal)
         case notice(String)
     }
 
@@ -149,6 +161,7 @@ final class ChatModel {
     private(set) var transcript: ChatTranscript
     private(set) var isSending = false
     private(set) var undoing: Set<UUID> = []
+    private(set) var saving: Set<UUID> = []
     // Counts the requests to put the keyboard up, as from the widget's Log food button.
     private(set) var focusRequests = 0
 
@@ -301,8 +314,13 @@ final class ChatModel {
         let reply = turn.reply.trimmingCharacters(in: .whitespacesAndNewlines)
         if !reply.isEmpty {
             transcript.messages.append(ChatMessage(kind: .reply(reply), choices: choices))
-        } else if turn.stoppedAtStepLimit || turn.writes.isEmpty || choices != nil {
+        } else if turn.stoppedAtStepLimit || (turn.writes.isEmpty && turn.proposals.isEmpty) || choices != nil {
             transcript.messages.append(ChatMessage(kind: .notice("The assistant stopped before it replied."), choices: choices))
+        }
+        // The reply introduces the looked-up food, so its card comes after it.
+        let meal = diary.defaultMeal(at: now())
+        for proposal in turn.proposals {
+            transcript.messages.append(ChatMessage(kind: .proposal(ChatProposal(proposal: proposal, meal: meal))))
         }
     }
 
@@ -362,6 +380,7 @@ final class ChatModel {
             switch message.kind {
             case .user: return .answered(answer)
             case .card(let card): answer.cards.append(card)
+            case .proposal: break
             case .reply(let text), .notice(let text):
                 answer.reply = answer.reply ?? text
                 if let choices = message.choices, choices.isActive {
@@ -382,6 +401,61 @@ final class ChatModel {
             if case .card(let card) = message.kind, card.canUndo { cardIds.append(message.id) }
         }
         for cardId in cardIds { await undo(cardId) }
+    }
+
+    // MARK: Proposals
+
+    // Saves the looked-up food to the user's foods and logs one serving to the chosen meal. The card
+    // becomes the write card of that entry, with Undo.
+    func saveProposal(_ id: UUID) async {
+        guard !saving.contains(id), let item = proposal(id), item.isOpen else { return }
+        let day = transcript.day
+        let session = self.session
+        let owner = userId
+        saving.insert(id)
+        defer { saving.remove(id) }
+        updateProposal(id) { $0.error = nil }
+        do {
+            let result = try await api.confirmProposal(
+                item.proposal.id, ProposalConfirmRequest(meal: item.meal, date: day))
+            if session == self.session, transcript.day == day,
+                let index = transcript.messages.firstIndex(where: { $0.id == id })
+            {
+                transcript.messages[index].kind = .card(ChatCard(tool: result.write.tool, result: result.write.output))
+                save()
+            }
+            if owner == userId { await diary.applied([result.write.output]) }
+        } catch {
+            if session == self.session {
+                updateProposal(id) { $0.error = ErrorText.describe(error) }
+                save()
+            }
+        }
+    }
+
+    func dismissProposal(_ id: UUID) {
+        guard saving.contains(id) == false else { return }
+        updateProposal(id) { $0.dismissed = true; $0.error = nil }
+        save()
+    }
+
+    func setProposalMeal(_ id: UUID, _ meal: Meal) {
+        updateProposal(id) { $0.meal = meal }
+        save()
+    }
+
+    private func proposal(_ id: UUID) -> ChatProposal? {
+        guard let message = transcript.messages.first(where: { $0.id == id }), case .proposal(let item) = message.kind
+        else { return nil }
+        return item
+    }
+
+    private func updateProposal(_ id: UUID, _ change: (inout ChatProposal) -> Void) {
+        guard let index = transcript.messages.firstIndex(where: { $0.id == id }),
+            case .proposal(var item) = transcript.messages[index].kind
+        else { return }
+        change(&item)
+        transcript.messages[index].kind = .proposal(item)
     }
 
     // MARK: Cards

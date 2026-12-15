@@ -76,6 +76,7 @@ protocol MacrosAPI: Sendable {
     func createSavedMeal(_ body: CreateSavedMealRequest) async throws -> CreateSavedMealResult
 
     func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn
+    func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult
 
     func searchFoods(_ text: String) async throws -> [Food]
     func recentFoods() async throws -> [RecentFood]

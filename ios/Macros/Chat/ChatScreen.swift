@@ -190,6 +190,12 @@ private struct MessageView: View {
                 card: card, today: chat.day, undoing: chat.undoing.contains(message.id),
                 onUndo: { Task { await chat.undo(message.id) } },
                 onEdit: { onEdit($0, card) })
+        case .proposal(let item):
+            ProposalCard(
+                item: item, saving: chat.saving.contains(message.id), canAct: !chat.isSending,
+                onMeal: { chat.setProposalMeal(message.id, $0) },
+                onSave: { Task { await chat.saveProposal(message.id) } },
+                onDismiss: { chat.dismissProposal(message.id) })
         case .notice(let text):
             VStack(spacing: 10) {
                 SystemLine(text: text)

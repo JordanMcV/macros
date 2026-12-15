@@ -78,29 +78,76 @@ struct AssistantChoice: Codable, Hashable, Sendable {
     var food: Food?
 }
 
+// A food the assistant read from a web page, for the user to save and log with one tap. Values are
+// for one serving; a nil macro is one the source does not give, not zero.
+struct AssistantProposal: Codable, Hashable, Sendable {
+    enum SourceKind: String, Codable, Sendable {
+        case official
+        case thirdParty = "third_party"
+    }
+
+    var id: String
+    var name: String
+    var brand: String?
+    var servingName: String
+    var servingGrams: Double?
+    var kcal: Double
+    var proteinG: Double?
+    var carbsG: Double?
+    var fatG: Double?
+    var sourceUrl: String
+    var sourceKind: SourceKind
+
+    // The host the card names, without "www.".
+    var sourceHost: String {
+        let host = URL(string: sourceUrl)?.host() ?? sourceUrl
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    var servingText: String {
+        guard let grams = servingGrams else { return servingName }
+        return "\(servingName), \(Format.quantity(grams)) g"
+    }
+}
+
+// POST /api/assistant/proposals/:id/confirm: saves the food as the card showed it and logs one
+// serving. Repeating it returns the first result.
+struct ProposalConfirmRequest: Encodable, Hashable, Sendable {
+    var meal: Meal
+    var date: IsoDate
+}
+
+struct ProposalConfirmResult: Decodable, Sendable {
+    // nil when the source gave no serving weight and the values went in as a quick add.
+    var foodId: String?
+    var write: AssistantWrite
+}
+
 struct AssistantTurn: Decodable, Sendable {
     var reply: String
     var writes: [AssistantWrite]
     var choices: [AssistantChoice]
+    var proposals: [AssistantProposal]
     var model: String?
     var stoppedAtStepLimit: Bool
     // The turn stopped early; `reply` is a fixed sentence and `writes` holds what was done.
     var incomplete: Bool
 
     init(
-        reply: String, writes: [AssistantWrite], choices: [AssistantChoice] = [], model: String?,
-        stoppedAtStepLimit: Bool, incomplete: Bool = false
+        reply: String, writes: [AssistantWrite], choices: [AssistantChoice] = [], proposals: [AssistantProposal] = [],
+        model: String?, stoppedAtStepLimit: Bool, incomplete: Bool = false
     ) {
         self.reply = reply
         self.writes = writes
         self.choices = choices
+        self.proposals = proposals
         self.model = model
         self.stoppedAtStepLimit = stoppedAtStepLimit
         self.incomplete = incomplete
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reply, writes, choices, model, stoppedAtStepLimit, incomplete
+        case reply, writes, choices, proposals, model, stoppedAtStepLimit, incomplete
     }
 
     init(from decoder: Decoder) throws {
@@ -108,6 +155,7 @@ struct AssistantTurn: Decodable, Sendable {
         reply = try container.decode(String.self, forKey: .reply)
         writes = try container.decode([AssistantWrite].self, forKey: .writes)
         choices = try container.decodeIfPresent([AssistantChoice].self, forKey: .choices) ?? []
+        proposals = try container.decodeIfPresent([AssistantProposal].self, forKey: .proposals) ?? []
         model = try container.decodeIfPresent(String.self, forKey: .model)
         stoppedAtStepLimit = try container.decode(Bool.self, forKey: .stoppedAtStepLimit)
         incomplete = try container.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
@@ -119,5 +167,10 @@ extension LiveAPI {
     // turns a minute, and a turn may take up to a minute.
     func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn {
         try await call("POST", "/api/assistant/turns", body: body, retries: false, timeout: 90, sharedLimit: false)
+    }
+
+    // Safe to retry: the server answers a repeat with the first result.
+    func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult {
+        try await call("POST", "/api/assistant/proposals/\(id)/confirm", body: body)
     }
 }

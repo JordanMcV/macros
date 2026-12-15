@@ -7,6 +7,7 @@ actor SampleAPI: MacrosAPI {
     private var entries: [IsoDate: [Entry]] = [:]
     private var details: [IsoDate: (water: Double?, exercise: Double?, notes: String?)] = [:]
     private var history: [String: [IsoDate: [Entry]]] = [:]
+    private var sampleProposals: [String: AssistantProposal] = [:]
     let today: IsoDate
     private let goal = GoalValues(energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70)
     // Goal rows, newest first; SampleReports.swift serves them.
@@ -158,6 +159,22 @@ actor SampleAPI: MacrosAPI {
         let text = body.message.lowercased()
         try await Task.sleep(for: .seconds(text.contains("soup") ? 60 : 1.5))
         if text.contains("pizza") { throw APIError.offline }
+        if text.contains("popcorn") {
+            let cineworld = text.contains("cineworld")
+            let proposal = cineworld
+                ? AssistantProposal(
+                    id: UUID().uuidString.lowercased(), name: "Sweet popcorn, regular", brand: "Cineworld",
+                    servingName: "Regular", servingGrams: 146, kcal: 674.9, proteinG: nil, carbsG: nil, fatG: nil,
+                    sourceUrl: "https://www.cineworld.co.uk/static/en/uk/allergens-and-nutrition", sourceKind: .official)
+                : AssistantProposal(
+                    id: UUID().uuidString.lowercased(), name: "Sweet popcorn, medium", brand: "ODEON",
+                    servingName: "Medium", servingGrams: 191, kcal: 876.74, proteinG: 13.66, carbsG: 117.29,
+                    fatG: 35.45, sourceUrl: "https://www.odeon.co.uk/media/nutrition.pdf", sourceKind: .official)
+            sampleProposals[proposal.id] = proposal
+            return AssistantTurn(
+                reply: cineworld ? "Cineworld lists calories only." : "Found it in Odeon's nutrition PDF.", writes: [],
+                proposals: [proposal], model: "sample", stoppedAtStepLimit: false)
+        }
         if text.contains("yoghurt"), !text.contains("greek") {
             let greek = SampleData.foods[7]
             return AssistantTurn(
@@ -193,6 +210,17 @@ actor SampleAPI: MacrosAPI {
         return AssistantTurn(
             reply: "Logged to \(meal.lowercased). You have **\(Format.kcal(left)) kcal** left today.",
             writes: [AssistantWrite(tool: .logFoods, output: result)], model: "sample", stoppedAtStepLimit: false)
+    }
+
+    func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult {
+        try await Task.sleep(for: .milliseconds(600))
+        guard let proposal = sampleProposals[id] else { throw APIError.offline }
+        let result = try await quickAdd(
+            QuickAddRequest(
+                date: body.date, meal: body.meal, label: "\(proposal.name) (\(proposal.servingName))",
+                energyKcal: proposal.kcal, proteinG: proposal.proteinG, carbohydrateG: proposal.carbsG,
+                fatG: proposal.fatG))
+        return ProposalConfirmResult(foodId: nil, write: AssistantWrite(tool: .quickAdd, output: result))
     }
 
     func searchFoods(_ text: String) async throws -> [Food] {
