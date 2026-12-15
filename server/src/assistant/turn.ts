@@ -8,8 +8,10 @@ import {
   runTurn,
   type TurnTrace,
 } from "./chat.ts";
+import type { LookupBudget, Proposal } from "./lookup.ts";
 import { systemPrompt } from "./prompt.ts";
 import { ASSISTANT_WRITE_TOOLS, assistantTools, type Choice } from "./tools.ts";
+import type { WebDeps } from "./web.ts";
 
 // One limit set for the route and the benchmark. The app gives up after 90 s, so the turn's deadline
 // leaves it time to receive what was committed.
@@ -19,7 +21,8 @@ export const ASSISTANT_LIMITS = {
   history: 20,
   historyOperations: 10,
   deadlineMs: 55_000,
-  maxSteps: 8,
+  // A lookup takes about 7 steps: search, fetch two pages, propose, reply, plus a diary search.
+  maxSteps: 10,
   callsPerStep: 6,
   calls: 16,
   writes: 6,
@@ -50,6 +53,9 @@ export interface TurnResult {
   reply: string;
   writes: TurnWrite[];
   choices: Choice[];
+  proposals: Proposal[];
+  // Whether the turn searched or fetched; its whole cost then counts against the daily allowance.
+  usedWeb: boolean;
   trace: TurnTrace;
 }
 
@@ -108,26 +114,51 @@ export interface TurnRequest {
   signal?: AbortSignal;
   beforeWrite?: () => Promise<boolean>;
   onCompletion?: (usage: CompletionUsage) => void;
+  // The web lookup tools. Without them the assistant only works with the diary.
+  web?: { deps: WebDeps; budget: LookupBudget };
 }
 
 // One user turn, as the route runs it. The deadline starts here.
 export async function runAssistantTurn(request: TurnRequest): Promise<TurnResult> {
-  const tools = assistantTools(request.db, request.caller, { id: request.turnId, now: request.now });
+  const deadline = AbortSignal.timeout(ASSISTANT_LIMITS.deadlineMs);
+  const signal = request.signal ? AbortSignal.any([deadline, request.signal]) : deadline;
+  const tools = assistantTools(
+    request.db,
+    request.caller,
+    { id: request.turnId, now: request.now },
+    request.web ? { ...request.web, signal } : undefined,
+  );
   const messages: ChatMessage[] = [
-    { role: "system", content: systemPrompt(localClock(request.caller.timeZone, request.now)) },
+    {
+      role: "system",
+      content: systemPrompt(localClock(request.caller.timeZone, request.now), { web: Boolean(request.web) }),
+    },
     ...historyMessages(request.history),
     { role: "user", content: request.message },
   ];
-  const deadline = AbortSignal.timeout(ASSISTANT_LIMITS.deadlineMs);
   const trace = await runTurn(request.endpoint, messages, tools, {
     limits: ASSISTANT_LIMITS,
-    signal: request.signal ? AbortSignal.any([deadline, request.signal]) : deadline,
+    signal,
     beforeWrite: request.beforeWrite,
-    onCompletion: request.onCompletion,
+    onCompletion: (usage) => {
+      tools.lookup?.addCost(usage.cost);
+      request.onCompletion?.(usage);
+    },
   });
   const writes = writesOf(trace);
+  // A proposal is stored and stays confirmable even when the turn stops early.
+  const proposals = tools.lookup?.state.proposals ?? [];
+  const usedWeb = tools.lookup?.state.usedWeb ?? false;
   if (trace.stop !== null) {
-    return { reply: writes.length > 0 ? INCOMPLETE_SAVED : INCOMPLETE_NOTHING, writes, choices: [], trace };
+    const saved = writes.length > 0 || proposals.length > 0;
+    return {
+      reply: saved ? INCOMPLETE_SAVED : INCOMPLETE_NOTHING,
+      writes,
+      choices: [],
+      proposals,
+      usedWeb,
+      trace,
+    };
   }
-  return { reply: trace.reply, writes, choices: await tools.choices(), trace };
+  return { reply: trace.reply, writes, choices: await tools.choices(), proposals, usedWeb, trace };
 }

@@ -230,6 +230,7 @@ export function foodService(deps: FoodServiceDeps) {
     // are stored as given.
     async createFood(
       raw: z.input<typeof createFoodTool.inputSchema>,
+      options: { sourceUrl?: string } = {},
     ): Promise<Result<CreateFoodOutput, FoodError>> {
       const parsed = createFoodTool.inputSchema.safeParse(raw);
       if (!parsed.success) {
@@ -268,6 +269,7 @@ export function foodService(deps: FoodServiceDeps) {
               basis,
               ...columnsOf(values),
               nutrientMeta: metaFor(values, derived, input.values_per),
+              sourceUrl: options.sourceUrl ?? null,
             },
             servings,
           );

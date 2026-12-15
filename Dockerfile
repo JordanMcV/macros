@@ -27,6 +27,8 @@ RUN pnpm install --frozen-lockfile --filter @macros/web... \
 FROM node:24.22.1-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# pdftotext, for the assistant's web lookups of nutrition PDFs.
+RUN apk add --no-cache poppler-utils
 COPY --from=deps /app /app
 COPY shared/src shared/src
 COPY server/src server/src

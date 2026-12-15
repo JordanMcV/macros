@@ -87,8 +87,9 @@ export const PUBLIC_ROUTES = [
   "/api/goals",
   "/api/goals/impact",
   "/api/reports",
-  // The in-app assistant: one chat turn.
+  // The in-app assistant: one chat turn, and confirming a food it looked up.
   "/api/assistant/turns",
+  "/api/assistant/proposals/",
   // The Apple Health shortcut, with a Health export token only (SDD 12.3).
   "/api/health-export/claim",
   // The iPhone app: its sign-in link and code exchange, and the Health values it uploads.

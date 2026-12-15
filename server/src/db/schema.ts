@@ -235,6 +235,8 @@ export const foods = pgTable(
     ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
     visibility: text("visibility", { enum: ["public", "private"] }).notNull(),
     searchText: text("search_text").notNull(),
+    // The page a custom food's values were read from, when the assistant looked it up.
+    sourceUrl: text("source_url"),
     ...timestamps,
   },
   (table) => [
@@ -252,6 +254,10 @@ export const foods = pgTable(
     ),
     check("foods_barcode_check", sql`${table.barcode} ~ '^[0-9]{1,24}$'`),
     check("foods_name_check", sql`length(${table.name}) between 1 and 200`),
+    check(
+      "foods_source_url_check",
+      sql`${table.sourceUrl} is null or (${table.kind} = 'custom' and length(${table.sourceUrl}) <= 2000 and ${table.sourceUrl} ~ '^https?://')`,
+    ),
     ...nutrientChecks("foods", nutrientsOf(table)),
     uniqueIndex("foods_source_source_id_unique")
       .on(table.source, table.sourceId)
@@ -625,6 +631,37 @@ export const appTokens = pgTable(
     index("app_tokens_user_id_idx").on(table.userId),
   ],
 );
+
+// A food the assistant read from a web page, waiting for the user to confirm it. The values are kept
+// here so that confirming creates exactly what was shown; the model never types them again.
+export const assistantProposals = pgTable(
+  "assistant_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    proposal: jsonb("proposal").$type<AssistantProposal>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // Set once by the first confirm; a repeated confirm returns the same food and entry.
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    result: jsonb("result"),
+  },
+  (table) => [index("assistant_proposals_user_id_idx").on(table.userId)],
+);
+
+export interface AssistantProposal {
+  name: string;
+  brand: string | null;
+  serving_name: string;
+  serving_grams: number | null;
+  kcal: number;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  source_url: string;
+  source_kind: "official" | "third_party";
+}
 
 // Daily activity totals that the iPhone app reads from Apple Health and uploads. Each value is null
 // when Health has none.

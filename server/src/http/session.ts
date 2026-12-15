@@ -47,6 +47,7 @@ const APP_TOKEN_ROUTES: [string, RegExp][] = [
   ["POST", /^\/api\/goals$/],
   ["GET", /^\/api\/reports$/],
   ["POST", /^\/api\/assistant\/turns$/],
+  ["POST", new RegExp(`^/api/assistant/proposals/${UUID}/confirm$`)],
   ["GET", /^\/api\/app\/me$/],
   ["POST", /^\/api\/app\/token\/revoke$/],
   ["PUT", new RegExp(`^/api/health/days/${DATE}$`)],

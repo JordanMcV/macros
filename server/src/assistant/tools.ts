@@ -6,6 +6,8 @@ import { loadLoggable, prepareItem } from "../diary/items.ts";
 import { canonicalJson } from "../ledger/hash.ts";
 import { DIARY_TOOLS, type McpCaller, toolServices } from "../mcp/tools.ts";
 import { dataFor } from "../repository/index.ts";
+import { LOOKUP_DEFINITIONS, LOOKUP_TOOL_NAMES, type LookupBudget, lookupTools } from "./lookup.ts";
+import type { WebDeps } from "./web.ts";
 
 // The diary tools the in-app assistant may call. Creating foods and saved meals stays in the app.
 export const ASSISTANT_TOOL_NAMES = [
@@ -212,6 +214,7 @@ export function assistantTools(
   db: Db,
   caller: Pick<McpCaller, "scope" | "timeZone">,
   turn: { id: string; now: Date },
+  web?: { deps: WebDeps; budget: LookupBudget; signal: AbortSignal },
 ) {
   const tools = DIARY_TOOLS.filter(({ tool }) =>
     (ASSISTANT_TOOL_NAMES as readonly string[]).includes(tool.name),
@@ -225,7 +228,9 @@ export function assistantTools(
       function: { name: tool.name, description: tool.description, parameters: modelSchema(tool.inputSchema) },
     })),
     OFFER_CHOICES,
+    ...(web ? LOOKUP_DEFINITIONS : []),
   ];
+  const lookup = web ? lookupTools(db, caller.scope.userId, web.deps, web.budget, web.signal) : null;
 
   const invalid = (message: string): ToolOutcome => ({
     ok: false,
@@ -259,6 +264,20 @@ export function assistantTools(
       };
     }
 
+    if (lookup && (LOOKUP_TOOL_NAMES as readonly string[]).includes(name)) return lookup.call(name, input);
+    // Text from a fetched page is untrusted: once the turn has read one, it cannot change the diary.
+    // The user saves a looked-up food by confirming its card.
+    if (lookup && lookup.state.fetches > 0 && ASSISTANT_WRITE_TOOLS.has(name)) {
+      return {
+        ok: false,
+        content: JSON.stringify({
+          error: "writes_blocked_after_web",
+          message:
+            "This turn read a web page, so it cannot change the diary. Use propose_food, or answer the user.",
+        }),
+      };
+    }
+
     const entry = tools.find(({ tool }) => tool.name === name);
     if (!entry) return { ok: false, content: JSON.stringify({ error: "unknown_tool", name }) };
     if ("idempotency_key" in (entry.tool.inputSchema.shape as Record<string, unknown>)) {
@@ -287,5 +306,6 @@ export function assistantTools(
     isWrite: (name: string) => ASSISTANT_WRITE_TOOLS.has(name),
     // The options of the last offer_choices call, with the foods filled in.
     choices: async (): Promise<Choice[]> => (offered ? resolveChoices(db, caller, offered) : []),
+    lookup,
   };
 }

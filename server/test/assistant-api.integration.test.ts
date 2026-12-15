@@ -90,10 +90,13 @@ const toolMessages = (request: { body: any } | undefined) =>
     .map((m: { content: string }) => JSON.parse(m.content));
 
 describe("assistant route access for app tokens", () => {
-  it("allows POST /api/assistant/turns and nothing else under /api/assistant", () => {
+  it("allows POST /api/assistant/turns and proposal confirms, and nothing else under /api/assistant", () => {
     expect(appTokenAllowed("POST", "/api/assistant/turns")).toBe(true);
     expect(appTokenAllowed("GET", "/api/assistant/turns")).toBe(false);
     expect(appTokenAllowed("POST", "/api/assistant/history")).toBe(false);
+    const id = randomUUID();
+    expect(appTokenAllowed("POST", `/api/assistant/proposals/${id}/confirm`)).toBe(true);
+    expect(appTokenAllowed("GET", `/api/assistant/proposals/${id}/confirm`)).toBe(false);
   });
 });
 

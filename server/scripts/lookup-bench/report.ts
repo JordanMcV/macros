@@ -13,28 +13,23 @@ interface Row {
   reason: string;
   seconds: number;
   cost: number;
+  stop?: string | null;
   proposal: Proposal | null;
-  cannot_find: string | null;
-  calls: { name: string; args: string; ok: boolean }[];
+  writes?: number;
+  fetched?: string[];
+  reply?: string;
 }
 
-function fetchedUrl(args: string): string | null {
-  try {
-    return String((JSON.parse(args) as { url?: unknown }).url ?? "");
-  } catch {
-    return null;
-  }
-}
-
+// Runs from before the production rewrite have no fetched list; they keep the score they had.
 function rescore(row: Row): Row {
   const benchCase = CASES.find((c) => c.id === row.case);
-  if (!benchCase || (row.reason.startsWith("stopped:") && !row.proposal && !row.cannot_find)) return row;
-  const fetchedOk = new Set(
-    row.calls
-      .filter((call) => call.name === "fetch_url" && call.ok)
-      .flatMap((call) => fetchedUrl(call.args) ?? []),
-  );
-  const check = benchCase.check({ proposal: row.proposal, cannotFind: row.cannot_find, fetchedOk });
+  if (!benchCase || !row.fetched || row.reason.startsWith("stopped:")) return row;
+  const check = benchCase.check({
+    proposal: row.proposal,
+    writes: row.writes ?? 0,
+    fetchedOk: new Set(row.fetched),
+    reply: row.reply ?? "",
+  });
   return { ...row, ...check };
 }
 

@@ -1,7 +1,10 @@
+import { mcpSchemas } from "@macros/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { ModelEndpoint } from "../assistant/chat.ts";
+import { confirmBody, confirmProposal } from "../assistant/proposals.ts";
 import { ASSISTANT_LIMITS, historyMessage, runAssistantTurn, type TurnResult } from "../assistant/turn.ts";
+import { cachedFetcher, fetchPublicPage, openRouterSearch, type WebDeps } from "../assistant/web.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/client.ts";
@@ -32,6 +35,7 @@ interface TurnResponse {
   reply: string;
   writes: TurnResult["writes"];
   choices: TurnResult["choices"];
+  proposals: TurnResult["proposals"];
   model: string | null;
   stopped_at_step_limit: boolean;
   incomplete: boolean;
@@ -43,6 +47,25 @@ export function assistantRoutes(deps: Deps) {
   const running = new Set<string>();
   const finished = new Map<string, { at: number; response: TurnResponse }>();
   const { config } = deps;
+  // Lookup spend per user for the current UTC day. It resets with the process, which errs towards
+  // allowing a lookup, never towards a runaway: each turn is capped on its own too.
+  const lookupSpend = new Map<string, { day: string; usd: number }>();
+  const today = () => new Date().toISOString().slice(0, 10);
+  const spentToday = (userId: string) => {
+    const entry = lookupSpend.get(userId);
+    return entry && entry.day === today() ? entry.usd : 0;
+  };
+  const web: WebDeps | null =
+    config.ASSISTANT_WEB === "on" && config.OPENROUTER_API_KEY
+      ? {
+          fetchPage: cachedFetcher(fetchPublicPage),
+          search: openRouterSearch({
+            baseUrl: config.ASSISTANT_BASE_URL,
+            apiKey: config.OPENROUTER_API_KEY,
+            model: config.ASSISTANT_MODEL,
+          }),
+        }
+      : null;
 
   const remembered = (key: string, now: number) => {
     const hit = finished.get(key);
@@ -96,6 +119,17 @@ export function assistantRoutes(deps: Deps) {
         now: new Date(),
         signal: c.req.raw.signal,
         beforeWrite: () => stillSignedIn(deps, headers, user),
+        ...(web
+          ? {
+              web: {
+                deps: web,
+                budget: {
+                  turnUsd: config.ASSISTANT_LOOKUP_TURN_USD,
+                  remainingUsd: config.ASSISTANT_LOOKUP_DAILY_USD - spentToday(user.id),
+                },
+              },
+            }
+          : {}),
       });
     } catch (error) {
       log.error("[Assistant] Turn failed", { ...logContext, ...describeError(error) });
@@ -105,6 +139,7 @@ export function assistantRoutes(deps: Deps) {
     }
 
     const { trace, writes } = result;
+    if (result.usedWeb) lookupSpend.set(user.id, { day: today(), usd: spentToday(user.id) + trace.cost });
     const fields = {
       ...logContext,
       models_used: trace.modelsUsed,
@@ -114,6 +149,8 @@ export function assistantRoutes(deps: Deps) {
       failed_calls: trace.toolCalls.filter((call) => !call.ok).length,
       writes: writes.length,
       choices: result.choices.length,
+      proposals: result.proposals.length,
+      used_web: result.usedWeb,
       prompt_tokens: trace.promptTokens,
       completion_tokens: trace.completionTokens,
       cost: trace.cost,
@@ -121,11 +158,12 @@ export function assistantRoutes(deps: Deps) {
       upstream_error: trace.upstreamError,
       duration_ms: Math.round(performance.now() - started),
     };
-    if (trace.stop === "revoked" && writes.length === 0) {
+    const saved = writes.length > 0 || result.proposals.length > 0;
+    if (trace.stop === "revoked" && !saved) {
       log.warn("[Assistant] Turn stopped: signed out", fields);
       return c.json({ error: "unauthenticated" }, 401);
     }
-    if ((trace.stop === "upstream" || trace.stop === "aborted") && writes.length === 0) {
+    if ((trace.stop === "upstream" || trace.stop === "aborted") && !saved) {
       log.error("[Assistant] Turn failed", fields);
       return c.json({ error: "assistant_unavailable" }, 502);
     }
@@ -137,6 +175,7 @@ export function assistantRoutes(deps: Deps) {
       reply: result.reply,
       writes,
       choices: result.choices,
+      proposals: result.proposals,
       model: trace.finalModel,
       stopped_at_step_limit: trace.stop === "step_limit",
       incomplete: trace.stop !== null,
@@ -144,6 +183,29 @@ export function assistantRoutes(deps: Deps) {
     // An incomplete turn runs again on retry; its writes replay through the ledger.
     if (!response.incomplete) remember(key, response, Date.now());
     return c.json(response);
+  });
+
+  // Saves a looked-up food as its card showed it and logs one serving. Safe to repeat.
+  app.post("/api/assistant/proposals/:id/confirm", async (c) => {
+    const user = c.get("user");
+    const id = c.req.param("id");
+    if (!mcpSchemas.id.safeParse(id).success) return c.json({ error: "not_found" }, 404);
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const parsed = confirmBody.safeParse(body ?? {});
+    if (!parsed.success) return invalidRequest(c, parsed.error);
+    const result = await confirmProposal(
+      deps.db,
+      { scope: webScope(user), timeZone: user.timeZone },
+      id,
+      parsed.data,
+    );
+    if (!result.ok) {
+      if (result.error.code === "not_found") return c.json({ error: "not_found" }, 404);
+      log.error("[Assistant] Proposal confirm failed", { proposal_id: id, error: result.error.error });
+      return c.json({ error: "confirm_failed" }, 422);
+    }
+    log.info("[Assistant] Proposal confirmed", { proposal_id: id, tool: result.value.write.tool });
+    return c.json(result.value);
   });
 
   return app;

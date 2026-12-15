@@ -130,6 +130,11 @@ const configSchema = z
           .map((model) => model.trim())
           .filter(Boolean),
       ),
+    // Web lookups in the chat. "off" removes the web tools; the caps are in dollars of model and
+    // search cost, per lookup turn and per user per UTC day.
+    ASSISTANT_WEB: z.enum(["on", "off"]).default("on"),
+    ASSISTANT_LOOKUP_TURN_USD: z.coerce.number().positive().max(1).default(0.05),
+    ASSISTANT_LOOKUP_DAILY_USD: z.coerce.number().positive().max(20).default(0.5),
     // The built SPA. The image puts it at /app/web/dist, next to the server sources.
     WEB_DIST_DIR: z
       .string()
