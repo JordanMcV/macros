@@ -140,11 +140,11 @@ struct ChoiceCard: View {
                     .font(.body)
                     .foregroundStyle(Color.primary)
                     .lineLimit(2)
-                if let serving = option.food?.servingLabel {
-                    Text(serving)
+                if let food = option.food {
+                    Text([food.brand, food.servingLabel].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -166,7 +166,7 @@ struct ChoiceCard: View {
 
     static func accessibilityLabel(_ option: AssistantChoice) -> String {
         guard let food = option.food else { return option.label }
-        var parts = [food.name, food.servingLabel]
+        var parts = [food.name, food.brand, food.servingLabel].compactMap { $0 }
         if let kcal = food.kcal { parts.append("\(Format.kcal(kcal)) kilocalories") }
         return parts.joined(separator: ", ")
     }

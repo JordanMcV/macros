@@ -647,10 +647,10 @@ struct ChatModelTests {
         #expect(server.turnBodies.count == 2)
     }
 
-    @Test func aChoiceAccessibilityLabelReadsNameServingAndEnergy() throws {
+    @Test func aChoiceAccessibilityLabelReadsNameBrandServingAndEnergy() throws {
         let data = try JSONSerialization.data(withJSONObject: yoghurtChoices)
         let options = try JSON.decoder.decode([AssistantChoice].self, from: data)
-        #expect(ChoiceCard.accessibilityLabel(options[0]) == "Fage Total 0%, 1 pot (170 g), 97 kilocalories")
+        #expect(ChoiceCard.accessibilityLabel(options[0]) == "Fage Total 0%, Fage, 1 pot (170 g), 97 kilocalories")
         #expect(ChoiceCard.accessibilityLabel(options[1]) == "Something else")
     }
 
