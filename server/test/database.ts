@@ -27,13 +27,15 @@ async function dockerAvailable(): Promise<boolean> {
 }
 
 // TEST_DB=pglite asks for PGlite (Postgres compiled to WASM, in process), a stand-in only, and wins
-// even when Docker runs. Otherwise Postgres 17 in Testcontainers when Docker runs, and without Docker
-// the integration suites skip.
+// even when Docker runs. TEST_DB=postgres asks for Postgres 17 in Testcontainers and fails without
+// Docker, which is what CI wants. Otherwise Postgres when Docker runs, and without Docker the
+// integration suites skip.
 export async function chooseTestDatabase(
   testDb: string | undefined,
   docker: () => Promise<boolean>,
 ): Promise<TestDatabase["kind"] | null> {
   if (testDb === "pglite") return "pglite";
+  if (testDb === "postgres") return "postgres";
   return (await docker()) ? "postgres" : null;
 }
 

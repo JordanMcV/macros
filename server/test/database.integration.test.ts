@@ -12,6 +12,7 @@ describe("choosing the test database", () => {
   it("takes Postgres when Docker runs, and skips without it", async () => {
     expect(await chooseTestDatabase(undefined, async () => true)).toBe("postgres");
     expect(await chooseTestDatabase(undefined, async () => false)).toBeNull();
+    expect(await chooseTestDatabase("postgres", async () => false)).toBe("postgres");
   });
 });
 

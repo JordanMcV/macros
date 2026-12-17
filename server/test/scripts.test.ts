@@ -456,6 +456,15 @@ describe("deploy/backup.sh", () => {
       expect(readdirSync(join(nas, "macros-tailscale"))).toEqual(["tailscaled.state"]);
     });
 
+    it("removes a staging copy that belongs to root, as a run killed before the chown leaves it", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale.new"));
+      const rootOwned = 'rm() { return 1; }\n    sudo() { echo "SUDO $*"; shift; command "$@"; }';
+      const out = tailscale(`${copied}\n    ${rootOwned}`, false, nas);
+      expect(out).toContain(`SUDO -n rm -rf -- ${nas}/macros-tailscale.new`);
+      expect(out).toContain("RESULT=ok");
+    });
+
     it("puts back the copy that a run killed between the two moves had set aside", () => {
       const nas = temp();
       mkdirSync(join(nas, "macros-tailscale.old"));
@@ -498,11 +507,12 @@ describe("deploy/backup.sh, run as a command", () => {
     ["DAILY_KEEP", "0"],
     ["DAILY_KEEP", "-1"],
     ["WEEKLY_KEEP", "two"],
+    ["DAILY_KEEP", "18446744073709551616"],
   ])("refuses %s=%s before it writes anything", (name, value) => {
     const target = join(temp(), "target");
     const result = run(script, [target], { [name]: value });
     expect(result.status).toBe(64);
-    expect(result.stderr).toContain("whole numbers above 0");
+    expect(result.stderr).toContain("whole numbers from 1 to 9999");
     expect(existsSync(target)).toBe(false);
     expect(result.calls).toEqual([]);
   });

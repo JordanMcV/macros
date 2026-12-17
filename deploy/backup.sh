@@ -157,6 +157,11 @@ root_copy() {
   sudo -n cp -r "$1" "$2" && sudo -n chown -R "$(id -u):$(id -g)" "$2"
 }
 
+# A run killed between the copy and the chown leaves a staging directory that belongs to root.
+remove_staging() {
+  rm -rf -- "$1" 2>/dev/null || sudo -n rm -rf -- "$1"
+}
+
 backup_macros_tailscale() {
   local final="${BACKUP_DIR}/macros-tailscale"
   local dest="${final}.new"
@@ -174,7 +179,7 @@ backup_macros_tailscale() {
     log "          macros tailscale: put back the copy that a killed run had set aside"
   fi
   if [ -e "${dest}" ]; then
-    rm -rf -- "${dest}" || return 1
+    remove_staging "${dest}" || return 1
     log "          macros tailscale: removed the staging copy that a killed run left"
   fi
   root_copy "${MACROS_DATA_DIR}/tailscale" "${dest}" || return 1
@@ -217,8 +222,8 @@ main() {
   WEEKLY_KEEP="${WEEKLY_KEEP:-4}"
   local keep
   for keep in "${DAILY_KEEP}" "${WEEKLY_KEEP}"; do
-    if ! [[ "${keep}" =~ ^[1-9][0-9]*$ ]]; then
-      printf 'DAILY_KEEP and WEEKLY_KEEP must be whole numbers above 0\n' >&2
+    if ! [[ "${keep}" =~ ^[1-9][0-9]{0,3}$ ]]; then
+      printf 'DAILY_KEEP and WEEKLY_KEEP must be whole numbers from 1 to 9999\n' >&2
       exit 64
     fi
   done

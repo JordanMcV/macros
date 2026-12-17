@@ -26,8 +26,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      # Docker runs on the runner, so the integration tests use Postgres 17 in Testcontainers.
+      # TEST_DB=postgres makes the integration tests fail, not skip, if Testcontainers finds no Docker.
       - run: pnpm test
+        env:
+          TEST_DB: postgres
 
   image:
     name: Build the image (${{ matrix.arch }})
@@ -44,4 +46,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --tag macros:ci .
-      - run: docker run --rm macros:ci help 2>&1 | grep -q '^usage: macros'
+      # An unknown command prints the usage and exits 64, so the exit code is not checked here.
+      - name: Check that the CLI in the image answers
+        run: |
+          docker run --rm macros:ci help > usage.txt 2>&1 || true
+          grep -q '^usage: macros' usage.txt

@@ -39,6 +39,11 @@ describe.skipIf(!testDatabaseKind)(`restore SQL (${testDatabaseKind})`, () => {
     await database?.close();
   });
 
+  it("passes the signing key check on a database that no OAuth client has used", async () => {
+    const checks = (await run(database, restoreSql("checks.sql"))).map((line) => line.split("|"));
+    expect(checks.find(([name]) => name?.startsWith("JWKS"))?.slice(1)).toEqual(["true", "0 keys"]);
+  });
+
   it("passes every check on a healthy database, then leaves no restored session or grant usable", async () => {
     await seedUser(database.db, { role: "admin", name: "Admin" });
     const { authenticator } = await seedUser(database.db);
