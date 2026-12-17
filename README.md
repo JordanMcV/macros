@@ -13,14 +13,8 @@
 </p>
 
 <p align="center">
-  <img alt="The diary: kcal left, macros and meals" src="docs/images/ios-diary.png" width="200">
-  <img alt="Add food: search with servings" src="docs/images/ios-add-food.png" width="200">
-  <img alt="Chat: a food looked up from an official source" src="docs/images/ios-chat.png" width="200">
-  <img alt="Reports: a week of energy against the goal" src="docs/images/ios-reports.png" width="200">
-</p>
-
-<p align="center">
-  <img alt="The web app: a day in the diary" src="docs/images/web-diary.png" width="520">
+  <a href="docs/screenshots/README.md">Screenshots</a> ·
+  <a href="docs/setup.md">Setup guide</a>
 </p>
 
 ## What it does
@@ -94,6 +88,7 @@ commands above assume.
 | Document | Content |
 |---|---|
 | [docs/setup.md](docs/setup.md) | Install macros from a clean host to the first sign-in. |
+| [docs/screenshots](docs/screenshots/README.md) | Screenshots of the iPhone app and the web app. |
 | [docs/runbook.md](docs/runbook.md) | Manage users, change the exposure, import food data, update. |
 | [docs/restore-test.md](docs/restore-test.md) | Back up, test a backup, and restore. |
 | [docs/health-shortcut.md](docs/health-shortcut.md) | Send diary totals to Apple Health without the iPhone app. |
