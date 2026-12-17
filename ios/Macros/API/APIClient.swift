@@ -77,6 +77,7 @@ protocol MacrosAPI: Sendable {
 
     func assistantTurn(_ body: AssistantTurnRequest) async throws -> AssistantTurn
     func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult
+    func readLabel(_ photo: Data) async throws -> LabelReading?
 
     func searchFoods(_ text: String) async throws -> [Food]
     func recentFoods() async throws -> [RecentFood]

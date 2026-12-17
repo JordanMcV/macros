@@ -34,6 +34,10 @@ enum ErrorText {
         "too_many_items": "This diary meal has more than 20 foods. A saved meal holds at most 20.",
         "invalid_code": "The link did not work, or it took too long. Try again.",
         "app_token_limit": "3 iPhones are linked, the most allowed. Unlink an old iPhone on the web Account page, then try again.",
+        "assistant_disabled": "The server cannot read photos. It has no OpenRouter key.",
+        "assistant_unavailable": "The label could not be read now. Try again.",
+        "confirm_failed": "The food could not be saved. Check the values and try again.",
+        "payload_too_large": "The photo is too large.",
         "forbidden_for_app_token": "The iPhone app cannot do this. Use the web.",
     ]
 

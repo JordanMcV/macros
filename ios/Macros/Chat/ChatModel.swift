@@ -96,7 +96,7 @@ struct ChatCard: Codable, Hashable, Sendable {
     }
 }
 
-// A food the assistant looked up, shown as a card until the user saves it or says it is not this.
+// A food the assistant looked up or read from a label photo, shown as a card until the user saves it or says it is not this.
 // Saving turns it into the write card of the entry it logged.
 struct ChatProposal: Codable, Hashable, Sendable {
     var proposal: AssistantProposal
@@ -136,6 +136,10 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
     var kind: Kind
     var state: State = .sent
     var choices: ChatChoices?
+    // A user message sent with a photo. The file is in ChatPhotos under the message id.
+    var hasPhoto: Bool?
+    // What the server read from the photo.
+    var label: LabelReading?
 
     // A user message is one turn; every attempt to send it carries the same id.
     var turnId: String { id.uuidString.lowercased() }
@@ -144,6 +148,22 @@ struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
         if case .failed(let failure) = state { return failure }
         return nil
     }
+}
+
+// The photos of today's messages, kept to show them and to send a failed message again.
+struct ChatPhotos: Sendable {
+    var directory = URL.cachesDirectory.appending(path: "chat-photos")
+
+    private func file(_ id: UUID) -> URL { directory.appending(path: "\(id.uuidString).jpg") }
+
+    func save(_ photo: Data, for id: UUID) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? photo.write(to: file(id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func photo(for id: UUID) -> Data? { try? Data(contentsOf: file(id)) }
+
+    func removeAll() { try? FileManager.default.removeItem(at: directory) }
 }
 
 // The conversation of one local day.
@@ -168,6 +188,7 @@ final class ChatModel {
     private let api: any MacrosAPI
     private let diary: DiaryStore
     private let defaults: UserDefaults
+    private let photos: ChatPhotos
     private let today: () -> IsoDate
     private let now: () -> Date
     private(set) var userId: String?
@@ -179,12 +200,13 @@ final class ChatModel {
     func requestFocus() { focusRequests += 1 }
 
     init(
-        api: any MacrosAPI, diary: DiaryStore, defaults: UserDefaults = .standard, userId: String? = nil,
-        now: @escaping () -> Date = { .now }, today: @escaping () -> IsoDate
+        api: any MacrosAPI, diary: DiaryStore, defaults: UserDefaults = .standard, photos: ChatPhotos = ChatPhotos(),
+        userId: String? = nil, now: @escaping () -> Date = { .now }, today: @escaping () -> IsoDate
     ) {
         self.api = api
         self.diary = diary
         self.defaults = defaults
+        self.photos = photos
         self.userId = userId
         self.now = now
         self.today = today
@@ -196,23 +218,31 @@ final class ChatModel {
 
     var messages: [ChatMessage] { transcript.messages }
     var day: IsoDate { transcript.day }
+    // The message on the way has a photo to read.
+    var isReadingPhoto: Bool { isSending && transcript.messages.last { $0.state == .sending }?.hasPhoto == true }
+
+    func photo(of message: ChatMessage) -> Data? { message.hasPhoto == true ? photos.photo(for: message.id) : nil }
 
     // MARK: Turns
 
     // Sends a message unless a turn is on the way. Returns false when it did not take the message.
     @discardableResult
-    func send(_ text: String) async -> Bool {
-        await submit(text) != nil
+    func send(_ text: String, photo: Data? = nil) async -> Bool {
+        await submit(text, photo: photo) != nil
     }
 
     // Sends a message and returns its id, or nil when it did not take the message.
-    private func submit(_ text: String) async -> UUID? {
+    private func submit(_ text: String, photo: Data? = nil) async -> UUID? {
         let trimmed = AssistantTurnRequest.clamp(
             text.trimmingCharacters(in: .whitespacesAndNewlines), to: AssistantTurnRequest.messageLimit)
-        guard !trimmed.isEmpty, !isSending else { return nil }
+        guard !trimmed.isEmpty || photo != nil, !isSending else { return nil }
         startNewDayIfNeeded()
         closeChoices()
-        let message = ChatMessage(kind: .user(trimmed), state: .sending)
+        var message = ChatMessage(kind: .user(trimmed), state: .sending)
+        if let photo {
+            message.hasPhoto = true
+            photos.save(photo, for: message.id)
+        }
         transcript.messages.append(message)
         await run(message.id)
         return message.id
@@ -258,9 +288,15 @@ final class ChatModel {
         guard let index = transcript.messages.firstIndex(where: { $0.id == id }),
             case .user(let text) = transcript.messages[index].kind
         else { return }
+        let photo = photo(of: transcript.messages[index])
+        if transcript.messages[index].hasPhoto == true, photo == nil {
+            setState(.failed(SendFailure(line: "Not sent. The photo is no longer on this iPhone.", retryable: false)), of: id)
+            save()
+            return
+        }
         let request = AssistantTurnRequest(
             turnId: transcript.messages[index].turnId, history: Self.history(before: index, in: transcript.messages),
-            message: text)
+            message: text, image: photo?.base64EncodedString())
         let day = transcript.day
         let session = self.session
         let owner = userId
@@ -272,6 +308,9 @@ final class ChatModel {
             let turn = try await api.assistantTurn(request)
             if session == self.session, transcript.day == day {
                 setState(.sent, of: id)
+                if let index = transcript.messages.firstIndex(where: { $0.id == id }) {
+                    transcript.messages[index].label = turn.label
+                }
                 append(turn)
                 save()
             }
@@ -317,10 +356,10 @@ final class ChatModel {
         } else if turn.stoppedAtStepLimit || (turn.writes.isEmpty && turn.proposals.isEmpty) || choices != nil {
             transcript.messages.append(ChatMessage(kind: .notice("The assistant stopped before it replied."), choices: choices))
         }
-        // The reply introduces the looked-up food, so its card comes after it.
+        // The reply introduces the proposed food, so its card comes after it.
         let meal = diary.defaultMeal(at: now())
         for proposal in turn.proposals {
-            transcript.messages.append(ChatMessage(kind: .proposal(ChatProposal(proposal: proposal, meal: meal))))
+            transcript.messages.append(ChatMessage(kind: .proposal(ChatProposal(proposal: proposal, meal: proposal.meal ?? meal))))
         }
     }
 
@@ -339,7 +378,9 @@ final class ChatModel {
             switch message.kind {
             case .user(let text) where message.state == .sent:
                 operations = []
-                history.append(AssistantHistoryMessage(role: .user, content: limit(text)))
+                history.append(
+                    AssistantHistoryMessage(
+                        role: .user, content: text.isEmpty ? "Photo of a food label" : limit(text), label: message.label))
             case .card(let card):
                 operations.append(AssistantOperation(operationId: card.result.operationId, undone: card.undone))
             case .reply(let text):
@@ -405,32 +446,43 @@ final class ChatModel {
 
     // MARK: Proposals
 
-    // Saves the looked-up food to the user's foods and logs one serving to the chosen meal. The card
-    // becomes the write card of that entry, with Undo.
     func saveProposal(_ id: UUID) async {
-        guard !saving.contains(id), let item = proposal(id), item.isOpen else { return }
-        let day = transcript.day
         let session = self.session
-        let owner = userId
-        saving.insert(id)
-        defer { saving.remove(id) }
         updateProposal(id) { $0.error = nil }
         do {
-            let result = try await api.confirmProposal(
-                item.proposal.id, ProposalConfirmRequest(meal: item.meal, date: day))
-            if session == self.session, transcript.day == day,
-                let index = transcript.messages.firstIndex(where: { $0.id == id })
-            {
-                transcript.messages[index].kind = .card(ChatCard(tool: result.write.tool, result: result.write.output))
-                save()
-            }
-            if owner == userId { await diary.applied([result.write.output]) }
+            try await confirmProposal(id)
         } catch {
             if session == self.session {
                 updateProposal(id) { $0.error = ErrorText.describe(error) }
                 save()
             }
         }
+    }
+
+    // Saves the proposed food to the user's foods, with the user's corrections if any, and logs it to
+    // the chosen meal. The card becomes the write card of that entry, with Undo.
+    func confirmProposal(_ id: UUID, food: CreateFoodRequest? = nil) async throws {
+        guard !saving.contains(id), let item = proposal(id), item.isOpen else { return }
+        let day = transcript.day
+        let session = self.session
+        let owner = userId
+        saving.insert(id)
+        defer { saving.remove(id) }
+        let result = try await api.confirmProposal(
+            item.proposal.id, ProposalConfirmRequest(meal: item.meal, date: day, food: food))
+        if session == self.session, transcript.day == day,
+            let index = transcript.messages.firstIndex(where: { $0.id == id })
+        {
+            transcript.messages[index].kind = .card(ChatCard(tool: result.write.tool, result: result.write.output))
+            save()
+        }
+        if owner == userId { await diary.applied([result.write.output]) }
+    }
+
+    // The photo a label food was read from: the newest one above its card.
+    func labelPhoto(for id: UUID) -> Data? {
+        guard let index = transcript.messages.firstIndex(where: { $0.id == id }) else { return nil }
+        return transcript.messages[..<index].last { $0.label != nil }.flatMap(photo(of:))
     }
 
     func dismissProposal(_ id: UUID) {
@@ -444,7 +496,7 @@ final class ChatModel {
         save()
     }
 
-    private func proposal(_ id: UUID) -> ChatProposal? {
+    func proposal(_ id: UUID) -> ChatProposal? {
         guard let message = transcript.messages.first(where: { $0.id == id }), case .proposal(let item) = message.kind
         else { return nil }
         return item
@@ -517,6 +569,7 @@ final class ChatModel {
     func startNewDayIfNeeded() {
         let now = today()
         guard transcript.day != now else { return }
+        photos.removeAll()
         transcript = ChatTranscript(day: now)
         save()
     }
@@ -525,6 +578,7 @@ final class ChatModel {
     func clear() {
         session += 1
         isSending = false
+        photos.removeAll()
         transcript = ChatTranscript(day: today())
         if let userId { defaults.removeObject(forKey: Self.storageKey(userId)) }
     }

@@ -135,7 +135,9 @@ struct ChatModelTests {
     ) -> (ChatModel, DiaryStore, LiveAPI, UserDefaults) {
         let (api, _, _) = StubURLProtocol.api { server.handle($0) }
         let diary = DiaryStore(api: api, toasts: ToastCenter(), today: today)
-        return (ChatModel(api: api, diary: diary, defaults: defaults, userId: "u1", now: now, today: today), diary, api, defaults)
+        return (ChatModel(
+            api: api, diary: diary, defaults: defaults,
+            photos: ChatPhotos(directory: URL.temporaryDirectory.appending(path: "chat-\(UUID().uuidString)")), userId: "u1", now: now, today: today), diary, api, defaults)
     }
 
     // MARK: Request
@@ -871,5 +873,91 @@ extension ChatModelTests {
 
         #expect(chat.messages.count == 2)
         guard case .proposal = chat.messages[1].kind else { Issue.record("Expected a proposal"); return }
+    }
+
+    // MARK: Label photos
+
+    private var labelJSON: [String: Any] {
+        [
+            "values_per": "100g", "serving": ["label": "1 slice", "size": 45, "unit": "g"],
+            "nutrients": ["energy_kcal": 221, "fat_g": NSNull(), "protein_g": 8.2, "carbohydrate_g": 38.4],
+            "check": [String](), "not_read": ["fat_g"],
+        ]
+    }
+
+    private func labelTurn() throws -> [String: Any] {
+        var json = try turnJSON(reply: "Check the fat.")
+        json["label"] = labelJSON
+        json["proposals"] = [[
+            "id": "6f1c2a52-6c34-4d0e-9a7e-2f6f4f1d9b11", "name": "Brown soda bread", "brand": NSNull(),
+            "serving_name": "2 slices", "serving_grams": 90, "kcal": 198.9, "protein_g": 7.38, "carbs_g": 34.56,
+            "fat_g": NSNull(), "source_url": NSNull(), "source_kind": "label", "meal": "lunch",
+            "label": ["reading": labelJSON, "amount": 90, "unit": "g", "serving_count": 2],
+        ] as [String: Any]]
+        return json
+    }
+
+    @Test func aPhotoGoesWithItsMessageAndItsLabelStaysInTheHistory() async throws {
+        let server = ChatServer()
+        server.answer(200, try labelTurn())
+        let (chat, _, _, _) = makeChat(server)
+        let photo = Data([0xFF, 0xD8, 0xFF, 0xE0])
+
+        await chat.send("", photo: photo)
+
+        #expect(server.turnBodies[0]["image"] as? String == photo.base64EncodedString())
+        #expect(server.turnBodies[0]["message"] as? String == "")
+        #expect(chat.photo(of: chat.messages[0]) == photo)
+        guard case .proposal(let item) = chat.messages[2].kind else { Issue.record("Expected a proposal"); return }
+        #expect(item.meal == .lunch)
+        #expect(item.proposal.servingText == "2 slices, 90 g")
+        #expect(item.proposal.label?.reading.notRead == [.fatG])
+        #expect(chat.labelPhoto(for: chat.messages[2].id) == photo)
+
+        server.answer(200, try turnJSON(reply: "Done."))
+        await chat.send("Make it 3 slices")
+        let history = server.turnBodies[1]["history"] as? [[String: Any]]
+        #expect(server.turnBodies[1]["image"] == nil)
+        #expect(history?.first?["content"] as? String == "Photo of a food label")
+        #expect((history?.first?["label"] as? [String: Any])?["not_read"] as? [String] == ["fat_g"])
+
+        let sent = chat.messages[0]
+        chat.clear()
+        #expect(chat.photo(of: sent) == nil)
+    }
+
+    @Test func aFailedPhotoMessageIsSentAgainWithItsPhoto() async throws {
+        let server = ChatServer()
+        server.answer(502, ["error": "assistant_unavailable"])
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Two slices", photo: Data([0xFF, 0xD8, 0xFF]))
+        server.answer(200, try labelTurn())
+
+        await chat.retry(chat.messages[0].id)
+
+        #expect(server.turnBodies.count == 2)
+        #expect(server.turnBodies[1]["image"] as? String == server.turnBodies[0]["image"] as? String)
+        #expect(chat.messages[0].state == .sent)
+    }
+
+    @Test func correctedValuesGoWithTheConfirm() async throws {
+        let server = ChatServer()
+        server.answer(200, try labelTurn())
+        server.answerConfirm(422, ["error": "confirm_failed"])
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Two slices", photo: Data([0xFF, 0xD8, 0xFF]))
+        let id = chat.messages[2].id
+        let food = CreateFoodRequest(name: "Soda bread", valuesPer: .per100g, nutrients: Nutrients(energyKcal: 221, fatG: 2.6))
+
+        await #expect(throws: APIError.self) { try await chat.confirmProposal(id, food: food) }
+        #expect(chat.proposal(id)?.isOpen == true)
+
+        server.answerConfirm(200, ["food_id": "f-1", "write": ["tool": "log_foods", "output": try fixtureObject("log-foods")]])
+        try await chat.confirmProposal(id, food: food)
+
+        let sent = server.confirmBodies[1]["food"] as? [String: Any]
+        #expect(sent?["name"] as? String == "Soda bread")
+        #expect((sent?["nutrients"] as? [String: Double])?["fat_g"] == 2.6)
+        guard case .card = chat.messages[2].kind else { Issue.record("Expected a write card"); return }
     }
 }

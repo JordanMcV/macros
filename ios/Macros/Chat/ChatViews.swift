@@ -176,15 +176,60 @@ struct ChoiceCard: View {
 struct ChatComposer: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    @Binding var photo: Data?
     let canSend: Bool
     let onSend: () -> Void
     let onSpeak: () -> Void
+    let onTakePhoto: () -> Void
+    let onChoosePhoto: () -> Void
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            TextField("Log food or ask about today", text: $text, axis: .vertical)
+        VStack(alignment: .leading, spacing: 4) {
+            if let photo { attachment(photo) }
+            field
+        }
+        .padding(6)
+        .frame(minHeight: 56)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
+    }
+
+    private func attachment(_ photo: Data) -> some View {
+        PhotoThumbnail(id: photo, label: "Photo to send") { photo }
+            .frame(width: 96, height: 72)
+            .clipShape(.rect(cornerRadius: 16))
+            .overlay(alignment: .topTrailing) {
+                Button { self.photo = nil } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .offset(x: 10, y: -10)
+                .accessibilityLabel("Remove photo")
+            }
+            .padding(.top, 6)
+            .padding(.leading, 8)
+    }
+
+    private var field: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            Menu {
+                Button("Take a photo", systemImage: "camera", action: onTakePhoto)
+                Button("Choose a photo", systemImage: "photo.on.rectangle", action: onChoosePhoto)
+            } label: {
+                Image(systemName: "camera")
+                    .font(.title3)
+                    .foregroundStyle(Color.tint)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .accessibilityLabel("Add a photo of a label")
+            TextField(photo == nil ? "Log food or ask about today" : "How much did you have?", text: $text, axis: .vertical)
                 .lineLimit(1...5)
                 .focused(focused)
                 .submitLabel(.send)
@@ -205,7 +250,8 @@ struct ChatComposer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Speak")
-            } else {
+            }
+            if !isEmpty || photo != nil {
                 Button(action: onSend) {
                     Image(systemName: "arrow.up")
                         .font(.body.weight(.semibold))
@@ -220,11 +266,6 @@ struct ChatComposer: View {
                 .accessibilityHint(canSend ? "" : "Waits for the reply to the last message")
             }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .frame(minHeight: 56)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
     }
 }
 
@@ -307,8 +348,9 @@ private struct Waveform: View {
     }
 }
 
-// A food the assistant read from a web page. The head names the source; nothing is saved until
-// Save and log. A macro the source does not give shows as "unknown", never as zero.
+// A food the assistant read from a web page or a label photo. The head names the source; nothing is
+// saved until Save and log. A macro the source does not give shows as "unknown", never as zero. A label
+// with values to check is saved from its form instead.
 struct ProposalCard: View {
     let item: ChatProposal
     let saving: Bool
@@ -316,13 +358,20 @@ struct ProposalCard: View {
     let onMeal: (Meal) -> Void
     let onSave: () -> Void
     let onDismiss: () -> Void
+    let onEdit: () -> Void
     @Environment(\.openURL) private var openURL
 
     private var proposal: AssistantProposal { item.proposal }
+    private var reading: LabelReading? { proposal.label?.reading }
+    private var toCheck: Int { reading?.toCheck ?? 0 }
+
+    private func needsCheck(_ key: NutrientKey) -> Bool {
+        reading.map { $0.check.contains(key) || $0.notRead.contains(key) } ?? false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            source
+            if reading == nil { source } else { labelSource }
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(proposal.name)
@@ -334,8 +383,13 @@ struct ProposalCard: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                ValueUnit(value: Format.kcal(proposal.kcal), unit: "kcal")
-                    .foregroundStyle(item.dismissed ? Color.secondary : Color.primary)
+                if let kcal = proposal.kcal {
+                    ValueUnit(value: Format.kcal(kcal), unit: "kcal")
+                        .foregroundStyle(
+                            item.dismissed ? Color.secondary : needsCheck(.energyKcal) ? Color.over : Color.primary)
+                } else {
+                    Text("check").foregroundStyle(Color.over)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 6)
@@ -343,9 +397,9 @@ struct ProposalCard: View {
             .accessibilityElement(children: .combine)
 
             HStack(alignment: .top, spacing: 8) {
-                macro("Protein", proposal.proteinG, color: .protein)
-                macro("Carbs", proposal.carbsG, color: .carbs)
-                macro("Fat", proposal.fatG, color: .fat)
+                macro("Protein", .proteinG, proposal.proteinG, color: .protein)
+                macro("Carbs", .carbohydrateG, proposal.carbsG, color: .carbs)
+                macro("Fat", .fatG, proposal.fatG, color: .fat)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -378,7 +432,7 @@ struct ProposalCard: View {
 
     private var source: some View {
         Button {
-            if let url = URL(string: proposal.sourceUrl), url.scheme == "https" { openURL(url) }
+            if let url = proposal.sourceUrl.flatMap(URL.init(string:)), url.scheme == "https" { openURL(url) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "doc.text")
@@ -404,6 +458,20 @@ struct ProposalCard: View {
         .accessibilityHint(proposal.sourceKind == .official ? "Official source" : "Not the official source")
     }
 
+    private var labelSource: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "list.bullet.rectangle.portrait")
+                .font(.subheadline)
+                .foregroundStyle(Color.tint)
+            Text("Label photo").font(.subheadline.weight(.semibold))
+            if toCheck > 0 { CheckBadge(text: Format.valuesToCheck(toCheck)) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+    }
+
     private var badge: some View {
         let official = proposal.sourceKind == .official
         let color = official ? Color.success : Color.over
@@ -416,7 +484,7 @@ struct ProposalCard: View {
             .fixedSize()
     }
 
-    private func macro(_ label: String, _ value: Double?, color: Color) -> some View {
+    private func macro(_ label: String, _ key: NutrientKey, _ value: Double?, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
@@ -424,13 +492,17 @@ struct ProposalCard: View {
             }
             if let value {
                 ValueUnit(value: Format.quantity(value), unit: "g")
+                    .foregroundStyle(needsCheck(key) ? Color.over : Color.primary)
             } else {
-                Text("unknown").font(.callout).foregroundStyle(.secondary)
+                Text(needsCheck(key) ? "check" : "unknown")
+                    .font(.callout)
+                    .foregroundStyle(needsCheck(key) ? Color.over : Color.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(value.map { "\(label) \(Format.quantity($0)) grams" } ?? "\(label) unknown")
+        .accessibilityLabel(
+            (value.map { "\(label) \(Format.quantity($0)) grams" } ?? "\(label) unknown") + (needsCheck(key) ? ", check" : ""))
     }
 
     private var mealRow: some View {
@@ -455,10 +527,13 @@ struct ProposalCard: View {
         .accessibilityLabel("Meal: \(item.meal.label). Change meal")
     }
 
+    // A label read in full can be corrected from the card.
+    private var edits: Bool { reading != nil && toCheck == 0 }
+
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button(action: onDismiss) {
-                Text("Not this")
+            Button(action: edits ? onEdit : onDismiss) {
+                Text(edits ? "Edit" : "Not this")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -466,12 +541,12 @@ struct ProposalCard: View {
             }
             .buttonStyle(.plain)
             .disabled(saving)
-            Button(action: onSave) {
+            Button(action: toCheck > 0 ? onEdit : onSave) {
                 Group {
                     if saving {
                         ProgressView().tint(.white)
                     } else {
-                        Text("Save and log").font(.subheadline.weight(.semibold))
+                        Text(toCheck > 0 ? "Check and save" : "Save and log").font(.subheadline.weight(.semibold))
                     }
                 }
                 .foregroundStyle(.white)
@@ -481,7 +556,8 @@ struct ProposalCard: View {
             .buttonStyle(.plain)
             .disabled(saving || !canAct)
             .opacity(canAct ? 1 : 0.5)
-            .accessibilityHint("Saves the food to your foods and logs one serving")
+            .accessibilityHint(
+                toCheck > 0 ? "Opens the food to check its values" : "Saves the food to your foods and logs it")
         }
         .padding(8)
     }

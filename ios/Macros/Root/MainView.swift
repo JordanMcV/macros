@@ -132,7 +132,7 @@ extension MainView {
         guard let screen = SampleScreen.current else { return }
         try? await Task.sleep(for: .milliseconds(600))
         switch screen {
-        case .addFood, .foodSheet, .meals, .scan, .quickAdd:
+        case .addFood, .foodSheet, .meals, .scan, .quickAdd, .scanLabel, .createFoodLabel, .labelNotRead:
             store.addTarget = AddTarget(date: store.todayDate, meal: .lunch)
         case .undo:
             app.toasts.show("Added Wholemeal bread, sliced pan to lunch.", action: .undo(operationId: "sample"))
@@ -151,6 +151,17 @@ extension MainView {
             tab = .chat
             await app.chat.send("Log a regular sweet popcorn from Cineworld")
             await app.chat.send("Log the Odeon medium sweet popcorn")
+        case .chatLabel:
+            app.chat.clear()
+            tab = .chat
+            await app.chat.send("Two slices of this brown soda bread for lunch", photo: SampleLabel.photo)
+        case .chatLabelCheck:
+            app.chat.clear()
+            tab = .chat
+            await app.chat.send("Three slices of this one", photo: SampleLabel.photo)
+        case .chatLabelPhoto:
+            app.chat.clear()
+            tab = .chat
         case .chatStates:
             app.chat.clear()
             tab = .chat

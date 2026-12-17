@@ -10,6 +10,8 @@ struct AssistantHistoryMessage: Codable, Hashable, Sendable {
     var content: String
     // On an assistant message: the diary writes of that reply, so "undo that" can name them.
     var operations: [AssistantOperation]?
+    // On a user message: what the server read from its photo, so a later message can still use it.
+    var label: LabelReading?
 }
 
 struct AssistantOperation: Codable, Hashable, Sendable {
@@ -28,6 +30,8 @@ struct AssistantTurnRequest: Encodable, Hashable, Sendable {
     var turnId: String
     var history: [AssistantHistoryMessage]
     var message: String
+    // A label photo as base64 JPEG.
+    var image: String?
 
     // The server counts UTF-16 code units. This cuts at a character boundary, so an emoji or an
     // accented letter is never split.
@@ -78,12 +82,21 @@ struct AssistantChoice: Codable, Hashable, Sendable {
     var food: Food?
 }
 
-// A food the assistant read from a web page, for the user to save and log with one tap. Values are
-// for one serving; a nil macro is one the source does not give, not zero.
+// A food the assistant read from a web page or a label photo, for the user to save and log with one tap. Values are
+// for the amount on the card; a nil macro is one the source does not give, not zero.
 struct AssistantProposal: Codable, Hashable, Sendable {
     enum SourceKind: String, Codable, Sendable {
         case official
         case thirdParty = "third_party"
+        case label
+    }
+
+    // The label's printed values, and the amount eaten in its unit.
+    struct Label: Codable, Hashable, Sendable {
+        var reading: LabelReading
+        var amount: Double
+        var unit: String
+        var servingCount: Double?
     }
 
     var id: String
@@ -91,30 +104,40 @@ struct AssistantProposal: Codable, Hashable, Sendable {
     var brand: String?
     var servingName: String
     var servingGrams: Double?
-    var kcal: Double
+    // nil only for a label whose energy could not be read.
+    var kcal: Double?
     var proteinG: Double?
     var carbsG: Double?
     var fatG: Double?
-    var sourceUrl: String
+    var sourceUrl: String?
     var sourceKind: SourceKind
+    // The meal the user named.
+    var meal: Meal?
+    var label: Label?
 
     // The host the card names, without "www.".
     var sourceHost: String {
+        guard let sourceUrl else { return "your photo" }
         let host = URL(string: sourceUrl)?.host() ?? sourceUrl
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     var servingText: String {
+        if let label {
+            let amount = "\(Format.quantity(label.amount)) \(label.unit)"
+            return servingName.filter { !$0.isWhitespace } == amount.filter { !$0.isWhitespace } ? amount : "\(servingName), \(amount)"
+        }
         guard let grams = servingGrams else { return servingName }
         return "\(servingName), \(Format.quantity(grams)) g"
     }
 }
 
-// POST /api/assistant/proposals/:id/confirm: saves the food as the card showed it and logs one
-// serving. Repeating it returns the first result.
+// POST /api/assistant/proposals/:id/confirm: saves the food as the card showed it, or a label food as
+// the user corrected it, and logs the amount on the card. Repeating it returns the first result.
 struct ProposalConfirmRequest: Encodable, Hashable, Sendable {
     var meal: Meal
     var date: IsoDate
+    var food: CreateFoodRequest?
 }
 
 struct ProposalConfirmResult: Decodable, Sendable {
@@ -128,6 +151,8 @@ struct AssistantTurn: Decodable, Sendable {
     var writes: [AssistantWrite]
     var choices: [AssistantChoice]
     var proposals: [AssistantProposal]
+    // What was read from the photo of this turn.
+    var label: LabelReading?
     var model: String?
     var stoppedAtStepLimit: Bool
     // The turn stopped early; `reply` is a fixed sentence and `writes` holds what was done.
@@ -135,19 +160,20 @@ struct AssistantTurn: Decodable, Sendable {
 
     init(
         reply: String, writes: [AssistantWrite], choices: [AssistantChoice] = [], proposals: [AssistantProposal] = [],
-        model: String?, stoppedAtStepLimit: Bool, incomplete: Bool = false
+        label: LabelReading? = nil, model: String?, stoppedAtStepLimit: Bool, incomplete: Bool = false
     ) {
         self.reply = reply
         self.writes = writes
         self.choices = choices
         self.proposals = proposals
+        self.label = label
         self.model = model
         self.stoppedAtStepLimit = stoppedAtStepLimit
         self.incomplete = incomplete
     }
 
     private enum CodingKeys: String, CodingKey {
-        case reply, writes, choices, proposals, model, stoppedAtStepLimit, incomplete
+        case reply, writes, choices, proposals, label, model, stoppedAtStepLimit, incomplete
     }
 
     init(from decoder: Decoder) throws {
@@ -156,6 +182,7 @@ struct AssistantTurn: Decodable, Sendable {
         writes = try container.decode([AssistantWrite].self, forKey: .writes)
         choices = try container.decodeIfPresent([AssistantChoice].self, forKey: .choices) ?? []
         proposals = try container.decodeIfPresent([AssistantProposal].self, forKey: .proposals) ?? []
+        label = try container.decodeIfPresent(LabelReading.self, forKey: .label)
         model = try container.decodeIfPresent(String.self, forKey: .model)
         stoppedAtStepLimit = try container.decode(Bool.self, forKey: .stoppedAtStepLimit)
         incomplete = try container.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false

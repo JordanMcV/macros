@@ -38,7 +38,7 @@
 	<key>MacrosKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared</string>
 	<key>NSCameraUsageDescription</key>
-	<string>macros uses the camera to scan food barcodes.</string>
+	<string>macros uses the camera to scan food barcodes and nutrition labels.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>macros reads active energy, resting energy, steps and weight, and shows them with your diary.</string>
 	<key>NSHealthUpdateUsageDescription</key>

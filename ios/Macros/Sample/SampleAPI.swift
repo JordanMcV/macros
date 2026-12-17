@@ -159,6 +159,22 @@ actor SampleAPI: MacrosAPI {
         let text = body.message.lowercased()
         try await Task.sleep(for: .seconds(text.contains("soup") ? 60 : 1.5))
         if text.contains("pizza") { throw APIError.offline }
+        if body.image != nil {
+            let reading = text.contains("three") ? SampleLabel.unclear : SampleLabel.reading
+            let count = text.contains("three") ? 3.0 : 2
+            let factor = count * 0.45
+            let proposal = AssistantProposal(
+                id: UUID().uuidString.lowercased(), name: "Brown soda bread", brand: nil,
+                servingName: text.contains("three") ? "3 slices" : "2 slices", servingGrams: count * 45,
+                kcal: reading.nutrients.energyKcal.map { $0 * factor }, proteinG: reading.nutrients.proteinG.map { $0 * factor },
+                carbsG: reading.nutrients.carbohydrateG.map { $0 * factor }, fatG: reading.nutrients.fatG.map { $0 * factor },
+                sourceUrl: nil, sourceKind: .label, meal: text.contains("lunch") ? .lunch : nil,
+                label: .init(reading: reading, amount: count * 45, unit: "g", servingCount: count))
+            sampleProposals[proposal.id] = proposal
+            return AssistantTurn(
+                reply: reading.toCheck > 0 ? "I could not read the fat clearly." : "Here is the food from the label.", writes: [],
+                proposals: [proposal], label: reading, model: "sample", stoppedAtStepLimit: false)
+        }
         if text.contains("popcorn") {
             let cineworld = text.contains("cineworld")
             let proposal = cineworld
@@ -218,9 +234,14 @@ actor SampleAPI: MacrosAPI {
         let result = try await quickAdd(
             QuickAddRequest(
                 date: body.date, meal: body.meal, label: "\(proposal.name) (\(proposal.servingName))",
-                energyKcal: proposal.kcal, proteinG: proposal.proteinG, carbohydrateG: proposal.carbsG,
+                energyKcal: proposal.kcal ?? 0, proteinG: proposal.proteinG, carbohydrateG: proposal.carbsG,
                 fatG: proposal.fatG))
         return ProposalConfirmResult(foodId: nil, write: AssistantWrite(tool: .quickAdd, output: result))
+    }
+
+    func readLabel(_ photo: Data) async throws -> LabelReading? {
+        try await Task.sleep(for: .seconds(1.5))
+        return SampleLabel.reading
     }
 
     func searchFoods(_ text: String) async throws -> [Food] {

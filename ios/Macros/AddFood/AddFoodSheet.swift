@@ -34,10 +34,18 @@ struct AddFoodSheet: View {
     @State private var selected: ListedFood?
     @State private var savedMeal: SavedMeal?
     @State private var quickAdding = false
-    @State private var creating = false
-    @State private var scanning = false
+    @State private var creating: NewFood?
+    @State private var scanMode: ScanView.Mode?
+    // The label photo just taken; its form opens once the camera has closed.
+    @State private var pendingLabel: LabelScan?
     @State private var scanned: String?
     let date: IsoDate
+
+    // The Create a food form to open, from a label photo or empty.
+    private struct NewFood: Identifiable {
+        let id = UUID()
+        var label: LabelScan?
+    }
 
     init(target: AddTarget) {
         date = target.date
@@ -76,7 +84,7 @@ struct AddFoodSheet: View {
                     Button("Close", systemImage: "xmark") { store.addTarget = nil }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Scan a barcode", systemImage: "barcode.viewfinder") { scanning = true }
+                    Button("Scan a barcode", systemImage: "barcode.viewfinder") { scanMode = .barcode }
                 }
             }
             .task(id: "\(tab.rawValue)|\(filter)") { await model.load(tab: tab, text: filter, api: store.api) }
@@ -95,16 +103,19 @@ struct AddFoodSheet: View {
             .sheet(isPresented: $quickAdding) {
                 QuickAddSheet(target: target) { store.addTarget = nil }
             }
-            .sheet(isPresented: $creating) {
-                CreateFoodSheet(target: target, barcode: scanned, fromScan: scanned != nil && model.loadedTerm == scanned) {
+            .sheet(item: $creating) { newFood in
+                CreateFoodSheet(
+                    target: target, barcode: scanned, fromScan: scanned != nil && model.loadedTerm == scanned,
+                    label: newFood.label
+                ) {
                     model.foodCreated()
                 } onLogged: {
                     store.addTarget = nil
                 }
             }
-            .fullScreenCover(isPresented: $scanning) {
-                ScanView(target: target) { result in
-                    scanning = false
+            .fullScreenCover(item: $scanMode, onDismiss: openPendingLabel) { mode in
+                ScanView(purpose: .addFood(target), mode: mode) { result in
+                    scanMode = nil
                     handleScan(result)
                 } onLogged: {
                     store.addTarget = nil
@@ -138,8 +149,8 @@ struct AddFoodSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Button("Scan again") { scanning = true }
-            Button("Create a food") { creating = true }
+            Button("Scan again") { scanMode = .barcode }
+            Button("Create a food") { creating = NewFood() }
         } else {
             FoodResults(model: model, tab: tab, filter: filter, items: items) { selected = $0 }
         }
@@ -180,7 +191,14 @@ struct AddFoodSheet: View {
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
             }
-            Button { creating = true } label: {
+            Button { scanMode = .label } label: {
+                HStack {
+                    Text("Scan a label")
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+            }
+            Button { creating = NewFood() } label: {
                 HStack {
                     Text("Create a food")
                     Spacer()
@@ -194,14 +212,22 @@ struct AddFoodSheet: View {
 
     private func handleScan(_ result: ScanView.Outcome) {
         switch result {
-        case .cancelled, .logged:
+        case .cancelled, .logged, .photo:
             break
+        case .label(let scan):
+            pendingLabel = scan
         case .barcode(let code, let foods):
             tab = .search
             text = code
             scanned = code
             model.setScanResults(code, foods)
         }
+    }
+
+    private func openPendingLabel() {
+        guard let pendingLabel else { return }
+        self.pendingLabel = nil
+        creating = NewFood(label: pendingLabel)
     }
 
     private func openSampleState() {
@@ -213,7 +239,12 @@ struct AddFoodSheet: View {
             selected = ListedFood(food: SampleData.foods[0], last: .serving(id: SampleData.foods[0].servings[0].servingId, count: 2))
         case .meals: tab = .meals
         case .quickAdd: quickAdding = true
-        case .scan: scanning = true
+        case .scan: scanMode = .barcode
+        case .scanLabel: scanMode = .label
+        case .createFoodLabel, .labelNotRead:
+            creating = NewFood(
+                label: LabelScan(
+                    photo: SampleLabel.photo, reading: SampleScreen.current == .labelNotRead ? nil : SampleLabel.unclear))
         default: break
         }
         #endif

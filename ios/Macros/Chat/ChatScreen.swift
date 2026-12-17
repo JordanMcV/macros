@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 // The Chat tab: log food or ask about today in words. Each diary write shows as a card with Undo.
@@ -6,6 +7,12 @@ struct ChatScreen: View {
     @Environment(DiaryStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var text = ""
+    @State private var photo: Data?
+    @State private var takingPhoto = false
+    @State private var choosingPhoto = false
+    @State private var picked: PhotosPickerItem?
+    @State private var photoError: String?
+    @State private var correcting: Correction?
     @State private var dictation = Dictation()
     @State private var vocabulary: [String] = []
     @State private var editing: EditTarget?
@@ -19,6 +26,14 @@ struct ChatScreen: View {
         var id: String { entry.entryId }
     }
 
+    // A label food whose values the user opened.
+    struct Correction: Identifiable {
+        var id: UUID
+        var proposal: AssistantProposal
+        var meal: Meal
+        var photo: Data?
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -30,10 +45,10 @@ struct ChatScreen: View {
                     Color.clear.containerRelativeFrame(.vertical)
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(chat.messages) { message in
-                            MessageView(message: message, onEdit: edit)
+                            MessageView(message: message, onEdit: edit, onCorrect: correct)
                         }
                         if chat.isSending {
-                            WorkingIndicator()
+                            WorkingIndicator(text: chat.isReadingPhoto ? "Reading the label" : "Looking up your foods")
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
@@ -61,6 +76,31 @@ struct ChatScreen: View {
             .sheet(item: $editing) { target in
                 EntryEditSheet(entry: target.entry, date: target.date)
             }
+            .sheet(item: $correcting) { target in
+                CreateFoodSheet(
+                    target: AddTarget(date: chat.day, meal: target.meal),
+                    label: LabelScan(photo: target.photo ?? Data(), reading: target.proposal.label?.reading),
+                    name: target.proposal.name, brand: target.proposal.brand,
+                    onSave: { food in try await chat.confirmProposal(target.id, food: food) })
+            }
+            .fullScreenCover(isPresented: $takingPhoto) {
+                ScanView(purpose: .takePhoto) { result in
+                    takingPhoto = false
+                    if case .photo(let data) = result { attach(data) }
+                }
+            }
+            .photosPicker(isPresented: $choosingPhoto, selection: $picked, matching: .images)
+            .onChange(of: picked) { _, item in
+                guard let item else { return }
+                picked = nil
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self).flatMap(LabelPhoto.jpeg(from:)) {
+                        attach(data)
+                    } else {
+                        photoError = "The photo could not be used."
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("New chat", systemImage: "square.and.pencil") { confirmingClear = true }
@@ -76,6 +116,7 @@ struct ChatScreen: View {
             takeFocusRequest()
             await loadVocabulary()
             #if DEBUG
+            if SampleScreen.current == .chatLabelPhoto { photo = SampleLabel.photo }
             if SampleScreen.current == .chatVoice {
                 dictation.showSample("Chicken curry with boiled rice for dinner, about a medium portion")
             }
@@ -110,18 +151,37 @@ struct ChatScreen: View {
                         .padding(.horizontal, 8)
                         .onTapGesture { dictation.dismissError() }
                 }
+                if let photoError {
+                    Text(photoError)
+                        .font(.footnote)
+                        .foregroundStyle(Color.destructive)
+                        .padding(.horizontal, 8)
+                        .onTapGesture { self.photoError = nil }
+                }
                 ChatComposer(
-                    text: $text, focused: $focused, canSend: !chat.isSending, onSend: sendText,
-                    onSpeak: startDictation)
+                    text: $text, focused: $focused, photo: $photo, canSend: !chat.isSending, onSend: sendText,
+                    onSpeak: startDictation, onTakePhoto: { takingPhoto = true }, onChoosePhoto: { choosingPhoto = true })
             }
         }
     }
 
     private func sendText() {
         let message = text
-        guard !chat.isSending, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let photo = photo
+        guard !chat.isSending, photo != nil || !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         text = ""
-        Task { await chat.send(message) }
+        self.photo = nil
+        Task { await chat.send(message, photo: photo) }
+    }
+
+    private func attach(_ data: Data) {
+        photoError = nil
+        photo = data
+        focused = true
+    }
+
+    private func correct(_ id: UUID, _ item: ChatProposal) {
+        correcting = Correction(id: id, proposal: item.proposal, meal: item.meal, photo: chat.labelPhoto(for: id))
     }
 
     private func startDictation() {
@@ -167,12 +227,13 @@ struct ChatScreen: View {
 private struct MessageView: View {
     let message: ChatMessage
     let onEdit: (Entry, ChatCard) -> Void
+    let onCorrect: (UUID, ChatProposal) -> Void
     @Environment(ChatModel.self) private var chat
 
     var body: some View {
         switch message.kind {
         case .user(let text):
-            UserBubble(text: text, failure: message.failure, isSending: chat.isSending) {
+            UserBubble(message: message, text: text, isSending: chat.isSending) {
                 Task { await chat.retry(message.id) }
             }
         case .reply(let text):
@@ -195,7 +256,8 @@ private struct MessageView: View {
                 item: item, saving: chat.saving.contains(message.id), canAct: !chat.isSending,
                 onMeal: { chat.setProposalMeal(message.id, $0) },
                 onSave: { Task { await chat.saveProposal(message.id) } },
-                onDismiss: { chat.dismissProposal(message.id) })
+                onDismiss: { chat.dismissProposal(message.id) },
+                onEdit: { onCorrect(message.id, item) })
         case .notice(let text):
             VStack(spacing: 10) {
                 SystemLine(text: text)
@@ -219,48 +281,66 @@ private struct MessageView: View {
 }
 
 private struct UserBubble: View {
+    let message: ChatMessage
     let text: String
-    let failure: SendFailure?
     let isSending: Bool
     let onRetry: () -> Void
+    @Environment(ChatModel.self) private var chat
+
+    private var failure: SendFailure? { message.failure }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack {
-                Spacer(minLength: 64)
-                Text(text)
-                    .font(.body)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        Color.tintFill,
-                        in: UnevenRoundedRectangle(
-                            topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
+            if message.hasPhoto == true {
+                PhotoThumbnail(id: message.id, label: "Photo you sent") { chat.photo(of: message) }
+                    .frame(width: 196, height: 132)
+                    .clipShape(.rect(cornerRadius: 20))
                     .opacity(failure == nil ? 1 : 0.6)
-                    .textSelection(.enabled)
             }
+            if !text.isEmpty { bubble }
             if let failure {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    HStack(spacing: 8) {
-                        Text(failure.text(at: context.date))
-                            .font(.footnote)
-                            .foregroundStyle(Color.destructive)
-                            .monospacedDigit()
-                        if failure.retryable {
-                            Button("Retry", action: onRetry)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.tint)
-                                .buttonStyle(.borderless)
-                                .disabled(isSending || !failure.canRetry(at: context.date))
-                        }
-                    }
-                }
-                .padding(.horizontal, 4)
-                if let notice = failure.notice {
-                    SystemLine(text: notice).padding(.top, 6)
+                failureLine(failure)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var bubble: some View {
+        HStack {
+            Spacer(minLength: 64)
+            Text(text)
+                .font(.body)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    Color.tintFill,
+                    in: UnevenRoundedRectangle(
+                        topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20))
+                .opacity(failure == nil ? 1 : 0.6)
+                .textSelection(.enabled)
+        }
+    }
+
+    @ViewBuilder private func failureLine(_ failure: SendFailure) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 8) {
+                Text(failure.text(at: context.date))
+                    .font(.footnote)
+                    .foregroundStyle(Color.destructive)
+                    .monospacedDigit()
+                if failure.retryable {
+                    Button("Retry", action: onRetry)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.tint)
+                        .buttonStyle(.borderless)
+                        .disabled(isSending || !failure.canRetry(at: context.date))
                 }
             }
+        }
+        .padding(.horizontal, 4)
+        if let notice = failure.notice {
+            SystemLine(text: notice).padding(.top, 6)
         }
     }
 }
@@ -278,10 +358,12 @@ private struct SystemLine: View {
 }
 
 private struct WorkingIndicator: View {
+    let text: String
+
     var body: some View {
         HStack(spacing: 10) {
             PulsingDots()
-            Text("Looking up your foods")
+            Text(text)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }

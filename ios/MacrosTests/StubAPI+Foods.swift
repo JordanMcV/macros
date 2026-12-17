@@ -14,4 +14,5 @@ extension StubAPI {
     func confirmProposal(_ id: String, _ body: ProposalConfirmRequest) async throws -> ProposalConfirmResult {
         fatalError()
     }
+    func readLabel(_ photo: Data) async throws -> LabelReading? { fatalError() }
 }

@@ -7,11 +7,18 @@ struct CreateFoodSheet: View {
     var target: AddTarget?
     var barcode: String?
     var fromScan = false
+    var label: LabelScan?
+    var name: String?
+    var brand: String?
     var onCreated: () -> Void = {}
     var onLogged: () -> Void = {}
+    // Saves the form another way than creating the food only, and closes it: the chat also logs it.
+    var onSave: ((CreateFoodRequest) async throws -> Void)?
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var form = CreateFoodForm()
+    @State private var scan: LabelScan?
+    @State private var scanningLabel = false
     @State private var created: CreateFoodResult?
     @State private var adding = false
     @State private var sending = false
@@ -24,6 +31,8 @@ struct CreateFoodSheet: View {
             Group {
                 if let created {
                     createdList(created)
+                } else if let scan, scan.reading == nil {
+                    notRead
                 } else {
                     formList
                 }
@@ -38,8 +47,10 @@ struct CreateFoodSheet: View {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if created == nil {
-                        Button("Save", action: submit)
+                    if let scan, scan.reading == nil {
+                        EmptyView()
+                    } else if created == nil {
+                        Button(onSave == nil ? "Save" : "Save and log", action: submit)
                             .buttonStyle(.glassProminent)
                             .disabled(form.problem != nil || sending)
                     } else {
@@ -56,9 +67,23 @@ struct CreateFoodSheet: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: $scanningLabel) {
+            ScanView(purpose: .readLabel) { result in
+                scanningLabel = false
+                if case .label(let scan) = result { show(scan) }
+            }
+        }
         .interactiveDismissDisabled(created == nil && form.touched)
         .onAppear {
             if let barcode, form.barcode.isEmpty { form.barcode = barcode }
+            if let label {
+                if scan == nil {
+                    form.name = name ?? ""
+                    form.brand = brand ?? ""
+                    show(label)
+                }
+                return
+            }
             #if DEBUG
             if SampleScreen.current != nil { openSampleState(); return }
             #endif
@@ -66,11 +91,79 @@ struct CreateFoodSheet: View {
         }
     }
 
+    // MARK: Label
+
+    private func show(_ scan: LabelScan) {
+        self.scan = scan
+        if let reading = scan.reading { form.fill(from: reading) }
+    }
+
+    private var notRead: some View {
+        VStack(spacing: 8) {
+            Spacer()
+            Image(systemName: "list.bullet.rectangle.portrait")
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            Text("No nutrition table found").font(.title2.bold())
+            Text("Move closer, keep the pack flat, and avoid glare.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button { scanningLabel = true } label: {
+                Text("Scan again").font(.headline).frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.glassProminent)
+            .padding(.top, 16)
+            Button { scan = nil } label: {
+                Text("Type the values").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .foregroundStyle(Color.tint)
+            Spacer()
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func labelSection(_ scan: LabelScan) -> some View {
+        Section {
+            VStack(spacing: 0) {
+                if !scan.photo.isEmpty {
+                    PhotoThumbnail(id: scan.photo, label: "Label photo") { scan.photo }
+                        .frame(height: 212)
+                        .clipShape(.rect(cornerRadius: 22))
+                }
+                HStack {
+                    if !form.flags.isEmpty {
+                        Label(Format.valuesToCheck(form.flags.count), systemImage: "exclamationmark.triangle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.over)
+                    }
+                    Spacer()
+                    if onSave == nil {
+                        Button("Scan again") { scanningLabel = true }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.tint)
+                            .buttonStyle(.borderless)
+                    }
+                }
+                .frame(minHeight: form.flags.isEmpty && onSave != nil ? 0 : 44)
+                .padding(.horizontal, 4)
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+        }
+    }
+
     // MARK: Form
 
     private var formList: some View {
         List {
-            if fromScan, let barcode {
+            if let scan {
+                labelSection(scan)
+            } else if fromScan, let barcode {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: "barcode.viewfinder").foregroundStyle(Color.tint)
@@ -111,8 +204,8 @@ struct CreateFoodSheet: View {
                 ForEach(CreateFoodForm.fields, id: \.key) { field in
                     NumberRow(
                         label: Format.label(field.key), unit: Format.unit(field.key), prompt: "–",
-                        text: Binding(get: { form.values[field.key] ?? "" }, set: { form.values[field.key] = $0 }),
-                        indented: field.indented)
+                        text: Binding(get: { form.values[field.key] ?? "" }, set: { form.type($0, for: field.key) }),
+                        indented: field.indented, flag: form.flags[field.key])
                 }
             } header: {
                 Text("Nutrition per \(form.valuesPer == .serving ? "serving" : form.valuesPer.label)")
@@ -135,6 +228,19 @@ struct CreateFoodSheet: View {
         guard form.problem == nil else { return }
         sending = true
         error = nil
+        if let onSave {
+            let body = form.request()
+            Task {
+                defer { sending = false }
+                do {
+                    try await onSave(body)
+                    dismiss()
+                } catch {
+                    self.error = ErrorText.describe(error)
+                }
+            }
+            return
+        }
         let body = retry.request(for: form.request())
         Task {
             defer { sending = false }
@@ -229,6 +335,37 @@ struct CreateFoodForm: Equatable {
     var servingLabel = ""
     var servingSize = ""
     var values: [NutrientKey: String] = [:]
+    // What a label scan left for the user to look at. Typing the value clears it.
+    var flags: [NutrientKey: Flag] = [:]
+
+    enum Flag: String {
+        case check = "Check"
+        case notRead = "Not read"
+    }
+
+    mutating func type(_ text: String, for key: NutrientKey) {
+        guard text != values[key] ?? "" else { return }
+        values[key] = text
+        flags[key] = nil
+    }
+
+    // The label's values replace the ones in the form; a name or brand already typed stays.
+    mutating func fill(from reading: LabelReading) {
+        if name.isEmpty { name = String((reading.name ?? "").prefix(200)) }
+        if brand.isEmpty { brand = String((reading.brand ?? "").prefix(100)) }
+        valuesPer = reading.valuesPer
+        servingLabel = reading.serving?.label ?? ""
+        servingSize = reading.serving.map { Self.text($0.size) } ?? ""
+        values = [:]
+        flags = [:]
+        for field in Self.fields { values[field.key] = reading.nutrients[field.key].map(Self.text) }
+        for key in reading.check { flags[key] = .check }
+        for key in reading.notRead { flags[key] = .notRead }
+    }
+
+    private static func text(_ value: Double) -> String {
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(Locale(identifier: "en_GB")))
+    }
 
     var servingUnit: String { valuesPer == .per100ml ? "ml" : "g" }
 
@@ -316,12 +453,14 @@ private struct NumberRow: View {
     let prompt: String
     @Binding var text: String
     var indented = false
+    var flag: CreateFoodForm.Flag?
 
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
                 .foregroundStyle(indented ? .secondary : .primary)
                 .padding(.leading, indented ? 16 : 0)
+            if let flag { CheckBadge(text: flag.rawValue) }
             Spacer()
             TextField(prompt, text: $text)
                 .keyboardType(.decimalPad)
