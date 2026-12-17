@@ -162,9 +162,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  read-excel-file@9.3.12>worker-f: 0.1.20
-
 importers:
 
   .:

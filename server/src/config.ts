@@ -86,8 +86,8 @@ const configSchema = z
     BETTER_AUTH_SECRET: z.string().min(32),
     ALERT_WEBHOOK_URL: alertWebhookUrl,
     TZ: timeZone,
-    // Required, with no default, so a missing value fails closed (SDD 8.4). Option A sets the
-    // sidecar's fixed address; option B shares its namespace, so the peer is loopback.
+    // Required, with no default, so a missing value fails closed. Compose sets the sidecar's fixed
+    // address.
     TRUSTED_PROXY_IP: ip,
     CIMD_CLIENT_IDS: z
       .string()

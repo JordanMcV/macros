@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -186,6 +187,13 @@ describe("deploy/restore-test.sh", () => {
     expect(result.stdout).not.toContain("PASS");
   });
 
+  it.each([[[]], [["--keep"]]])("refuses to run without a dump file: %j", (args) => {
+    const result = run(script, args);
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain("usage:");
+    expect(result.calls).toEqual([]);
+  });
+
   it("fails when the revocation SQL is incomplete", () => {
     // A copy of deploy/ whose revocation only moves the epoch.
     const copy = join(temp(), "deploy");
@@ -220,12 +228,14 @@ describe("deploy/restore-test.sh", () => {
   });
 });
 
-describe("deploy/backup/macros-backup-items.sh", () => {
-  const items = join(repo, "deploy/backup/macros-backup-items.sh");
-  // The items run inside backup.sh's try, within an if, where errexit is off. This harness does the same.
+describe("deploy/backup.sh", () => {
+  const items = join(repo, "deploy/backup.sh");
+  // main runs each item within an if, where errexit is off. This harness sources the script, which
+  // does not run main, and does the same with one item.
   const harness = (item: string, nas: string, stubs: string) => `
     set -euo pipefail
-    NAS_ROOT="${nas}"; STAGE="${nas}/stage"; PROFILE=host; DATE=2026-11-01; DAILY_KEEP=7; WEEKLY_KEEP=4
+    BACKUP_DIR="${nas}"; MACROS_DATA_DIR="\${MACROS_DATA_DIR-${nas}/data}"
+    DATE=2026-11-01; DAILY_KEEP=7; WEEKLY_KEEP=4
     DOW="\${DOW:-3}"
     log() { printf '%s\\n' "$*"; }
     source "${items}"
@@ -238,8 +248,8 @@ describe("deploy/backup/macros-backup-items.sh", () => {
   function backup(env: Record<string, string> = {}, stubs = "", nas = temp()) {
     return { ...spawnSync("bash", ["-c", harness("backup_macros_db", nas, stubs)], options(nas, env)), nas };
   }
-  const daily = (nas: string) => join(nas, "host/macros-db/daily");
-  const weekly = (nas: string) => join(nas, "host/macros-db/weekly");
+  const daily = (nas: string) => join(nas, "macros-db/daily");
+  const weekly = (nas: string) => join(nas, "macros-db/weekly");
   const partials = (nas: string) =>
     [...readdirSync(daily(nas)), ...readdirSync(weekly(nas))].filter((name) => name.includes(".partial"));
   function oldDumps(nas: string, days: number) {
@@ -381,15 +391,37 @@ describe("deploy/backup/macros-backup-items.sh", () => {
 
   describe("the Tailscale state", () => {
     const copied = 'root_copy() { mkdir -p "$2" && echo state > "$2/tailscaled.state"; }';
-    const tailscale = (stubs: string, existing = false) => {
-      const nas = temp();
-      mkdirSync(join(nas, existing ? "stage/macros-tailscale" : "stage"), { recursive: true });
-      return spawnSync("bash", ["-c", harness("backup_macros_tailscale", nas, stubs)], options(nas, {}))
+    const tailscale = (stubs: string, existing = false, nas = temp(), env: Record<string, string> = {}) => {
+      if (existing) mkdirSync(join(nas, "macros-tailscale.new"), { recursive: true });
+      return spawnSync("bash", ["-c", harness("backup_macros_tailscale", nas, stubs)], options(nas, env))
         .stdout;
     };
 
-    it("passes when the staged copy belongs to this user", () => {
-      expect(tailscale(copied)).toContain("RESULT=ok");
+    it("passes when the staged copy belongs to this user, and replaces the copy of the run before", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale"));
+      writeFileSync(join(nas, "macros-tailscale/stale.txt"), "from the run before");
+      const from = 'root_copy() { echo "FROM=$1"; mkdir -p "$2" && echo state > "$2/tailscaled.state"; }';
+      expect(tailscale(from, false, nas)).toContain(`FROM=${nas}/data/tailscale\nRESULT=ok`);
+      expect(readdirSync(join(nas, "macros-tailscale"))).toEqual(["tailscaled.state"]);
+      expect(existsSync(join(nas, "macros-tailscale.new"))).toBe(false);
+    });
+
+    it("fails, without copying, when MACROS_DATA_DIR is not set", () => {
+      const out = tailscale("root_copy() { echo COPIED; }", false, temp(), { MACROS_DATA_DIR: "" });
+      expect(out).toContain("RESULT=failed");
+      expect(out).toContain("set MACROS_DATA_DIR");
+      expect(out).not.toContain("COPIED");
+    });
+
+    it("keeps the copy of the run before when the new copy fails its checks", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale"));
+      writeFileSync(join(nas, "macros-tailscale/tailscaled.state"), "good");
+      expect(tailscale('root_copy() { mkdir -p "$2" && : > "$2/tailscaled.state"; }', false, nas)).toContain(
+        "RESULT=failed",
+      );
+      expect(readFileSync(join(nas, "macros-tailscale/tailscaled.state"), "utf8")).toBe("good");
     });
 
     it("fails when root_copy fails", () => {
@@ -420,5 +452,26 @@ describe("deploy/backup/macros-backup-items.sh", () => {
       expect(out).toContain("already exists");
       expect(out).not.toContain("COPIED");
     });
+  });
+});
+
+describe("deploy/backup.sh, run as a command", () => {
+  const script = join(repo, "deploy/backup.sh");
+
+  it.each([[[]], [["--help"]], [["a", "b"]]])("prints its usage for the arguments %j", (args) => {
+    const result = run(script, args);
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain("usage:");
+    expect(result.calls).toEqual([]);
+  });
+
+  it("writes the dump, reports the Tailscale state it could not copy, and exits non-zero", () => {
+    const target = temp();
+    const result = run(script, [target], { MACROS_DATA_DIR: "" });
+    expect(result.stdout).toContain("ok      backup_macros_db");
+    expect(result.stdout).toContain("FAILED  backup_macros_tailscale");
+    expect(result.stdout).toContain("ERROR: 1 item(s) failed");
+    expect(result.status).toBe(1);
+    expect(readdirSync(join(target, "macros-db/daily"))).toHaveLength(1);
   });
 });

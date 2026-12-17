@@ -10,26 +10,26 @@ const deploy = fileURLToPath(new URL("../../deploy", import.meta.url));
 const config = (name: string) => JSON.parse(readFileSync(join(deploy, "tailscale", name), "utf8"));
 
 describe("the Serve configs", () => {
-  it.each([
-    ["serve-tailnet.json", "http://server"],
-    ["option-b-tailnet.json", "http://127.0.0.1"],
-  ])("%s serves the one listener on 443 on the tailnet and has no AllowFunnel anywhere", (name, target) => {
-    const text = readFileSync(join(deploy, "tailscale", name), "utf8");
-    expect(text).not.toMatch(/funnel/i);
-    expect(config(name)).toEqual({
-      TCP: { "443": { HTTPS: true } },
-      Web: { "${TS_CERT_DOMAIN}:443": { Handlers: { "/": { Proxy: `${target}:3001` } } } },
-    });
-  });
+  it.each([["serve-tailnet.json", "http://server"]])(
+    "%s serves the one listener on 443 on the tailnet and has no AllowFunnel anywhere",
+    (name, target) => {
+      const text = readFileSync(join(deploy, "tailscale", name), "utf8");
+      expect(text).not.toMatch(/funnel/i);
+      expect(config(name)).toEqual({
+        TCP: { "443": { HTTPS: true } },
+        Web: { "${TS_CERT_DOMAIN}:443": { Handlers: { "/": { Proxy: `${target}:3001` } } } },
+      });
+    },
+  );
 
-  it.each([
-    ["serve-funnel.json", "serve-tailnet.json"],
-    ["option-b-funnel.json", "option-b-tailnet.json"],
-  ])("%s differs from %s only by Funnel on 443", (funnel, tailnet) => {
-    const { AllowFunnel, ...rest } = config(funnel);
-    expect(AllowFunnel).toEqual({ "${TS_CERT_DOMAIN}:443": true });
-    expect(rest).toEqual(config(tailnet));
-  });
+  it.each([["serve-funnel.json", "serve-tailnet.json"]])(
+    "%s differs from %s only by Funnel on 443",
+    (funnel, tailnet) => {
+      const { AllowFunnel, ...rest } = config(funnel);
+      expect(AllowFunnel).toEqual({ "${TS_CERT_DOMAIN}:443": true });
+      expect(rest).toEqual(config(tailnet));
+    },
+  );
 });
 
 // The sidecar's entrypoint, run with sh and, when Docker is up, inside the pinned sidecar image.
@@ -93,9 +93,6 @@ describe.each(runners)("start-sidecar.sh with %s", (_label, run) => {
     ["serve", "", "serve-tailnet.json"],
     ["serve", "tailnet", "serve-tailnet.json"],
     ["serve", "funnel", "serve-funnel.json"],
-    ["option-b", undefined, "option-b-tailnet.json"],
-    ["option-b", "tailnet", "option-b-tailnet.json"],
-    ["option-b", "funnel", "option-b-funnel.json"],
   ])("%s with MACROS_EXPOSURE=%j exports %s and runs containerboot", (prefix, exposure, file) => {
     const result = start(prefix, exposure);
     expect(result.status, result.stdout).toBe(0);
@@ -119,7 +116,7 @@ describe.each(runners)("start-sidecar.sh with %s", (_label, run) => {
     expect(exported(result.stdout)).toBeUndefined();
   });
 
-  runIf.each(["", "option-a", "../serve", "serve-funnel"])("refuses the layout %j", (prefix) => {
+  runIf.each(["", "option-a", "option-b", "../serve", "serve-funnel"])("refuses the layout %j", (prefix) => {
     const result = start(prefix, "tailnet");
     expect(result.status).toBe(1);
     expect(exported(result.stdout)).toBeUndefined();
@@ -144,7 +141,7 @@ describe.each(runners)("start-sidecar.sh with %s", (_label, run) => {
   });
 });
 
-// The resolved stack, as Komodo would deploy it. compose config reads the files only.
+// The resolved stack, as compose would deploy it. compose config reads the files only.
 describe.skipIf(!hasDocker)("docker compose config", () => {
   const STACK_ENV = {
     POSTGRES_PASSWORD: "config-check",
@@ -154,14 +151,16 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     RP_ID: "macros.example.ts.net",
     BETTER_AUTH_SECRET: "config-check-config-check-config-check",
     TS_AUTHKEY: "config-check",
+    MACROS_DATA_DIR: "/srv/macros",
   };
   type Service = {
     entrypoint?: string[];
-    environment?: Record<string, string>;
+    environment?: Record<string, string | null>;
+    volumes?: { source?: string; target?: string }[];
     depends_on?: Record<string, { condition?: string }>;
   };
 
-  function resolved(files: string[], exposure?: string, without: string[] = [], extra = {}) {
+  function compose(exposure?: string, without: string[] = [], extra = {}) {
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
@@ -176,23 +175,26 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
         "compose",
         "--project-name",
         "macros",
-        ...files.flatMap((file) => ["-f", join(deploy, file)]),
+        "-f",
+        join(deploy, "compose.yaml"),
         "config",
         "--format",
         "json",
       ],
       { env, encoding: "utf8" },
     );
+    return result;
+  }
+  function resolved(exposure?: string, without: string[] = [], extra = {}) {
+    const result = compose(exposure, without, extra);
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout) as { services: Record<string, Service> };
   }
 
-  it.each([
-    ["option A", ["compose.yaml"], "serve"],
-    ["option B", ["compose.yaml", "compose.option-b.yaml"], "option-b"],
-  ])("%s starts the sidecar through the wrapper, behind the deploy-time check", (_label, files, prefix) => {
+  it("starts the sidecar through the wrapper, behind the deploy-time check", () => {
+    const prefix = "serve";
     for (const exposure of [undefined, "", "tailnet", "funnel", "Funnel"]) {
-      const { services } = resolved(files, exposure);
+      const { services } = resolved(exposure);
       const sidecar = services.tailscale;
       expect(sidecar?.entrypoint).toEqual(["sh", "/config/start-sidecar.sh", prefix]);
       // The wrapper owns TS_SERVE_CONFIG; compose must not set it.
@@ -213,9 +215,38 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
   });
 
   it("deploys without ALERT_WEBHOOK_URL, which the app then reads as unset", () => {
-    const { services } = resolved(["compose.yaml"], undefined, ["ALERT_WEBHOOK_URL"]);
+    const { services } = resolved(undefined, ["ALERT_WEBHOOK_URL"]);
     for (const name of ["server", "worker", "migrate"]) {
       expect(services[name]?.environment?.ALERT_WEBHOOK_URL, name).toBe("");
     }
+  });
+
+  it("keeps the database and the sidecar state under MACROS_DATA_DIR, and refuses to deploy without it", () => {
+    const { services } = resolved();
+    expect(services.postgres?.volumes?.map((volume) => volume.source)).toEqual(["/srv/macros/postgres"]);
+    expect(services.tailscale?.volumes?.map((volume) => volume.source)).toContain("/srv/macros/tailscale");
+    const missing = compose(undefined, ["MACROS_DATA_DIR"]);
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("set MACROS_DATA_DIR");
+  });
+
+  it("deploys without TS_AUTHKEY, for a node that has already registered", () => {
+    expect(resolved(undefined, ["TS_AUTHKEY"]).services.tailscale?.environment?.TS_AUTHKEY).toBe("");
+  });
+
+  it("builds for the host's own platform", () => {
+    const { services } = resolved() as unknown as { services: Record<string, { platform?: string }> };
+    for (const name of ["server", "worker", "migrate"])
+      expect(services[name]?.platform, name).toBeUndefined();
+  });
+
+  it("passes an assistant setting to the server only when it is set", () => {
+    expect(resolved().services.server?.environment?.ASSISTANT_MODEL ?? null).toBeNull();
+    const set = resolved(undefined, [], { ASSISTANT_MODEL: "example/model", ASSISTANT_WEB: "off" });
+    expect(set.services.server?.environment).toMatchObject({
+      ASSISTANT_MODEL: "example/model",
+      ASSISTANT_WEB: "off",
+    });
+    expect(set.services.worker?.environment).not.toHaveProperty("ASSISTANT_MODEL");
   });
 });

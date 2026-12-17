@@ -24,9 +24,7 @@ describe("consent page", () => {
 
     expect(await screen.findByRole("heading", { name: "Connect Claude to your diary" })).toBeInTheDocument();
     expect(fetch.calls[0]?.url).toBe(`/api/consent?${QUERY}`);
-    expect(
-      screen.getByText("Signed in as Sam. Check the details before you approve."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Signed in as Sam. Check the details before you approve.")).toBeInTheDocument();
     const details = screen.getAllByRole("definition")[0]?.closest("dl");
     expect(details).toHaveTextContent("AppClaude");
     expect(details).toHaveTextContent("Published byclaude.ai");

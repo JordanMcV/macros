@@ -1,12 +1,13 @@
-# Komodo stack "macros" on host. Option A (SDD 6, chosen in M0): the sidecar proxies :443 to
-# http://server:3001 over the internal `edge` network. Admin work uses the macros CLI in the server
-# container; there is no admin listener. No application port is published on the host. compose.option-b.yaml is the
-# fallback.
+# The macros stack. The Tailscale sidecar proxies :443 to http://server:3001 over the internal `edge`
+# network. Admin work uses the macros CLI in the server container; there is no admin listener. No
+# application port is published on the host. docs/setup.md has the steps.
+#
+# MACROS_DATA_DIR is a host directory that holds postgres/ and tailscale/. Back both up.
 #
 # MACROS_EXPOSURE selects the Serve config: unset or "tailnet" serves port 443 on the tailnet only
 # (serve-tailnet.json, no AllowFunnel); "funnel" also opens :443 to the internet (serve-funnel.json).
 # The sidecar's entrypoint, tailscale/start-sidecar.sh, checks the value on every start and refuses
-# any other; exposure-check runs the same check once per deploy. Rollout phases in docs/runbook.md.
+# any other; exposure-check runs the same check once per deploy. See docs/runbook.md, "Exposure".
 name: macros
 
 x-app: &app
@@ -14,7 +15,6 @@ x-app: &app
     context: ..
     dockerfile: Dockerfile
   image: macros:local
-  platform: linux/arm64
   environment: &app-env
     DATABASE_URL: postgres://macros:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/macros
     TZ: ${TZ:?set TZ}
@@ -29,7 +29,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: macros
     volumes:
-      - /home/user/data/macros/postgres:/var/lib/postgresql/data
+      - ${MACROS_DATA_DIR:?set MACROS_DATA_DIR}/postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U macros -d macros"]
       interval: 5s
@@ -61,6 +61,14 @@ services:
       OFF_USER_AGENT_CONTACT: ${OFF_USER_AGENT_CONTACT:-}
       # Turns on the in-app chat. Empty answers 503 assistant_disabled.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Optional assistant settings. A key with no value passes the variable through only when it is
+      # set, so the server's defaults apply otherwise. Do not set one to an empty value.
+      ASSISTANT_BASE_URL:
+      ASSISTANT_MODEL:
+      ASSISTANT_FALLBACK_MODELS:
+      ASSISTANT_WEB:
+      ASSISTANT_LOOKUP_TURN_USD:
+      ASSISTANT_LOOKUP_DAILY_USD:
     networks:
       default: {}
       edge: {}
@@ -108,7 +116,9 @@ services:
     # Checks MACROS_EXPOSURE, sets TS_SERVE_CONFIG, then runs the image's containerboot.
     entrypoint: ["sh", "/config/start-sidecar.sh", "serve"]
     environment:
-      TS_AUTHKEY: ${TS_AUTHKEY:?set TS_AUTHKEY}
+      # Needed for the first start only. The node keeps its identity in the state directory, and
+      # TS_AUTH_ONCE stops a later start from using the key again.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_AUTH_ONCE: "true"
       TS_HOSTNAME: macros
       TS_EXTRA_ARGS: --advertise-tags=tag:macros
@@ -119,7 +129,7 @@ services:
       TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
     volumes:
       # Losing this state renames the node and breaks every passkey (SDD 7). It is backed up.
-      - /home/user/data/macros/tailscale:/var/lib/tailscale
+      - ${MACROS_DATA_DIR:?set MACROS_DATA_DIR}/tailscale:/var/lib/tailscale
       # Mount the directory, not the file: containerboot watches the parent directory.
       - ./tailscale:/config:ro
     networks:

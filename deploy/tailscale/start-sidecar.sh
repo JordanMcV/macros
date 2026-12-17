@@ -2,7 +2,7 @@
 # Entrypoint of the Tailscale sidecar (compose.yaml). It runs on every start, including
 # `up --no-deps` and restarts by Docker, so the exposure check cannot be skipped:
 #
-#   start-sidecar.sh <serve | option-b> [--check]
+#   start-sidecar.sh serve [--check]
 #
 # MACROS_EXPOSURE must be exactly "tailnet" or "funnel"; unset or empty means tailnet. The selected
 # Serve config must exist. The script exports TS_SERVE_CONFIG itself and then runs containerboot, the
@@ -19,8 +19,8 @@ fail() {
 
 prefix="${1:-}"
 case "${prefix}" in
-  serve | option-b) ;;
-  *) fail "unknown layout '${prefix}'; use serve or option-b" ;;
+  serve) ;;
+  *) fail "unknown layout '${prefix}'; use serve" ;;
 esac
 
 exposure="${MACROS_EXPOSURE:-tailnet}"

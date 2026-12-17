@@ -1,26 +1,32 @@
-# shellcheck shell=bash
-# shellcheck disable=SC2154  # STAGE, NAS_ROOT, PROFILE, DATE, DOW, DAILY_KEEP, WEEKLY_KEEP come from backup.sh.
+#!/usr/bin/env bash
 #
-# macros items for host-stacks/scripts/backup/backup.sh (plan step 1.13, SDD 15).
+# Backs up a macros deployment: the database, and the Tailscale node state.
 #
-# This is not run on its own. Paste the functions below into backup.sh after backup_other_app,
-# and add these two lines at the end of backup_host():
+#   MACROS_DATA_DIR=/srv/macros deploy/backup.sh <target-directory>
 #
-#   try "macros postgres"  backup_macros_db
-#   try "macros tailscale" backup_macros_tailscale
+# It writes into the target directory:
 #
-# The steps, with commands, are in docs/runbook.md ("Backups and the restore test").
+#   macros-db/daily/YYYY-MM-DD.dump     pg_dump -Fc of the database, DAILY_KEEP kept (default 7)
+#   macros-db/weekly/YYYY-MM-DD.dump    Sunday's dump, WEEKLY_KEEP kept (default 4)
+#   macros-tailscale/                   a copy of ${MACROS_DATA_DIR}/tailscale, replaced on each run
+#
+# Both are secrets. The dump holds every diary and every sign-in record. The node state is enough to
+# act as the macros node on your tailnet. Keep the target directory on another machine, readable by
+# you only, and encrypt it if the storage is not yours.
+#
+# The state directory belongs to root, so the copy uses sudo. Run the script from cron as a user who
+# may run docker and sudo without a password. It exits non-zero when an item fails. Check a dump
+# with deploy/restore-test.sh (docs/restore-test.md).
+#
+# The tests source this file to call one function at a time, so every function checks its own
+# commands and returns non-zero on a failure.
 
-# The Komodo stack is "macros", so compose names the database container macros-postgres-1.
-# Check it after the first deploy:  docker ps --filter name=postgres --format '{{.Names}}'
+# Compose names the database container after the project, which is "macros" in deploy/compose.yaml.
+# Check it with:  docker ps --filter name=postgres --format '{{.Names}}'
 MACROS_PG_CONTAINER="${MACROS_PG_CONTAINER:-macros-postgres-1}"
 
-# pg_dump -Fc from inside the postgres container, streamed straight to the NAS. Unlike every
-# other item it is never staged in /dev/shm: once M3 imports Open Food Facts the dump is far larger
-# than tmpfs should hold. It lands beside the nightly tarballs rather than inside them:
-#
-#   backups/host/macros-db/daily/YYYY-MM-DD.dump     7 kept
-#   backups/host/macros-db/weekly/YYYY-MM-DD.dump    4 kept, written on Sundays
+# pg_dump -Fc from inside the postgres container, streamed straight to the target directory. With
+# the Open Food Facts data the dump is large, so it is never staged in memory or in /tmp.
 #
 # The dump is written to a unique temporary name (mktemp, beside the target) and renamed only after
 # pg_restore decodes all of it, so a truncated file never takes the place of a good one in the
@@ -33,12 +39,12 @@ MACROS_PG_CONTAINER="${MACROS_PG_CONTAINER:-macros-postgres-1}"
 # seconds fails. Temporary files are removed on every exit path; any left by a killed run are
 # removed by the next run once they are a day old.
 #
-# backup.sh calls items through try, inside an if, where errexit does not apply. Every command here
-# therefore checks its own status and returns non-zero, so a failed step can never log "ok".
+# main calls each item inside an if, where errexit does not apply. Every command here therefore
+# checks its own status and returns non-zero, so a failed step can never log "ok".
 MACROS_LOCK_WAIT="${MACROS_LOCK_WAIT:-600}"
 
 backup_macros_db() {
-  local dir="${NAS_ROOT}/${PROFILE}/macros-db"
+  local dir="${BACKUP_DIR}/macros-db"
   mkdir -p "${dir}/daily" "${dir}/weekly" || return 1
   # A subshell, so the lock, the cleanup trap, and the list of temporary files end with it.
   (
@@ -108,8 +114,7 @@ publish_macros_dump() {
   prune_macros_dumps "${dir}/weekly" "${WEEKLY_KEEP}" || return 1
 }
 
-# prune() in backup.sh only matches *.tar.gz, so the dumps get their own copy of it. The listing is
-# taken and checked before anything is deleted, and a failed delete fails the item. Only regular
+# The listing is taken and checked before anything is deleted, and a failed delete fails the item. Only regular
 # files named like this script's own dumps count, so no other name, and no name with a newline in
 # it, can reach the count or the delete.
 prune_macros_dumps() {
@@ -132,23 +137,32 @@ prune_macros_dumps() {
 
 # The sidecar's tailscaled state: node "macros", its tailnet identity and its certificate. Losing
 # it means a new node, which Tailscale names macros-1 if the old one still exists, and that changes
-# the passkey RP ID and breaks every enrolled passkey (SDD 7). It is small and goes into the nightly
-# tarball like the host's own tailscaled.state. Treat it as a secret: it is enough to impersonate
-# the node on the tailnet and to serve the Funnel hostname.
+# the passkey RP ID and breaks every enrolled passkey. Treat the copy as a secret: it is enough to
+# impersonate the node on the tailnet and to serve the Funnel hostname.
 #
-# root_copy does not check its sudo chown. A copy still owned by root would make the nightly tar
-# fail or skip it, so the item checks that everything it staged belongs to this user. The node
-# identity is tailscaled.state; a copy without a readable, non-empty one is not a backup. cp -r
-# copies into an existing destination as a subdirectory, which would keep a stale state file at the
-# checked path, so an existing destination (left by a killed run) fails the item.
+# The copy is staged in macros-tailscale.new and replaces macros-tailscale only after the checks. A
+# copy still owned by root could not be read by a later sync of the target directory, so the item
+# checks that everything it staged belongs to this user. The node identity is tailscaled.state; a
+# copy without a readable, non-empty one is not a backup. cp -r copies into an existing destination
+# as a subdirectory, which would keep a stale state file at the checked path, so an existing staging
+# directory (left by a killed run) fails the item.
+root_copy() {
+  sudo cp -r "$1" "$2" && sudo chown -R "$(id -u):$(id -g)" "$2"
+}
+
 backup_macros_tailscale() {
-  local dest="${STAGE}/macros-tailscale"
+  local final="${BACKUP_DIR}/macros-tailscale"
+  local dest="${final}.new"
   local foreign
+  if [ -z "${MACROS_DATA_DIR:-}" ]; then
+    log "          macros tailscale: set MACROS_DATA_DIR, as in the stack's .env"
+    return 1
+  fi
   if [ -e "${dest}" ]; then
     log "          macros tailscale: ${dest} already exists"
     return 1
   fi
-  root_copy "${HOME}/data/macros/tailscale" "${dest}" || return 1
+  root_copy "${MACROS_DATA_DIR}/tailscale" "${dest}" || return 1
   foreign="$(find "${dest}" ! -user "$(id -u)" -print)" || return 1
   if [ -n "${foreign}" ]; then
     log "          macros tailscale: the staged copy is not owned by $(id -un)"
@@ -159,4 +173,39 @@ backup_macros_tailscale() {
     log "          macros tailscale: no readable tailscaled.state in the staged copy"
     return 1
   fi
+  rm -rf -- "${final}" || return 1
+  mv "${dest}" "${final}" || return 1
 }
+
+main() {
+  if [ $# -ne 1 ] || [ -z "$1" ] || [ "${1#-}" != "$1" ]; then
+    printf 'usage: MACROS_DATA_DIR=<dir> %s <target-directory>\n' "$0" >&2
+    exit 64
+  fi
+  BACKUP_DIR="$1"
+  DATE="$(date +%F)"
+  DOW="$(date +%u)"
+  DAILY_KEEP="${DAILY_KEEP:-7}"
+  WEEKLY_KEEP="${WEEKLY_KEEP:-4}"
+  mkdir -p "${BACKUP_DIR}" || exit 1
+
+  local failed=0 item
+  for item in backup_macros_db backup_macros_tailscale; do
+    if "${item}"; then
+      log "  ok      ${item}"
+    else
+      log "  FAILED  ${item}"
+      failed=$((failed + 1))
+    fi
+  done
+  if [ "${failed}" -gt 0 ]; then
+    log "ERROR: ${failed} item(s) failed"
+    exit 1
+  fi
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -uo pipefail
+  log() { printf '%s  %s\n' "$(date '+%F %H:%M:%S')" "$*"; }
+  main "$@"
+fi

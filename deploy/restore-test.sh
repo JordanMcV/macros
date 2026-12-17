@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# Restore test (plan step 1.15, SDD 15). Restores a macros dump into an isolated compose project,
-# migrates it with the production image, checks it, and revokes every restored session and grant.
+# Restore test. Restores a macros dump into an isolated compose project, migrates it with the
+# production image, checks it, and revokes every restored session and grant.
 #
-#   deploy/restore-test.sh [dump-file] [--keep]
+#   deploy/restore-test.sh <dump-file> [--keep]
 #
-# Without a dump file it takes the newest daily dump from the NAS. --keep leaves the isolated stack
-# running for inspection; otherwise it is removed, volume included. Exits 0 on PASS, 1 on FAIL.
+# The dump file is one that deploy/backup.sh wrote. --keep leaves the isolated stack running for
+# inspection; otherwise it is removed, volume included. Exits 0 on PASS, 1 on FAIL.
 # See docs/restore-test.md.
 
 set -euo pipefail
@@ -16,7 +16,6 @@ PROJECT=macros-restore-test
 # The project name is pinned on the command line: COMPOSE_PROJECT_NAME in the environment would
 # otherwise override the file's name, and "down -v" would then remove the production stack.
 COMPOSE=(docker compose --project-name "${PROJECT}" -f "${HERE}/compose.restore-test.yaml")
-NAS_DUMPS=/mnt/nas/backups/host/macros-db/daily
 # Rows that restore/checks.sql returns. A query that fails or returns fewer rows fails the test.
 EXPECTED_CHECKS=6
 
@@ -25,10 +24,15 @@ KEEP=0
 for arg in "$@"; do
   case "${arg}" in
     --keep) KEEP=1 ;;
-    -*) printf 'usage: %s [dump-file] [--keep]\n' "$0" >&2; exit 64 ;;
+    -*) printf 'usage: %s <dump-file> [--keep]\n' "$0" >&2; exit 64 ;;
     *) DUMP="${arg}" ;;
   esac
 done
+
+if [ -z "${DUMP}" ]; then
+  printf 'usage: %s <dump-file> [--keep]\n' "$0" >&2
+  exit 64
+fi
 
 log()  { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
 die()  { printf '%s  ERROR: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
@@ -81,11 +85,6 @@ resolved="$("${COMPOSE[@]}" config --format json)" || die "docker compose config
 [[ "${resolved}" =~ \"name\":[[:space:]]*\"${PROJECT}\" ]] \
   || die "the compose project does not resolve to ${PROJECT}; refusing to run"
 
-if [ -z "${DUMP}" ]; then
-  ls "${NAS_DUMPS}" >/dev/null 2>&1 || true
-  DUMP="$(find "${NAS_DUMPS}" -maxdepth 1 -name '*.dump' 2>/dev/null | sort | tail -1)"
-  [ -n "${DUMP}" ] || die "no dump given and none found in ${NAS_DUMPS}"
-fi
 [ -s "${DUMP}" ] || die "${DUMP} is missing or empty"
 
 cleanup() {
