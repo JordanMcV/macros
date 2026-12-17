@@ -98,6 +98,10 @@ export function historyMessages(history: readonly HistoryMessage[]): ChatMessage
   });
 }
 
+// The model sometimes copies the operations line of the history into its reply.
+const withoutOperations = (reply: string) =>
+  reply.replace(/\s*Operations in this reply:[\s\S]*$/, "") || "Done.";
+
 // The successful writes, once per operation: a replayed write returns the same operation.
 export function writesOf(trace: TurnTrace): TurnWrite[] {
   const seen = new Set<string>();
@@ -182,5 +186,12 @@ export async function runAssistantTurn(request: TurnRequest): Promise<TurnResult
       trace,
     };
   }
-  return { reply: trace.reply, writes, choices: await tools.choices(), proposals, usedWeb, trace };
+  return {
+    reply: withoutOperations(trace.reply),
+    writes,
+    choices: await tools.choices(),
+    proposals,
+    usedWeb,
+    trace,
+  };
 }

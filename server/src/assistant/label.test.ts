@@ -70,6 +70,12 @@ describe("parseLabel", () => {
     expect(labelReading.safeParse(reading).success).toBe(true);
   });
 
+  it("reads a number printed without its leading zero", () => {
+    expect([".7", ".79g", ",5 g", "0.7", "27", "<.5"].map(printedNumber)).toEqual([
+      0.7, 0.79, 0.5, 0.7, 27, 0,
+    ]);
+  });
+
   it("takes back a reading from the app, which leaves out null values", () => {
     const { name, brand, nutrients, ...reading } = parseLabel({ ...bread, salt: null }) as LabelReading;
     const { salt_g, ...read } = nutrients;

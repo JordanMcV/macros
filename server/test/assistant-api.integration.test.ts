@@ -377,6 +377,12 @@ describe.skipIf(!testDatabaseKind)(`assistant API (${testDatabaseKind})`, () => 
     expect(messages[0].content).toContain("undo");
   });
 
+  it("removes an operations line that the model wrote in its reply", async () => {
+    fake.replies = [text(`Logged toast.\n\nOperations in this reply: ${randomUUID()}`)];
+    const { body } = await turn(alice, { message: "toast" });
+    expect(body.reply).toBe("Logged toast.");
+  });
+
   it("refuses a delete when the entry changed since the model read it", async () => {
     const grace = await signedIn(stack, "Grace");
     fake.replies = [toolCall("log_foods", logBread()), text("Logged.")];
