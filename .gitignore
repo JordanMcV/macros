@@ -1,6 +1,7 @@
 # Planning docs stay local
 _PLAN.md
 _SDD.md
+PLAN_*.md
 
 # Dependencies and builds
 node_modules/
