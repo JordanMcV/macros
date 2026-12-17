@@ -181,5 +181,6 @@ Users then sign in again, link the iPhone app again, and reconnect Claude or Cha
 uses the Health Shortcut also creates a new export token ([health-shortcut.md](health-shortcut.md)).
 
 Passkeys and JWKS signing keys are kept. For a user that you disabled in step 6 because of a lost
-passkey: enable the user, send a recovery link at once, and have them redeem it. Redeeming the link
-removes all of the user's passkeys and creates a new one.
+passkey, keep the user disabled. Send them a recovery link, and have them create a new passkey with
+it. Redeeming the link removes all of the user's old passkeys. Then enable the user, and have them
+sign in.

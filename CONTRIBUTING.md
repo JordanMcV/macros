@@ -42,8 +42,8 @@ corepack pnpm test:pglite
 ```
 
 A PGlite run is not a full run: the tests that need real Postgres are skipped. The tests of the
-deploy scripts run containers whenever the `docker` command is installed, so they fail if Docker is
-installed but not running. Run the tests with Docker before you open a pull request.
+Tailscale sidecar script run containers whenever `docker compose version` succeeds, so they fail if
+Docker is installed but not running. Run the tests with Docker before you open a pull request.
 
 The web end-to-end tests use Playwright with a virtual passkey authenticator:
 

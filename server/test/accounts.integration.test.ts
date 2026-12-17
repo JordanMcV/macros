@@ -153,6 +153,22 @@ describe.skipIf(!testDatabaseKind)(`registration flows (${testDatabaseKind})`, (
   });
 
   describe("recovery", () => {
+    // The restore guide relies on this order: the lost passkey never works again.
+    it("replaces the passkeys of a disabled user, who can sign in only after being enabled", async () => {
+      const { userId, authenticator } = await seedUser(database.db, { name: "Noor" });
+      expect(await disableUser(database.db, userId)).toBe("disabled");
+      const issued = await hostRecoveryLink(database.db, testConfig(), userId);
+      if (!issued.ok) throw new Error("no recovery link");
+      const recovered = await redeemLink(stack.browser(), issued.url);
+      expect(recovered.status, JSON.stringify(recovered.body)).toBe(200);
+      expect(await passkeysOf(userId)).toHaveLength(1);
+      expect((await signIn(stack.browser(), recovered.authenticator)).status).not.toBe(200);
+
+      expect(await enableUser(database.db, userId)).toBe("enabled");
+      expect((await signIn(stack.browser(), authenticator)).status).not.toBe(200);
+      expect((await signIn(stack.browser(), recovered.authenticator)).status).toBe(200);
+    });
+
     it("resets the account in one transaction: passkeys, sessions, grants, and device links", async () => {
       const { userId, authenticator } = await seedUser(database.db, { name: "Rae" });
       const browser = await signedInBrowser(authenticator);

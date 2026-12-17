@@ -158,8 +158,7 @@ two of the types at once.
 4. Select "macros Health export".
 
 Use one automation on each iPhone. Do not run two copies of the shortcut at the same time with the
-same token. The server never hands one day out twice, but the two runs then split the days between
-them.
+same token. Two runs cannot claim the same day, but they split the ready days between them.
 
 ## When a day did not arrive in Health
 
