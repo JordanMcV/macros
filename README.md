@@ -114,7 +114,8 @@ macros keeps the diary in your Postgres database. It contacts other services onl
 | Claude or ChatGPT | When a user connects one through MCP | Everything that the client reads with the user's grant: diary entries, notes, weight and activity. When a client starts to connect, the server also fetches that client's metadata document from its vendor. |
 | Your alert webhook | When you set `ALERT_WEBHOOK_URL` | Food data sync alerts. |
 
-Without the optional settings, the server contacts only Tailscale.
+Without the optional settings, the server contacts Tailscale. It also fetches the public client
+metadata of Claude or ChatGPT when a request to connect names one of them, before anyone signs in.
 
 The iPhone app can sync with Apple Health, if the user turns that on. It writes food and water to
 Health on the iPhone, and it uploads weight, steps and active and resting energy from Health to

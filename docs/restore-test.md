@@ -84,7 +84,7 @@ that changes the database.
 6. It runs `deploy/restore/revoke-restored-auth.sql`, then checks that no session, active grant,
    refresh token, or live Health export token is left.
 7. It prints `RESTORE TEST: PASS` or `RESTORE TEST: FAIL` with the failed checks, and exits 0 or 1.
-   When it cannot run a step at all, it prints `ERROR:` with the reason and exits 1.
+   When it cannot run a step at all, it prints the reason and exits with a code other than 0.
 8. It removes the isolated project and its volume, unless you pass `--keep`.
 
 The migrate step needs the `macros:local` image, which `mc up -d --build` builds. The checks expect
@@ -148,7 +148,22 @@ Before you start:
    mc exec -T postgres psql -U macros -d macros -v ON_ERROR_STOP=1 < deploy/restore/revoke-restored-auth.sql
    ```
 
-6. Start the stack, and check the exposure as in setup.md, step 6:
+6. Review the accounts while nobody can reach the server. The dump holds the passkeys and the
+   state of each account as they were then, so a restore undoes later security changes:
+
+   - A passkey that a user removed after the dump works again.
+   - A passkey that a user added after the dump is gone.
+   - A user that you disabled after the dump is active again.
+
+   ```sh
+   mc run --rm --no-deps server user list
+   mc run --rm --no-deps server user disable "Display Name"
+   ```
+
+   Disable each user who was disabled, and each user who removed a passkey because it was lost or
+   stolen. A recovery link does not help here by itself: the old passkeys work until the user
+   redeems the link.
+7. Start the stack, and check the exposure as in setup.md, step 6:
 
    ```sh
    mc up -d
@@ -165,12 +180,6 @@ Before you start:
 Users then sign in again, link the iPhone app again, and reconnect Claude or ChatGPT. A person who
 uses the Health Shortcut also creates a new export token ([health-shortcut.md](health-shortcut.md)).
 
-Passkeys, JWKS signing keys and the state of each account are kept as they were at the time of the
-dump. So a restore also undoes later security changes:
-
-- A passkey that a user removed after the dump works again.
-- A passkey that a user added after the dump is gone.
-- A user that you disabled after the dump is active again.
-
-Before other people use the restored installation, check `mc exec server macros user list`, and
-disable users or send recovery links as needed.
+Passkeys and JWKS signing keys are kept. For a user that you disabled in step 6 because of a lost
+passkey: enable the user, send a recovery link at once, and have them redeem it. Redeeming the link
+removes all of the user's passkeys and creates a new one.

@@ -92,15 +92,23 @@ unless you open the server with Funnel ([docs/runbook.md](../docs/runbook.md), "
 
 ## Change the server
 
-The app does not record which server issued its token. A build for another server would send the
-old token to the new server. Before you change `MACROS_SERVER_HOST`:
+The app does not record which server its token and its Apple Health sync belong to. Do not point
+an installed app at another server. A build with the same bundle identifier and a new
+`MACROS_SERVER_HOST` would do the following:
 
-1. While the app still reaches the old server, sign out in the app. If the app says that it could
-   not unlink the iPhone, open it again with the old server in reach until the notice is gone.
-2. On the old server's Account page, check that the iPhone is no longer under "Connected apps".
-3. In the app's settings, turn off Apple Health if the new server must not get your Health data.
-   The app remembers that setting on the iPhone, not per server.
+- Send the old server's token to the new server.
+- After sign-in, upload weight and up to 7 days of activity from Health to the new server, without
+  asking again.
+- Delete from Health the food and water samples that the app wrote and that the new server's diary
+  does not have.
 
-If you cannot reach the old server, do not reuse the bundle identifier. Set a new `APP_BUNDLE_ID`
-for the new server and delete the old app. The new app has its own Keychain group, so it cannot
-read the old token.
+For another server, build a second app:
+
+1. In the old app, sign out while it reaches the old server.
+2. On the old server's Account page, check that the iPhone is not under "Connected apps". If it is,
+   disconnect it there.
+3. Set a new `APP_BUNDLE_ID` and the new `MACROS_SERVER_HOST` in `Config/Local.xcconfig`, and
+   install the app. The new app has its own Keychain group and its own settings. It cannot read the
+   old token, and it asks about Apple Health again. Choose "Not now" there if the new server must
+   not get your Health data.
+4. Delete the old app. The samples that it wrote stay in Health.

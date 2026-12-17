@@ -16,6 +16,8 @@ macros has no admin web pages, no admin API, and no admin listener. Do every adm
 commands, so they need no sign-in. The audit log records each change with no actor and
 `via: "host"`.
 
+Each line is a separate command. Use the one you need:
+
 ```sh
 mc exec server macros user list
 mc exec server macros invite "Display Name"
@@ -27,7 +29,7 @@ mc exec server macros recovery-link "Display Name"
 - `user list` prints the user id, the role, `active` or `disabled`, and the display name of each
   user.
 - `invite` prints a single-use invite link and its expiry time. The link works for 7 days. Send it
-  to the new user directly. On a new installation, use `invite` to create the first user too.
+  to the new user directly. The user exists only after they open the link and create a passkey. On a new installation, use `invite` to create the first user too.
 - `user disable` ends the user's sessions, disconnects their apps, and refuses their sign-in.
 - `user enable` lets the user sign in again. The user must reconnect their apps.
 - `recovery-link` prints a recovery link that works for 10 minutes. It removes the user's passkeys
@@ -98,8 +100,9 @@ Do the steps in this order:
 3. Run `mc up -d`, then do the check above.
 4. From a device that is not on your tailnet, check that the address no longer answers.
 
-An unknown value, such as a typo, stops the deploy at `exposure-check`. Nothing new is exposed, but
-the containers that were running keep their old config. Correct the value and deploy again.
+An unknown value, such as a typo, stops the deploy at `exposure-check`, and a new sidecar does not
+start. A sidecar that was already running can keep its old config. Run `mc ps -a` and the check
+above to see what runs, then correct the value and deploy again.
 
 ## Import the CoFID labelling dataset
 
@@ -155,7 +158,7 @@ seed from the Hugging Face Parquet export and then applies the daily delta files
    ```
 
    The command pins the newest revision of the export. To pin a given revision, add
-   `--revision <40-character commit id>`. The command refuses a snapshot that is older than the
+   `--revision REVISION`, with the 40-character commit id of the export for `REVISION`. The command refuses a snapshot that is older than the
    oldest delta file, because the time between could never be filled.
 3. Watch the seed with `mc exec worker macros sync status`. The worker downloads the export (8.0 GB
    in October 2026), filters it to the UK and Ireland, and checks it before the merge: the row

@@ -176,8 +176,9 @@ labelling dataset", has the steps.
 
 ## 9. Turn on the chat assistant (optional)
 
-The assistant sends chat messages, the diary context of the day, and label photos to
-[OpenRouter](https://openrouter.ai) and to the model provider it selects. Read their terms first.
+The assistant sends the chat conversation, the diary data that it reads to answer (any day, not
+only today), your time zone, and label photos to [OpenRouter](https://openrouter.ai) and to the
+model provider it selects. It can also search the web. Read their terms first.
 
 1. Create an OpenRouter API key, and set a spending limit on it at OpenRouter.
 2. Set `OPENROUTER_API_KEY` in `.env`, then run `mc up -d`.

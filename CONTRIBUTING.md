@@ -41,8 +41,9 @@ The integration tests start Postgres 17 in Docker through Testcontainers. Withou
 corepack pnpm test:pglite
 ```
 
-A PGlite run is not a full run: the tests that need real Postgres or the Docker CLI are still
-skipped. Run the tests with Docker before you open a pull request.
+A PGlite run is not a full run: the tests that need real Postgres are skipped. The tests of the
+deploy scripts run containers whenever the `docker` command is installed, so they fail if Docker is
+installed but not running. Run the tests with Docker before you open a pull request.
 
 The web end-to-end tests use Playwright with a virtual passkey authenticator:
 
@@ -76,9 +77,9 @@ corepack pnpm --filter @macros/web e2e
 The server listens on all interfaces, so use this only on a network you trust.
 
 For work on the web app, `MACROS_API=http://localhost:3001 corepack pnpm --filter @macros/web dev`
-starts Vite on port 5173 and proxies the API to the server. A passkey is bound to the origin of the
-page, so set `PUBLIC_ORIGIN=http://localhost:5173` in `.env` and restart the server before you
-register or sign in through Vite.
+starts Vite on port 5173 and proxies the API to the server. The server checks the origin of the
+page in each passkey ceremony, so set `PUBLIC_ORIGIN=http://localhost:5173` in `.env` and restart
+the server before you register or sign in through Vite.
 
 ## Database changes
 

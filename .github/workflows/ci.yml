@@ -46,8 +46,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --tag macros:ci .
-      # An unknown command prints the usage and exits 64, so the exit code is not checked here.
+      # An unknown command prints the usage and exits 64.
       - name: Check that the CLI in the image answers
         run: |
-          docker run --rm macros:ci help > usage.txt 2>&1 || true
+          status=0
+          docker run --rm macros:ci help > usage.txt 2>&1 || status=$?
+          test "$status" -eq 64
           grep -q '^usage: macros' usage.txt

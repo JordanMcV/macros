@@ -14,12 +14,14 @@ most one day: the oldest ready day. A day is ready when all of these are true:
 - It is on or after the token's start date.
 - It is before today in the profile time zone.
 - No claim has handed it out yet.
-- It is at least 2 days old and has at least one entry.
+- Its date is at least 2 days before today, and it has at least one entry.
 
-A day with no entries is never sent. So the shortcut writes a day to Health 2 days after it ends.
+So Monday is ready on Wednesday. A day with no entries is not sent, with one exception: an earlier
+macros version could mark a day as completed. Such a day is ready from the next day on, and if it
+has no entries, it sends zeros.
 
 The server knows that it handed a day to the shortcut. It does not know whether Health stored the
-samples, and it hands each day out once. macros has no control that sends a day again.
+samples. The web app and the iPhone app have no control that sends a day again.
 
 Before you rely on the export, do the checks in "Checks on each iPhone" below. They are not yet
 confirmed for every iOS version.
@@ -144,8 +146,8 @@ Rules for the actions:
   sample. A value of 0 is a real zero, and the shortcut writes it.
 
 Run the shortcut once by hand. iOS asks for permission the first time the shortcut writes a Health
-type. Allow each of the four. With a new token, no day is ready for 2 days, so the first runs write
-nothing and iOS asks later. The "macros Health check" shortcut in "Checks on each iPhone" writes
+type. Allow each of the four. With a token that starts today, no day is ready for 2 days, so the
+first runs write nothing and iOS asks later. The "macros Health check" shortcut in "Checks on each iPhone" writes
 two of the types at once.
 
 ## Set up the automation
@@ -162,7 +164,7 @@ them.
 ## When a day did not arrive in Health
 
 A day can be partly written. For example, the shortcut writes energy and protein, and then iOS stops
-it. The server cannot see what Health holds, and it does not hand the day out again.
+it. The server cannot see what Health holds, and the apps have no control that sends the day again.
 
 Correct the day in the Health app by hand:
 
@@ -188,7 +190,7 @@ sent. Correct them in the Health app.
 ## After a database restore
 
 `deploy/restore/revoke-restored-auth.sql` revokes every Health export token. Create a new token for
-each person with `macros health-token create`, and paste it into their shortcut. Days that were
+each person as in "Create a token", and paste it into their shortcut. Days that were
 sent after the backup look unsent in the restored database, but the new token starts at today, so
 the shortcut does not send them again.
 

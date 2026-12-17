@@ -22,7 +22,7 @@ Know these points before you install macros.
 - **The network boundary is your tailnet policy.** By default the stack publishes no port on the
   host, and Tailscale Serve offers macros to the devices that your tailnet policy lets reach the
   `macros` node. Each of those devices can reach the sign-in page. Processes on the host, and
-  containers on the stack's Docker networks, can reach the server directly.
+  containers that share a Docker network with the server, can reach the server directly.
 - **Funnel removes that boundary.** With `MACROS_EXPOSURE=funnel` and the `funnel` node attribute
   in your tailnet policy, the whole HTTP service is on the internet: the sign-in page, the API, the
   OAuth endpoints and `/mcp`. Authentication, single-use links and rate limits then protect the
