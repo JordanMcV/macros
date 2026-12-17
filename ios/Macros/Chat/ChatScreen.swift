@@ -3,6 +3,7 @@ import SwiftUI
 
 // The Chat tab: log food or ask about today in words. Each diary write shows as a card with Undo.
 struct ChatScreen: View {
+    @Environment(AppModel.self) private var app
     @Environment(ChatModel.self) private var chat
     @Environment(DiaryStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
@@ -63,6 +64,9 @@ struct ChatScreen: View {
                 .scrollDismissesKeyboard(.immediately)
                 .onChange(of: chat.messages.count) { scrollToBottom(proxy) }
                 .onChange(of: chat.isSending) { scrollToBottom(proxy) }
+            }
+            .overlay {
+                if app.assistantOff, chat.messages.isEmpty { ChatOffNotice() }
             }
             .background(Color.appBackground)
             .safeAreaInset(edge: .bottom) {
@@ -136,7 +140,7 @@ struct ChatScreen: View {
     private func takeFocusRequest() {
         guard chat.focusRequests != handledFocusRequests else { return }
         handledFocusRequests = chat.focusRequests
-        if !dictation.isActive { focused = true }
+        if !dictation.isActive, !app.assistantOff { focused = true }
     }
 
     @ViewBuilder private var composer: some View {
@@ -159,8 +163,9 @@ struct ChatScreen: View {
                         .onTapGesture { self.photoError = nil }
                 }
                 ChatComposer(
-                    text: $text, focused: $focused, photo: $photo, canSend: !chat.isSending, onSend: sendText,
-                    onSpeak: startDictation, onTakePhoto: { takingPhoto = true }, onChoosePhoto: { choosingPhoto = true })
+                    text: $text, focused: $focused, photo: $photo, canSend: !chat.isSending, isOff: app.assistantOff,
+                    onSend: sendText, onSpeak: startDictation, onTakePhoto: { takingPhoto = true },
+                    onChoosePhoto: { choosingPhoto = true })
             }
         }
     }

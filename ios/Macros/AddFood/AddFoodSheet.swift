@@ -26,6 +26,7 @@ struct ListedFood: Identifiable, Hashable {
 }
 
 struct AddFoodSheet: View {
+    @Environment(AppModel.self) private var app
     @Environment(DiaryStore.self) private var store
     @State private var meal: Meal
     @State private var tab: FoodTab = .search
@@ -193,11 +194,17 @@ struct AddFoodSheet: View {
             }
             Button { scanMode = .label } label: {
                 HStack {
-                    Text("Scan a label")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Scan a label")
+                        if app.assistantOff {
+                            Text("Off. The server has no OpenRouter key.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
             }
+            .disabled(app.assistantOff)
             Button { creating = NewFood() } label: {
                 HStack {
                     Text("Create a food")

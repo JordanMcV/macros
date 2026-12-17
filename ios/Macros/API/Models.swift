@@ -528,6 +528,8 @@ struct AppMe: Codable, Hashable, Sendable {
     var user: AppUser
     var tokenId: String
     var timeZone: String
+    // False when the server has no OpenRouter key: chat and label photos are off.
+    var assistantEnabled: Bool
 }
 
 struct DiaryChanges: Codable, Sendable {

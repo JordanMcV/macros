@@ -135,7 +135,15 @@ describe.skipIf(!testDatabaseKind)(`iPhone app tokens (${testDatabaseKind})`, ()
         user: { id: userId, name: "Sam" },
         token_id: first.body.token_id,
         time_zone: "Europe/London",
+        assistant_enabled: false,
       });
+      const withKey = await startStack(database.db, { OPENROUTER_API_KEY: "test-key" });
+      try {
+        const res = await appRequest(withKey.publicApp, first.body.token, "/api/app/me", { ip: nextIp() });
+        expect(res.body.assistant_enabled).toBe(true);
+      } finally {
+        await withKey.close();
+      }
       const kinds = await database.db
         .select({ kind: auditEvents.kind })
         .from(auditEvents)

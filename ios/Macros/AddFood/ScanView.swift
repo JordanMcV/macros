@@ -32,6 +32,7 @@ struct ScanView: View {
     let purpose: Purpose
     let onFinish: (Outcome) -> Void
     let onLogged: () -> Void
+    @Environment(AppModel.self) private var app
     @Environment(DiaryStore.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var mode: Mode
@@ -64,7 +65,8 @@ struct ScanView: View {
     enum CameraState { case ready, denied, unsupported }
 
     private var switches: Bool {
-        if case .addFood = purpose { return true }
+        // With no OpenRouter key the server reads no label: the barcode camera has no switch.
+        if case .addFood = purpose { return !app.assistantOff }
         return false
     }
 

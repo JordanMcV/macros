@@ -186,6 +186,10 @@ model provider it selects. It can also search the web. Read their terms first.
 `.env.example` lists the other assistant settings: the models, the web lookup switch and the
 lookup spending limits.
 
+Without the key, the Chat tab of the iPhone app shows "Chat is off" and its message field is
+disabled. "Scan a label" in Add food is disabled too. The barcode scanner and all other screens
+work. After you set the key, bring the app to the foreground again; the chat turns on.
+
 ## 10. Install the iPhone app (optional)
 
 The app is not in the App Store. You build it with Xcode and install it on your own iPhone.
@@ -241,4 +245,4 @@ the deploy. Take a backup before you update.
 | `docker compose` fails on the network | The subnet `10.213.7.0/28` is in use on the host. In `deploy/compose.yaml`, change the addresses of the `edge` network, the sidecar's `ipv4_address` and `TRUSTED_PROXY_IP` together. |
 | `macros reseed off` refuses to start | `OFF_USER_AGENT_CONTACT` is empty. |
 | The seed fails in `macros sync status` | The worker has less than 26 GiB free, or a check of the download failed. The status names the reason. |
-| The chat says that it is off | `OPENROUTER_API_KEY` is empty. |
+| The Chat tab shows "Chat is off", or "Scan a label" is disabled | `OPENROUTER_API_KEY` is empty. Set it (step 9), then bring the app to the foreground again. |

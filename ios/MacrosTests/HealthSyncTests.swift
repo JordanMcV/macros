@@ -52,7 +52,7 @@ actor StubAPI: MacrosAPI {
     func putHealthDay(_ date: IsoDate, _ body: HealthDayRequest) async throws { healthDays[date] = body }
 
     func me() async throws -> AppMe {
-        AppMe(user: AppUser(id: "u", name: "Sam"), tokenId: "t", timeZone: "Pacific/Auckland")
+        AppMe(user: AppUser(id: "u", name: "Sam"), tokenId: "t", timeZone: "Pacific/Auckland", assistantEnabled: true)
     }
     func revokeToken() async throws {}
     func logFoods(_ body: LogFoodsRequest) async throws -> DiaryWriteResult { fatalError() }

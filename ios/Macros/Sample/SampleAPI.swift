@@ -22,7 +22,8 @@ actor SampleAPI: MacrosAPI {
     }
 
     func me() async throws -> AppMe {
-        AppMe(user: AppUser(id: "sample", name: "Sample User"), tokenId: "sample", timeZone: TimeZone.current.identifier)
+        AppMe(user: AppUser(id: "sample", name: "Sample User"), tokenId: "sample", timeZone: TimeZone.current.identifier,
+            assistantEnabled: SampleScreen.current != .chatOff && SampleScreen.current != .addFoodChatOff)
     }
 
     func revokeToken() async throws {}

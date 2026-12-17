@@ -8,7 +8,8 @@ The pictures show sample data.
 |---|---|---|---|
 | <img alt="The diary: kcal left, macros and meals" src="ios-diary.png" width="200"> | <img alt="Add food: search with servings" src="ios-add-food.png" width="200"> | <img alt="Chat: a food looked up from an official source" src="ios-chat.png" width="200"> | <img alt="Reports: a week of energy against the goal" src="ios-reports.png" width="200"> |
 
-The chat needs the optional assistant ([setup.md](../setup.md), step 9).
+The chat needs the optional assistant ([setup.md](../setup.md), step 9). Without it, the Chat tab
+shows "Chat is off".
 
 ## Web app
 

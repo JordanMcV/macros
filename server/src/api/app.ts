@@ -105,6 +105,8 @@ export function appRoutes(deps: Deps) {
       user: { id: user.id, name: user.displayName },
       token_id: user.appTokenId,
       time_zone: user.timeZone,
+      // Chat and label photos need the OpenRouter key; the app says so before a first message.
+      assistant_enabled: Boolean(deps.config.OPENROUTER_API_KEY),
     });
   });
 

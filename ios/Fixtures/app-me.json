@@ -4,5 +4,6 @@
     "name": "Sam"
   },
   "token_id": "42316cc6-555e-4599-9fd8-c205bada4803",
-  "time_zone": "Europe/London"
+  "time_zone": "Europe/London",
+  "assistant_enabled": false
 }

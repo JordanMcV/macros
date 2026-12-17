@@ -16,6 +16,8 @@ final class AppModel {
 
     private(set) var phase: Phase = .launching
     private(set) var me: AppMe?
+    // The server has no OpenRouter key. Unknown counts as on: the server still refuses a request.
+    var assistantOff: Bool { me?.assistantEnabled == false }
     private(set) var reachable = true
     var signInError: String?
     // Set when a sign-out could not unlink this iPhone on the server yet.
@@ -258,6 +260,8 @@ final class AppModel {
             if phase == .offline { await refreshMe() }
             return
         }
+        // A key added on the server turns chat on without a restart of the app.
+        if assistantOff, let me = try? await api.me() { self.me = me }
         await diary.load(diary.selectedDate)
         diary.serverMayHaveChanged()
         guard !isSample else { return }

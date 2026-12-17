@@ -173,15 +173,53 @@ struct ChoiceCard: View {
 }
 
 // The glass bar above the tab bar. The microphone shows while the field is empty, Send once it has text.
+// The empty Chat tab when the server has no OpenRouter key.
+struct ChatOffNotice: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "bubble.left")
+                .font(.system(size: 40, weight: .light))
+                .overlay {
+                    Capsule()
+                        .frame(width: 2.5, height: 56)
+                        .background { Capsule().fill(Color.appBackground).padding(-2.5) }
+                        .rotationEffect(.degrees(-42))
+                }
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            Text("Chat is off")
+                .font(.title2.bold())
+                .padding(.top, 8)
+            Text("This macros server has no OpenRouter key. Chat and label photos need one.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text("To turn it on, set \(Text("OPENROUTER_API_KEY").monospaced()) on the server.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 44)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ChatComposer: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     @Binding var photo: Data?
     let canSend: Bool
+    var isOff = false
     let onSend: () -> Void
     let onSpeak: () -> Void
     let onTakePhoto: () -> Void
     let onChoosePhoto: () -> Void
+
+    private var placeholder: String {
+        if isOff { return "Chat is off" }
+        return photo == nil ? "Log food or ask about today" : "How much did you have?"
+    }
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -193,6 +231,8 @@ struct ChatComposer: View {
         .padding(6)
         .frame(minHeight: 56)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
+        .disabled(isOff)
+        .opacity(isOff ? 0.55 : 1)
     }
 
     private func attachment(_ photo: Data) -> some View {
@@ -229,7 +269,7 @@ struct ChatComposer: View {
                     .contentShape(.circle)
             }
             .accessibilityLabel("Add a photo of a label")
-            TextField(photo == nil ? "Log food or ask about today" : "How much did you have?", text: $text, axis: .vertical)
+            TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...5)
                 .focused(focused)
                 .submitLabel(.send)
