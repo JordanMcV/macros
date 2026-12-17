@@ -50,6 +50,7 @@ struct EntryDraft: Equatable {
 
 struct EntryEditSheet: View {
     let date: IsoDate
+    @Environment(\.sheetHeightNudge) private var heightNudge
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: EntryDraft
@@ -112,7 +113,7 @@ struct EntryEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(460), .large])
+        .presentationDetents([.height(460 + heightNudge), .large])
     }
 
     @ViewBuilder private func amountRow(_ quantity: Quantity) -> some View {

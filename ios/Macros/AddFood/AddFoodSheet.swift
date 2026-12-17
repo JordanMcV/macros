@@ -89,10 +89,10 @@ struct AddFoodSheet: View {
             }
             .task(id: "\(tab.rawValue)|\(filter)") { await model.load(tab: tab, text: filter, api: store.api) }
             .onChange(of: text) { scanned = nil }
-            .sheet(item: $selected) { listed in
+            .itemSheet($selected) { listed in
                 FoodServingSheet(listed: listed, target: target) { store.addTarget = nil }
             }
-            .sheet(item: $savedMeal) { savedMeal in
+            .itemSheet($savedMeal) { savedMeal in
                 SavedMealSheet(savedMeal: savedMeal, target: target) {
                     store.addTarget = nil
                 } onChanged: {
@@ -103,7 +103,7 @@ struct AddFoodSheet: View {
             .sheet(isPresented: $quickAdding) {
                 QuickAddSheet(target: target) { store.addTarget = nil }
             }
-            .sheet(item: $creating) { newFood in
+            .itemSheet($creating) { newFood in
                 CreateFoodSheet(
                     target: target, barcode: scanned, fromScan: scanned != nil && model.loadedTerm == scanned,
                     label: newFood.label

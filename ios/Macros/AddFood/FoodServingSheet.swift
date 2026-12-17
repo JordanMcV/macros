@@ -47,6 +47,7 @@ struct FoodServingSheet: View {
     let purpose: Purpose
     private var subtitle: String?
     private var keepsUnit = false
+    @Environment(\.sheetHeightNudge) private var heightNudge
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var meal: Meal
@@ -171,7 +172,7 @@ struct FoodServingSheet: View {
                 .padding(.bottom, 8)
             }
         }
-        .presentationDetents([.height(600), .large])
+        .presentationDetents([.height(600 + heightNudge), .large])
         // A new meal has other foods in it, so its pairings differ; ticks start again at once, so Add
         // cannot send the last meal's ticks while the new ones load.
         .task(id: meal) {
@@ -181,7 +182,7 @@ struct FoodServingSheet: View {
             guard !Task.isCancelled else { return }
             pairing = PairingChoice(pairings: pairings)
         }
-        .sheet(item: $changing) { paired in
+        .itemSheet($changing) { paired in
             FoodServingSheet(
                 listed: ListedFood(food: paired.food, last: pairing.quantity(paired)), actionLabel: "Use this amount"
             ) { quantity in

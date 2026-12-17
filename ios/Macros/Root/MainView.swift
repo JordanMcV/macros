@@ -35,7 +35,7 @@ struct MainView: View {
         .tabViewBottomAccessory(isEnabled: app.toasts.current != nil) {
             UndoBar()
         }
-        .sheet(item: $store.addTarget) { target in
+        .itemSheet($store.addTarget) { target in
             AddFoodSheet(target: target)
         }
         // The tab bar holds 5 items with Add food, so Settings opens from the Diary toolbar.

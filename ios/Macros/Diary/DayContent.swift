@@ -26,7 +26,7 @@ struct DayContent: View {
             #endif
         }
         .refreshable { await store.load(date) }
-        .sheet(item: $editing) { entry in
+        .itemSheet($editing) { entry in
             EntryEditSheet(entry: entry, date: date)
         }
         .mealActionSheets($mealAction)

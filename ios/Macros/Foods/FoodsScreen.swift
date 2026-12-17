@@ -73,12 +73,12 @@ struct FoodsScreen: View {
                     Task { await loadSavedMeals() }
                 }
             }
-            .sheet(item: $selected) { listed in
+            .itemSheet($selected) { listed in
                 FoodServingSheet(
                     listed: listed, target: AddTarget(date: store.todayDate, meal: store.defaultMeal()), choosesMeal: true
                 ) {}
             }
-            .sheet(item: $creating) { context in
+            .itemSheet($creating) { context in
                 CreateFoodSheet(target: context.target, barcode: context.barcode, fromScan: context.fromScan) {
                     Task { await loadFoods() }
                 }

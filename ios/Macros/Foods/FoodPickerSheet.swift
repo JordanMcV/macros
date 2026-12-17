@@ -41,7 +41,7 @@ struct FoodPickerSheet: View {
                 }
             }
             .task(id: "\(tab.rawValue)|\(filter)") { await model.load(tab: tab, text: filter, api: store.api) }
-            .sheet(item: $selected) { listed in
+            .itemSheet($selected) { listed in
                 FoodServingSheet(listed: listed, actionLabel: actionLabel) { quantity in
                     onPick(listed.food, quantity)
                     dismiss()

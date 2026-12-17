@@ -84,10 +84,10 @@ struct SavedMealEditor: View {
                     .disabled(!canSave)
             }
         }
-        .sheet(item: $picker) { mode in
+        .itemSheet($picker) { mode in
             pickerSheet(mode)
         }
-        .sheet(item: $editingItem) { draft in
+        .itemSheet($editingItem) { draft in
             if let food = draft.food {
                 FoodServingSheet(
                     listed: ListedFood(food: food, last: draft.quantity), actionLabel: "Update item",

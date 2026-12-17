@@ -108,7 +108,7 @@ struct ScanView: View {
                 height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
         } action: { screen = $0 }
         .preferredColorScheme(.dark)
-        .sheet(item: $found, onDismiss: { scanning = true }) { listed in
+        .itemSheet($found, onDismiss: { scanning = true }) { listed in
             if case .addFood(let target) = purpose {
                 FoodServingSheet(listed: listed, target: target) {
                     onFinish(.logged)

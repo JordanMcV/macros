@@ -67,13 +67,13 @@ private struct MealActionSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: binding(.quickAdd)) { target in
+            .itemSheet(binding(.quickAdd)) { target in
                 QuickAddSheet(target: AddTarget(date: target.day.date, meal: target.meal)) { self.target = nil }
             }
-            .sheet(item: binding(.copyFrom)) { target in
+            .itemSheet(binding(.copyFrom)) { target in
                 CopyMealSheet(day: target.day, meal: target.meal, direction: .from)
             }
-            .sheet(item: binding(.copyTo)) { target in
+            .itemSheet(binding(.copyTo)) { target in
                 CopyMealSheet(day: target.day, meal: target.meal, direction: .to)
             }
             .alert("Add to Saved meals", isPresented: isPresented(.addToSaved), presenting: target) { target in

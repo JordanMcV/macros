@@ -73,10 +73,10 @@ struct ChatScreen: View {
             .navigationTitle("Chat")
             .navigationSubtitle("Today, \(Dates.longText(chat.day))")
             .navigationBarTitleDisplayMode(.large)
-            .sheet(item: $editing) { target in
+            .itemSheet($editing) { target in
                 EntryEditSheet(entry: target.entry, date: target.date)
             }
-            .sheet(item: $correcting) { target in
+            .itemSheet($correcting) { target in
                 CreateFoodSheet(
                     target: AddTarget(date: chat.day, meal: target.meal),
                     label: LabelScan(photo: target.photo ?? Data(), reading: target.proposal.label?.reading),
