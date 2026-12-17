@@ -277,15 +277,15 @@ export function assistantTools(
     if (label && name === LABEL_DEFINITION.function.name)
       return labelTool(db, caller.scope.userId, label, input, (proposal) => labelled.push(proposal));
     if (lookup && (LOOKUP_TOOL_NAMES as readonly string[]).includes(name)) return lookup.call(name, input);
-    // Text from a fetched page is untrusted: once the turn has read one, it cannot change the diary.
-    // The user saves a looked-up food by confirming its card.
-    if (lookup && lookup.state.fetches > 0 && ASSISTANT_WRITE_TOOLS.has(name)) {
+    // Text from the web is untrusted, search snippets as much as fetched pages: once the turn has
+    // read either, it cannot change the diary. The user saves a looked-up food by confirming its card.
+    if (lookup?.state.usedWeb && ASSISTANT_WRITE_TOOLS.has(name)) {
       return {
         ok: false,
         content: JSON.stringify({
           error: "writes_blocked_after_web",
           message:
-            "This turn read a web page, so it cannot change the diary. Use propose_food, or answer the user.",
+            "This turn read from the web, so it cannot change the diary. Use propose_food, or answer the user.",
         }),
       };
     }

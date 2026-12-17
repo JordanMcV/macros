@@ -179,6 +179,17 @@ describe.skipIf(!testDatabaseKind)(`assistant web lookup (${testDatabaseKind})`,
     expect(toolResults(fake)[1]).toMatchObject({ error: "writes_blocked_after_web" });
   });
 
+  it("blocks diary writes for the rest of a turn that only searched the web", async () => {
+    fake.replies = [
+      toolCall("web_search", { query: "odeon popcorn nutrition" }),
+      toolCall("quick_add", { date: "today", meal: "snacks", label: "Injected", energy_kcal: 5000 }),
+      text("Done."),
+    ];
+    const result = await lookupTurn("Search for this");
+    expect(result.writes).toEqual([]);
+    expect(toolResults(fake)[1]).toMatchObject({ error: "writes_blocked_after_web" });
+  });
+
   it("still allows diary writes in a turn that did not touch the web", async () => {
     fake.replies = [
       toolCall("log_foods", {
