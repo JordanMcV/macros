@@ -2,7 +2,8 @@
 
 Tasks for a running installation. [setup.md](setup.md) covers the first installation.
 
-The commands use the `mc` function from setup.md, step 5. Define it in the repository directory:
+The commands use the `mc` function from setup.md, step 5. Define it in each new shell, and run it
+from the repository directory:
 
 ```sh
 mc() { docker compose --env-file .env -f deploy/compose.yaml "$@"; }
@@ -12,7 +13,7 @@ mc() { docker compose --env-file .env -f deploy/compose.yaml "$@"; }
 
 macros has no admin web pages, no admin API, and no admin listener. Do every admin action with the
 `macros` command in the server container. Shell access to the host is the authority for these
-commands, so they need no sign-in. The audit log records each action with no actor and
+commands, so they need no sign-in. The audit log records each change with no actor and
 `via: "host"`.
 
 ```sh
@@ -51,8 +52,9 @@ The links are secrets until they are used. Clear the terminal after you send one
 The two configs differ only in the `AllowFunnel` key. Funnel also needs the `funnel` node attribute
 for `tag:macros` in the tailnet policy. Both must be set before macros is public.
 
-With Funnel on, anyone on the internet can reach the sign-in page. Passkeys, single-use links and
-rate limits then protect the diary. Open macros only when you need to: for example, to connect
+With Funnel on, anyone on the internet can reach the whole HTTP service: the sign-in page, the API,
+the OAuth endpoints and `/mcp`. Passkeys, tokens, single-use links and rate limits then protect the
+diary. Open macros only when you need to: for example, to connect
 Claude or ChatGPT, or to use the iPhone app without Tailscale.
 
 The node keeps its last serve config in its state directory. On each start, `containerboot` clears
@@ -73,7 +75,8 @@ For `tailnet`, the JSON has no `AllowFunnel` key, and `funnel status` shows no F
 
 ### Turn Funnel on
 
-1. Add the `funnel` node attribute for `tag:macros` to the tailnet policy:
+1. Add the `funnel` node attribute for `tag:macros` to the tailnet policy. If the file already has
+   a `nodeAttrs` section, add the entry to it:
 
    ```json
    "nodeAttrs": [
@@ -88,18 +91,20 @@ For `tailnet`, the JSON has no `AllowFunnel` key, and `funnel status` shows no F
 
 Do the steps in this order:
 
-1. Remove the `funnel` node attribute for `tag:macros` from the tailnet policy. From this point
-   Tailscale sends no Funnel traffic to the node, even if an old config is still active.
+1. Remove the `funnel` node attribute for `tag:macros` from the tailnet policy. Check that no
+   other `nodeAttrs` rule gives the attribute to this node. When the policy has reached the node,
+   Tailscale sends it no Funnel traffic, even if an old config is still active.
 2. Set `MACROS_EXPOSURE=tailnet` in `.env`.
 3. Run `mc up -d`, then do the check above.
+4. From a device that is not on your tailnet, check that the address no longer answers.
 
-An unknown value, such as a typo, stops the deploy at `exposure-check`, and the sidecar refuses to
-start. Nothing new is exposed. Correct the value and deploy again.
+An unknown value, such as a typo, stops the deploy at `exposure-check`. Nothing new is exposed, but
+the containers that were running keep their old config. Correct the value and deploy again.
 
 ## Import the CoFID labelling dataset
 
 The import loads the UK Composition of Foods Labelling dataset (Quadram Institute Bioscience) as
-generic foods. Do it once, and again only for a newer edition.
+generic foods. Do it once, and again for a newer edition.
 
 The dataset is licensed CC BY-NC-SA 4.0, which allows household, non-commercial use. Do not commit
 the file or any of its rows to a repository. The web app credits the dataset, links the licence,
@@ -123,15 +128,16 @@ is parsed. A new edition needs a reviewed code change: its hash, and its layout 
 
 The import stores the whole file in one transaction, or nothing. It refuses, and writes nothing, when:
 
-- the file is larger than 20 MB, or its hash is not known;
+- the file is larger than 20 MiB, or its hash is not known;
 - the header layout is not the expected one, cell by cell;
-- any row is not valid: a bad food code, a name longer than 200 characters, a value that is not a
-  number, implausible energy, or a repeated food code. Up to 20 such rows are listed with their row
+- any row is not valid: a bad food code, a name longer than 200 characters, a nutrient value that
+  is not a number, blank, `N` or `Tr`, implausible energy, or a repeated food code. Up to 20 such rows are listed with their row
   numbers and reasons;
 - the sheet has no data rows.
 
-A rerun of the same edition changes nothing (`unchanged 2887`). A newer edition updates the foods
-that it contains. Foods that only an older edition contains stay.
+A rerun of the same edition with the same macros version changes nothing (`unchanged 2887`). A
+newer edition, or a macros update that changes how the import reads the file, updates the foods
+that the file contains. Foods that only an older edition contains stay.
 
 ## Food data from Open Food Facts
 
@@ -160,13 +166,14 @@ seed from the Hugging Face Parquet export and then applies the daily delta files
 
 ### Later
 
-- The deltas resume 48 hours before the snapshot time. The worker reads the delta index at most once
-  an hour.
+- The deltas resume up to 48 hours before the snapshot time.
 - If the worker is down for longer than the index keeps files (about 14 days), the missing time
-  becomes an open gap. Run `macros reseed off` again. A seed closes every open gap that ends before
-  its snapshot time.
-- A quarantined unit blocks the units after it. Use `macros sync retry off <unit>` or
-  `macros sync skip off <unit> --reason "..."`. A skip records an open gap.
+  becomes an open gap. Run `mc exec worker macros reseed off` again. A seed closes every open gap
+  that ends before its snapshot time.
+- A quarantined unit blocks the units after it. `mc exec worker macros sync status` shows its unit
+  id. Use `mc exec worker macros sync retry off UNIT` or
+  `mc exec worker macros sync skip off UNIT --reason "..."`, with that id for `UNIT`. A skip records
+  an open gap.
 
 Set `ALERT_WEBHOOK_URL` to get sync alerts as JSON at an https URL. Without it, the worker writes
 them to its log only.

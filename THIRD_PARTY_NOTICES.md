@@ -5,7 +5,9 @@ their own licences.
 
 ## Food data
 
-The repository and the Docker image contain no food data. An installation loads it.
+The repository and the Docker image do not include the food datasets. An installation loads
+them. The code names three Open Food Facts products, with their barcodes and energy values, to
+check a download.
 
 ### Open Food Facts
 
@@ -15,8 +17,8 @@ its contents under the [Database Contents License](https://opendatacommons.org/l
 The worker downloads the public export and the daily changes, and the server asks the Open Food
 Facts API for a barcode that is not in the local data.
 
-If you share a database that contains this data, the Open Database License applies to it:
-attribute Open Food Facts, and share your changes to the data under the same licence.
+If you give a database that contains this data to someone else, read the Open Database License
+first. It asks for attribution, and it has share-alike terms for databases derived from the data.
 
 ### CoFID labelling dataset
 
@@ -53,8 +55,8 @@ including the GPL for Poppler.
 ## Libraries
 
 The JavaScript and TypeScript dependencies are listed in `pnpm-lock.yaml`, with their licences in
-each package. They are permissive licences (MIT, Apache-2.0, ISC, BSD), with these exceptions that
-need a notice:
+each package. Most have the MIT, Apache-2.0, ISC or BSD licence. This table names some with other
+terms. It is not a complete list:
 
 | Package | Licence | Use |
 |---|---|---|

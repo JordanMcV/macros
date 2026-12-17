@@ -7,6 +7,8 @@ shortcuts. It needs iOS 27 and Xcode 27.
 The app is not in the App Store. You build it and install it on your own iPhone, and it talks to
 your own macros server ([docs/setup.md](../docs/setup.md)).
 
+Each command block below starts in the repository root.
+
 ## Set your team, bundle identifier and server
 
 The project reads three build settings from `Config/Local.xcconfig`, which Git ignores:
@@ -67,8 +69,10 @@ xcrun simctl io booted screenshot add-food.png
 
 1. In Xcode, open Settings, Accounts, and add your Apple ID.
 2. Set the three values in `Config/Local.xcconfig`, as above.
-3. On the iPhone, open Settings, Privacy & Security, and turn on Developer Mode. The iPhone restarts.
-4. Connect the iPhone by cable once, and trust the Mac.
+3. Connect the iPhone by cable once, and trust the Mac. Open Xcode's Devices and Simulators window,
+   so that Xcode prepares the iPhone.
+4. On the iPhone, open Settings, Privacy & Security, and turn on Developer Mode. The setting appears
+   only after the iPhone was connected to Xcode. The iPhone restarts.
 5. Open `Macros.xcodeproj`, choose the iPhone as the run destination, and press Command-R. Xcode
    creates the signing certificate and the provisioning profiles.
 6. The first time, the iPhone refuses to open the app. Open Settings, General, VPN & Device
@@ -77,7 +81,8 @@ xcrun simctl io booted screenshot add-food.png
 The app uses HealthKit, a shared Keychain group for the widgets, and Siri. A paid Apple Developer
 Program membership supports all of them. A free Personal Team expires the app 7 days after each
 install, and it does not support every capability, so the build can fail at signing. When the app
-expires, nothing is lost: the server keeps the diary, and the next Health sync catches up.
+expires, the server still has the diary. After the next install, the Health sync catches up on
+food and water, and on the last 7 days of activity.
 
 ## Sign in
 
@@ -85,5 +90,17 @@ Open the app and choose to sign in. The app opens your server's sign-in page, yo
 passkey, and the page links the app. The iPhone reaches the server only while Tailscale is on,
 unless you open the server with Funnel ([docs/runbook.md](../docs/runbook.md), "Exposure").
 
-If you change `MACROS_SERVER_HOST` later, sign out in the app first. The app keeps its token in the
-Keychain and would send it to the new host.
+## Change the server
+
+The app does not record which server issued its token. A build for another server would send the
+old token to the new server. Before you change `MACROS_SERVER_HOST`:
+
+1. While the app still reaches the old server, sign out in the app. If the app says that it could
+   not unlink the iPhone, open it again with the old server in reach until the notice is gone.
+2. On the old server's Account page, check that the iPhone is no longer under "Connected apps".
+3. In the app's settings, turn off Apple Health if the new server must not get your Health data.
+   The app remembers that setting on the iPhone, not per server.
+
+If you cannot reach the old server, do not reuse the bundle identifier. Set a new `APP_BUNDLE_ID`
+for the new server and delete the old app. The new app has its own Keychain group, so it cannot
+read the old token.

@@ -34,14 +34,15 @@ corepack pnpm typecheck
 corepack pnpm test
 ```
 
-The integration tests start Postgres 17 in Docker through Testcontainers. Without Docker, they run
-on PGlite, and the tests that need real Postgres are skipped:
+The integration tests start Postgres 17 in Docker through Testcontainers. Without Docker,
+`corepack pnpm test` skips them. To run them without Docker, use PGlite, a stand-in for Postgres:
 
 ```sh
 corepack pnpm test:pglite
 ```
 
-A run without Docker is not a full run. Run the tests with Docker before you open a pull request.
+A PGlite run is not a full run: the tests that need real Postgres or the Docker CLI are still
+skipped. Run the tests with Docker before you open a pull request.
 
 The web end-to-end tests use Playwright with a virtual passkey authenticator:
 
@@ -69,10 +70,15 @@ corepack pnpm --filter @macros/web e2e
    node --env-file=.env server/src/main.ts
    ```
 
-4. Create a user: `node --env-file=.env server/src/cli/admin.ts invite "Sam"`.
+4. In another terminal, create a user: `node --env-file=.env server/src/cli/admin.ts invite "Sam"`.
+   Open the link at `http://localhost:3001`.
+
+The server listens on all interfaces, so use this only on a network you trust.
 
 For work on the web app, `MACROS_API=http://localhost:3001 corepack pnpm --filter @macros/web dev`
-starts Vite and proxies the API to the server.
+starts Vite on port 5173 and proxies the API to the server. A passkey is bound to the origin of the
+page, so set `PUBLIC_ORIGIN=http://localhost:5173` in `.env` and restart the server before you
+register or sign in through Vite.
 
 ## Database changes
 
@@ -90,7 +96,7 @@ deploy.
 
 ## Dependencies
 
-Pin exact versions. Do not add a package version that is less than 14 days old.
+Pin exact versions.
 
 ## Licence
 

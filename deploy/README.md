@@ -9,7 +9,7 @@
 | `compose.restore-test.yaml` | The isolated project that `restore-test.sh` restores a dump into. |
 | `tailscale/serve-tailnet.json` | The default Serve config. Serve on 443 to `server:3001`, tailnet only. It has no `AllowFunnel` key. |
 | `tailscale/serve-funnel.json` | The same, plus Funnel on 443. Used only when `MACROS_EXPOSURE=funnel`. |
-| `tailscale/start-sidecar.sh` | The sidecar's entrypoint. On every start it checks `MACROS_EXPOSURE`, sets `TS_SERVE_CONFIG`, and runs `containerboot`. `exposure-check` runs the same checks once per deploy. |
+| `tailscale/start-sidecar.sh` | The sidecar's entrypoint. On every start it checks `MACROS_EXPOSURE`, sets `TS_SERVE_CONFIG`, and runs `containerboot`. `exposure-check` runs the `MACROS_EXPOSURE` check once per deploy. |
 | `backup.sh` | Backs up the database and the Tailscale node state into a target directory. |
 | `restore-test.sh`, `restore/` | The restore test, its checks, and the SQL that revokes restored sessions and grants. |
 
@@ -22,7 +22,7 @@
 - No service publishes a port on the host.
 - Persistent data lives under `MACROS_DATA_DIR` on the host, in `postgres/` and `tailscale/`,
   outside the checkout. Compose refuses to start without the setting.
-- `.env.example` in the repository root lists every setting.
+- `.env.example` in the repository root lists the settings of the stack.
 
 ## Exposure
 
@@ -32,7 +32,7 @@
 |---|---|---|
 | unset, empty, or `tailnet` | `serve-tailnet.json` | Tailnet only: 443. |
 | `funnel` | `serve-funnel.json` | 443 also on the internet through Funnel. |
-| anything else | none | `exposure-check` fails and the deploy fails. The sidecar refuses to start as well, also after `up --no-deps` or a restart. |
+| anything else | none | `exposure-check` fails and the deploy fails. The sidecar refuses to start as well. |
 
 The two configs differ only in the `AllowFunnel` key, so the switch changes nothing else. Funnel
 also needs the `funnel` node attribute for `tag:macros` in the tailnet policy.

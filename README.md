@@ -19,6 +19,10 @@
   <img alt="Reports: a week of energy against the goal" src="docs/images/ios-reports.png" width="200">
 </p>
 
+<p align="center">
+  <img alt="The web app: a day in the diary" src="docs/images/web-diary.png" width="520">
+</p>
+
 ## What it does
 
 - **Diary.** Log food by meal, with energy, protein, carbohydrate and fat against a daily goal. Copy a
@@ -75,7 +79,7 @@ You need a Linux host with Docker, and a Tailscale account.
 ```sh
 git clone https://github.com/JordanMcV/macros.git
 cd macros
-cp .env.example .env        # then fill it in
+cp .env.example .env && chmod 600 .env    # then fill it in
 docker compose --env-file .env -f deploy/compose.yaml up -d --build
 docker compose --env-file .env -f deploy/compose.yaml exec server macros invite "Your Name"
 ```
@@ -103,18 +107,22 @@ macros keeps the diary in your Postgres database. It contacts other services onl
 
 | Service | When | What is sent |
 |---|---|---|
-| Tailscale | Always | Network traffic, encrypted. Tailscale provides the HTTPS certificate. |
-| Open Food Facts | When you set `OFF_USER_AGENT_CONTACT` | Barcodes that are not in the local data, and the contact you chose. The worker also downloads the public data export. |
-| OpenRouter and the model provider it selects | When you set `OPENROUTER_API_KEY` | Chat messages, the diary context of the day, and nutrition label photos. |
-| Web search and the pages the assistant reads | When the chat looks up food eaten out | The search words and the page requests. |
-| Claude or ChatGPT | When a user connects one through MCP | The diary data that the user's conversation asks for. |
+| Tailscale | Always | Network traffic, encrypted. Tailscale gets the HTTPS certificate, so the host name `macros.<your tailnet>.ts.net` appears in the public certificate transparency logs. |
+| Open Food Facts, and Hugging Face, which hosts its data export | When you set `OFF_USER_AGENT_CONTACT` | Barcodes that are not in the local data, and the contact you chose. The worker also downloads the public data export and the daily changes. |
+| OpenRouter and the model provider it selects | When you set `OPENROUTER_API_KEY` | The chat conversation, the diary data that the assistant reads to answer (any day, not only today), your time zone, and nutrition label photos. If you set `ASSISTANT_BASE_URL`, that server gets all of this, and the API key. |
+| Web search and the pages the assistant reads | When the assistant is on, unless `ASSISTANT_WEB=off` | The search words that the model writes, and the page requests. |
+| Claude or ChatGPT | When a user connects one through MCP | Everything that the client reads with the user's grant: diary entries, notes, weight and activity. When a client starts to connect, the server also fetches that client's metadata document from its vendor. |
 | Your alert webhook | When you set `ALERT_WEBHOOK_URL` | Food data sync alerts. |
 
-Without the optional settings, nothing leaves the host except through Tailscale.
+Without the optional settings, the server contacts only Tailscale.
+
+The iPhone app can sync with Apple Health, if the user turns that on. It writes food and water to
+Health on the iPhone, and it uploads weight, steps and active and resting energy from Health to
+your server.
 
 ## Food data and licences
 
-The repository contains no food data. You load it after you install macros:
+The repository does not include the food datasets. You load them after you install macros:
 
 - **Open Food Facts** is licensed under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
   The worker downloads it.
@@ -142,7 +150,7 @@ corepack pnpm install
 corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test
 ```
 
-The tests use Postgres 17 in Docker when Docker runs, and PGlite otherwise.
+The integration tests use Postgres 17 in Docker. Without Docker they are skipped.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ## Licence
