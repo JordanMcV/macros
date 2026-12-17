@@ -1,7 +1,8 @@
 import { mcpSchemas } from "@macros/shared";
 import { Hono } from "hono";
 import { z } from "zod";
-import type { ModelEndpoint } from "../assistant/chat.ts";
+import type { CompletionUsage, ModelEndpoint } from "../assistant/chat.ts";
+import { type LabelReading, labelImage, readLabel } from "../assistant/label.ts";
 import { confirmBody, confirmProposal } from "../assistant/proposals.ts";
 import { ASSISTANT_LIMITS, historyMessage, runAssistantTurn, type TurnResult } from "../assistant/turn.ts";
 import { cachedFetcher, fetchPublicPage, openRouterSearch, type WebDeps } from "../assistant/web.ts";
@@ -25,17 +26,30 @@ export { ASSISTANT_LIMITS };
 // A finished turn is answered again from here, without the model, when the app retries it.
 export const TURN_CACHE = { ttlMs: 15 * 60_000, maxEntries: 500 };
 
-const turnBody = z.strictObject({
-  turn_id: z.uuid(),
-  history: z.array(historyMessage).max(ASSISTANT_LIMITS.history).default([]),
-  message: z.string().trim().min(1).max(2000),
-});
+const turnBody = z
+  .strictObject({
+    turn_id: z.uuid(),
+    history: z.array(historyMessage).max(ASSISTANT_LIMITS.history).default([]),
+    message: z.string().trim().max(2000),
+    // A photo of a nutrition label. It is read and dropped, never stored.
+    image: labelImage.optional(),
+  })
+  .refine((body) => body.message !== "" || body.image !== undefined, {
+    message: "Send a message or a photo",
+    path: ["message"],
+  });
+const labelBody = z.strictObject({ image: labelImage });
+
+const NO_LABEL =
+  "I could not read a nutrition table in that photo. Move closer, keep the pack flat, and avoid glare.";
 
 interface TurnResponse {
   reply: string;
   writes: TurnResult["writes"];
   choices: TurnResult["choices"];
   proposals: TurnResult["proposals"];
+  // The label read from this turn's photo, for the app to send back in the history.
+  label: LabelReading | null;
   model: string | null;
   stopped_at_step_limit: boolean;
   incomplete: boolean;
@@ -82,6 +96,59 @@ export function assistantRoutes(deps: Deps) {
 
   app.use("/api/assistant/*", requireUser(deps));
 
+  // Null when the photo has no readable nutrition table. Throws when the model does not answer.
+  const read = async (image: string, signal: AbortSignal) => {
+    const started = performance.now();
+    let usage: CompletionUsage | undefined;
+    const fields = () => ({
+      model: usage?.model ?? config.ASSISTANT_MODEL,
+      image_chars: image.length,
+      cost: usage?.cost,
+      duration_ms: Math.round(performance.now() - started),
+    });
+    try {
+      const label = await readLabel(
+        {
+          baseUrl: config.ASSISTANT_BASE_URL,
+          model: config.ASSISTANT_MODEL,
+          apiKey: config.OPENROUTER_API_KEY,
+        },
+        image,
+        {
+          signal,
+          onCompletion: (done) => {
+            usage = done;
+          },
+        },
+      );
+      log.info("[Assistant] Label read", {
+        ...fields(),
+        found: label !== null,
+        check: label?.check.length,
+        not_read: label?.not_read.length,
+      });
+      return label;
+    } catch (error) {
+      log.error("[Assistant] Label read failed", { ...fields(), ...describeError(error) });
+      throw error;
+    }
+  };
+
+  // Reads a label photo for the Create a food form.
+  app.post("/api/assistant/labels", async (c) => {
+    if (!config.OPENROUTER_API_KEY) return c.json({ error: "assistant_disabled" }, 503);
+    const hit = counter.hit(`user:${c.get("user").id}`, ASSISTANT_LIMITS.turns, ASSISTANT_LIMITS.windowMs);
+    if (!hit.ok) return c.json({ error: "rate_limited" }, 429, { "retry-after": String(hit.retryAfter) });
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const parsed = labelBody.safeParse(body);
+    if (!parsed.success) return invalidRequest(c, parsed.error);
+    try {
+      return c.json({ label: await read(parsed.data.image, c.req.raw.signal) });
+    } catch {
+      return c.json({ error: "assistant_unavailable" }, 502);
+    }
+  });
+
   app.post("/api/assistant/turns", async (c) => {
     if (!config.OPENROUTER_API_KEY) return c.json({ error: "assistant_disabled" }, 503);
     const user = c.get("user");
@@ -108,14 +175,33 @@ export function assistantRoutes(deps: Deps) {
     const started = performance.now();
     running.add(key);
     let result: TurnResult;
+    let label: LabelReading | null = null;
     try {
+      if (parsed.data.image) {
+        label = await read(parsed.data.image, c.req.raw.signal);
+        if (!label) {
+          const response: TurnResponse = {
+            reply: NO_LABEL,
+            writes: [],
+            choices: [],
+            proposals: [],
+            label: null,
+            model: null,
+            stopped_at_step_limit: false,
+            incomplete: false,
+          };
+          remember(key, response, Date.now());
+          return c.json(response);
+        }
+      }
       result = await runAssistantTurn({
         db: deps.db,
         endpoint,
         caller: { scope: webScope(user), timeZone: user.timeZone },
         turnId: parsed.data.turn_id,
         history: parsed.data.history,
-        message: parsed.data.message,
+        message: parsed.data.message || "Log this food.",
+        ...(label ? { label } : {}),
         now: new Date(),
         signal: c.req.raw.signal,
         beforeWrite: () => stillSignedIn(deps, headers, user),
@@ -176,6 +262,7 @@ export function assistantRoutes(deps: Deps) {
       writes,
       choices: result.choices,
       proposals: result.proposals,
+      label,
       model: trace.finalModel,
       stopped_at_step_limit: trace.stop === "step_limit",
       incomplete: trace.stop !== null,
@@ -185,7 +272,7 @@ export function assistantRoutes(deps: Deps) {
     return c.json(response);
   });
 
-  // Saves a looked-up food as its card showed it and logs one serving. Safe to repeat.
+  // Saves a proposed food as its card showed it, or as the user corrected it, and logs one serving. Safe to repeat.
   app.post("/api/assistant/proposals/:id/confirm", async (c) => {
     const user = c.get("user");
     const id = c.req.param("id");

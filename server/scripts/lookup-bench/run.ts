@@ -110,7 +110,7 @@ runs: for (let repeat = 1; repeat <= Number(values.repeats); repeat++) {
     });
     const seconds = Math.round((performance.now() - started) / 100) / 10;
     const outcome: Outcome = {
-      proposal: result.proposals[0] ?? null,
+      proposal: (result.proposals[0] as Outcome["proposal"]) ?? null,
       writes: result.writes.length,
       fetchedOk,
       reply: result.reply,

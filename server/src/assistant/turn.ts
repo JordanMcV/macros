@@ -8,6 +8,7 @@ import {
   runTurn,
   type TurnTrace,
 } from "./chat.ts";
+import { type LabelReading, labelReading } from "./label.ts";
 import type { LookupBudget, Proposal } from "./lookup.ts";
 import { systemPrompt } from "./prompt.ts";
 import { ASSISTANT_WRITE_TOOLS, assistantTools, type Choice } from "./tools.ts";
@@ -32,7 +33,12 @@ export const ASSISTANT_LIMITS = {
 };
 
 export const historyMessage = z.discriminatedUnion("role", [
-  z.strictObject({ role: z.literal("user"), content: z.string().max(4000) }),
+  z.strictObject({
+    role: z.literal("user"),
+    content: z.string().max(4000),
+    // What was read from the photo sent with this message.
+    label: labelReading.optional(),
+  }),
   z.strictObject({
     role: z.literal("assistant"),
     content: z.string().max(4000),
@@ -75,9 +81,13 @@ export function localClock(timeZone: string, now: Date) {
 
 // The app keeps the conversation as text. Its write cards come back as operation ids, so "undo that"
 // can name the operation; tool calls and results never come back, so no client can forge one.
+const withLabel = (content: string, label: LabelReading | undefined) =>
+  label ? `${content}\n\nNutrition label read from the user's photo: ${JSON.stringify(label)}` : content;
+
 export function historyMessages(history: readonly HistoryMessage[]): ChatMessage[] {
   return history.map((message) => {
-    if (message.role === "user" || !message.operations?.length) {
+    if (message.role === "user") return { role: "user", content: withLabel(message.content, message.label) };
+    if (!message.operations?.length) {
       return { role: message.role, content: message.content };
     }
     const ids = message.operations.map((op) => `${op.operation_id}${op.undone ? " (undone)" : ""}`);
@@ -109,6 +119,8 @@ export interface TurnRequest {
   turnId: string;
   history: readonly HistoryMessage[];
   message: string;
+  // The label on the photo sent with this message.
+  label?: LabelReading;
   // The one clock of the turn: the prompt and every tool read it.
   now: Date;
   signal?: AbortSignal;
@@ -122,19 +134,29 @@ export interface TurnRequest {
 export async function runAssistantTurn(request: TurnRequest): Promise<TurnResult> {
   const deadline = AbortSignal.timeout(ASSISTANT_LIMITS.deadlineMs);
   const signal = request.signal ? AbortSignal.any([deadline, request.signal]) : deadline;
+  // Without a new photo, the newest label of the conversation can still be used: "make it 3 slices".
+  const label =
+    request.label ??
+    request.history
+      .flatMap((message) => (message.role === "user" && message.label ? [message.label] : []))
+      .at(-1);
   const tools = assistantTools(
     request.db,
     request.caller,
     { id: request.turnId, now: request.now },
     request.web ? { ...request.web, signal } : undefined,
+    label,
   );
   const messages: ChatMessage[] = [
     {
       role: "system",
-      content: systemPrompt(localClock(request.caller.timeZone, request.now), { web: Boolean(request.web) }),
+      content: systemPrompt(localClock(request.caller.timeZone, request.now), {
+        web: Boolean(request.web),
+        label: label !== undefined,
+      }),
     },
     ...historyMessages(request.history),
-    { role: "user", content: request.message },
+    { role: "user", content: withLabel(request.message, request.label) },
   ];
   const trace = await runTurn(request.endpoint, messages, tools, {
     limits: ASSISTANT_LIMITS,
@@ -147,7 +169,7 @@ export async function runAssistantTurn(request: TurnRequest): Promise<TurnResult
   });
   const writes = writesOf(trace);
   // A proposal is stored and stays confirmable even when the turn stops early.
-  const proposals = tools.lookup?.state.proposals ?? [];
+  const proposals = tools.proposals();
   const usedWeb = tools.lookup?.state.usedWeb ?? false;
   if (trace.stop !== null) {
     const saved = writes.length > 0 || proposals.length > 0;

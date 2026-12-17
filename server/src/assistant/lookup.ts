@@ -27,7 +27,7 @@ const fetchInput = z.strictObject({
   page: z.number().int().min(1).max(50).optional(),
 });
 
-const definition = (name: string, description: string, schema: z.ZodType): OpenAiTool => {
+export const definition = (name: string, description: string, schema: z.ZodType): OpenAiTool => {
   const parameters = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
   delete parameters.$schema;
   return { type: "function", function: { name, description, parameters } };
@@ -73,7 +73,7 @@ export interface LookupState {
   proposals: Proposal[];
 }
 
-const refuse = (error: string, message: string): ToolOutcome => ({
+export const refuse = (error: string, message: string): ToolOutcome => ({
   ok: false,
   content: JSON.stringify({ error, message }),
 });

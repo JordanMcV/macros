@@ -87,8 +87,9 @@ export const PUBLIC_ROUTES = [
   "/api/goals",
   "/api/goals/impact",
   "/api/reports",
-  // The in-app assistant: one chat turn, and confirming a food it looked up.
+  // The in-app assistant: one chat turn, reading a label photo, and confirming a food it proposed.
   "/api/assistant/turns",
+  "/api/assistant/labels",
   "/api/assistant/proposals/",
   // The Apple Health shortcut, with a Health export token only (SDD 12.3).
   "/api/health-export/claim",
@@ -98,6 +99,9 @@ export const PUBLIC_ROUTES = [
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
+// The routes that take a photo in their JSON.
+const PHOTO_ROUTES = new Set(["/api/assistant/turns", "/api/assistant/labels"]);
+const MAX_PHOTO_BODY_BYTES = 3 * 1024 * 1024;
 const MAX_IN_FLIGHT = 64;
 
 // Middleware instances created once per process, so the caps count the whole process.
@@ -131,9 +135,10 @@ export function createPublicApp(deps: AppDeps) {
   app.use(fetchMetadataGuard([deps.config.PUBLIC_ORIGIN]));
   app.use(deps.edge.perIp);
   // After the cheap refusals, so an unwanted request never gets its body buffered.
-  app.use(
-    bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "payload_too_large" }, 413) }),
-  );
+  const limitBody = (maxSize: number) =>
+    bodyLimit({ maxSize, onError: (c) => c.json({ error: "payload_too_large" }, 413) });
+  const bodyLimits = { photo: limitBody(MAX_PHOTO_BODY_BYTES), other: limitBody(MAX_BODY_BYTES) };
+  app.use((c, next) => bodyLimits[PHOTO_ROUTES.has(c.req.path) ? "photo" : "other"](c, next));
   // The app's own write routes take JSON only. OAuth token and revoke are form-encoded and are not under /api.
   app.on(["POST", "PUT", "PATCH", "DELETE"], "/api/*", requireJson);
   app.get("/healthz", (c) => c.json({ status: "ok" }));

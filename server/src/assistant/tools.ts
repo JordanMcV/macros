@@ -6,7 +6,14 @@ import { loadLoggable, prepareItem } from "../diary/items.ts";
 import { canonicalJson } from "../ledger/hash.ts";
 import { DIARY_TOOLS, type McpCaller, toolServices } from "../mcp/tools.ts";
 import { dataFor } from "../repository/index.ts";
-import { LOOKUP_DEFINITIONS, LOOKUP_TOOL_NAMES, type LookupBudget, lookupTools } from "./lookup.ts";
+import { LABEL_DEFINITION, type LabelReading, labelTool } from "./label.ts";
+import {
+  LOOKUP_DEFINITIONS,
+  LOOKUP_TOOL_NAMES,
+  type LookupBudget,
+  lookupTools,
+  type Proposal,
+} from "./lookup.ts";
 import type { WebDeps } from "./web.ts";
 
 // The diary tools the in-app assistant may call. Creating foods and saved meals stays in the app.
@@ -215,6 +222,7 @@ export function assistantTools(
   caller: Pick<McpCaller, "scope" | "timeZone">,
   turn: { id: string; now: Date },
   web?: { deps: WebDeps; budget: LookupBudget; signal: AbortSignal },
+  label?: LabelReading,
 ) {
   const tools = DIARY_TOOLS.filter(({ tool }) =>
     (ASSISTANT_TOOL_NAMES as readonly string[]).includes(tool.name),
@@ -229,8 +237,10 @@ export function assistantTools(
     })),
     OFFER_CHOICES,
     ...(web ? LOOKUP_DEFINITIONS : []),
+    ...(label ? [LABEL_DEFINITION] : []),
   ];
   const lookup = web ? lookupTools(db, caller.scope.userId, web.deps, web.budget, web.signal) : null;
+  const labelled: Proposal[] = [];
 
   const invalid = (message: string): ToolOutcome => ({
     ok: false,
@@ -264,6 +274,8 @@ export function assistantTools(
       };
     }
 
+    if (label && name === LABEL_DEFINITION.function.name)
+      return labelTool(db, caller.scope.userId, label, input, (proposal) => labelled.push(proposal));
     if (lookup && (LOOKUP_TOOL_NAMES as readonly string[]).includes(name)) return lookup.call(name, input);
     // Text from a fetched page is untrusted: once the turn has read one, it cannot change the diary.
     // The user saves a looked-up food by confirming its card.
@@ -307,5 +319,6 @@ export function assistantTools(
     // The options of the last offer_choices call, with the foods filled in.
     choices: async (): Promise<Choice[]> => (offered ? resolveChoices(db, caller, offered) : []),
     lookup,
+    proposals: (): Proposal[] => [...labelled, ...(lookup?.state.proposals ?? [])],
   };
 }

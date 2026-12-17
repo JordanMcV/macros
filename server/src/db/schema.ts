@@ -1,4 +1,11 @@
-import type { BasisSnapshot, HealthTotals, NutrientKey, NutrientMeta, ResolvedAmount } from "@macros/shared";
+import type {
+  BasisSnapshot,
+  HealthTotals,
+  mcpSchemas,
+  NutrientKey,
+  NutrientMeta,
+  ResolvedAmount,
+} from "@macros/shared";
 import { type SQL, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -19,6 +26,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { LabelReading } from "../assistant/label.ts";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -632,7 +640,7 @@ export const appTokens = pgTable(
   ],
 );
 
-// A food the assistant read from a web page, waiting for the user to confirm it. The values are kept
+// A food the assistant read from a web page or a label photo, waiting for the user to confirm it. The values are kept
 // here so that confirming creates exactly what was shown; the model never types them again.
 export const assistantProposals = pgTable(
   "assistant_proposals",
@@ -655,12 +663,23 @@ export interface AssistantProposal {
   brand: string | null;
   serving_name: string;
   serving_grams: number | null;
-  kcal: number;
+  // Null only for a label whose energy could not be read; the user then types it.
+  kcal: number | null;
   protein_g: number | null;
   carbs_g: number | null;
   fat_g: number | null;
-  source_url: string;
-  source_kind: "official" | "third_party";
+  source_url: string | null;
+  source_kind: "official" | "third_party" | "label";
+  // The meal the user named, if any. Only for a label.
+  meal?: (typeof mcpSchemas.MEALS)[number] | null;
+  // For a label: the values as printed and the amount eaten, in the unit of the label.
+  label?: {
+    reading: LabelReading;
+    amount: number;
+    unit: "g" | "ml";
+    // Set when the amount is a number of the label's own servings.
+    serving_count: number | null;
+  };
 }
 
 // Daily activity totals that the iPhone app reads from Apple Health and uploads. Each value is null
