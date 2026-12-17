@@ -166,7 +166,7 @@ const list = (items: readonly string[]) => `[${items.map(quote).join(", ")}]`;
 
 // Reads one pinned revision of the Hugging Face Parquet export (SDD 11.3). The whole file is downloaded
 // first: DuckDB reading it remotely made thousands of small range requests and ran at about 70 KB/s on
-// host, against 77 MB/s for one download. DuckDB then filters the local copy to UK and Irish products in
+// a Raspberry Pi 5, against 77 MB/s for one download. DuckDB then filters the local copy to UK and Irish products in
 // an attempt-specific local database, runs the pre-merge checks there, and only then streams the rows.
 // A retry starts again from the same revision, which the unit names.
 export function duckdbSeedReader(deps: DuckSeedDeps): SeedReader {

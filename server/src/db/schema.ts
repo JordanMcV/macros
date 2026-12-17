@@ -69,7 +69,7 @@ export const accountLinks = pgTable(
     kind: text("kind", { enum: ["bootstrap", "invite", "device", "recovery"] }).notNull(),
     codeHash: text("code_hash").notNull().unique(),
     targetUserId: text("target_user_id").references(() => user.id, { onDelete: "cascade" }),
-    // Null for host recovery, where shell access on host is the authority.
+    // Null for host recovery, where shell access on the host is the authority.
     issuedBy: text("issued_by").references(() => user.id, { onDelete: "set null" }),
     reason: text("reason"),
     inviteeName: text("invitee_name"),

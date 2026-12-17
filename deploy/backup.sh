@@ -10,13 +10,16 @@
 #   macros-db/weekly/YYYY-MM-DD.dump    Sunday's dump, WEEKLY_KEEP kept (default 4)
 #   macros-tailscale/                   a copy of ${MACROS_DATA_DIR}/tailscale, replaced on each run
 #
+# MACROS_DATA_DIR is the absolute path from the stack's .env.
+#
 # Both are secrets. The dump holds every diary and every sign-in record. The node state is enough to
 # act as the macros node on your tailnet. Keep the target directory on another machine, readable by
 # you only, and encrypt it if the storage is not yours.
 #
-# The state directory belongs to root, so the copy uses sudo. Run the script from cron as a user who
-# may run docker and sudo without a password. It exits non-zero when an item fails. Check a dump
-# with deploy/restore-test.sh (docs/restore-test.md).
+# The state directory belongs to root, so the copy uses sudo -n. Run the script from cron as a user
+# who may run docker and sudo without a password. One run at a time holds a lock on the target
+# directory. It exits non-zero when an item fails. Check a dump with deploy/restore-test.sh
+# (docs/restore-test.md).
 #
 # The tests source this file to call one function at a time, so every function checks its own
 # commands and returns non-zero on a failure.
@@ -144,23 +147,35 @@ prune_macros_dumps() {
 # copy still owned by root could not be read by a later sync of the target directory, so the item
 # checks that everything it staged belongs to this user. The node identity is tailscaled.state; a
 # copy without a readable, non-empty one is not a backup. cp -r copies into an existing destination
-# as a subdirectory, which would keep a stale state file at the checked path, so an existing staging
-# directory (left by a killed run) fails the item.
+# as a subdirectory, which would keep a stale state file at the checked path, so a staging directory
+# that a killed run left is removed first.
+#
+# The copy of the run before is never deleted before the new one is in place: it moves to
+# macros-tailscale.old, the new copy takes its name, and only then is the old one removed. A failed
+# move puts the old copy back, and so does the next run after a kill between the two moves.
 root_copy() {
-  sudo cp -r "$1" "$2" && sudo chown -R "$(id -u):$(id -g)" "$2"
+  sudo -n cp -r "$1" "$2" && sudo -n chown -R "$(id -u):$(id -g)" "$2"
 }
 
 backup_macros_tailscale() {
   local final="${BACKUP_DIR}/macros-tailscale"
   local dest="${final}.new"
+  local previous="${final}.old"
   local foreign
-  if [ -z "${MACROS_DATA_DIR:-}" ]; then
-    log "          macros tailscale: set MACROS_DATA_DIR, as in the stack's .env"
-    return 1
+  case "${MACROS_DATA_DIR:-}" in
+    /*) ;;
+    *)
+      log "          macros tailscale: set MACROS_DATA_DIR to the absolute path in the stack's .env"
+      return 1
+      ;;
+  esac
+  if [ ! -e "${final}" ] && [ -e "${previous}" ]; then
+    mv "${previous}" "${final}" || return 1
+    log "          macros tailscale: put back the copy that a killed run had set aside"
   fi
   if [ -e "${dest}" ]; then
-    log "          macros tailscale: ${dest} already exists"
-    return 1
+    rm -rf -- "${dest}" || return 1
+    log "          macros tailscale: removed the staging copy that a killed run left"
   fi
   root_copy "${MACROS_DATA_DIR}/tailscale" "${dest}" || return 1
   foreign="$(find "${dest}" ! -user "$(id -u)" -print)" || return 1
@@ -173,8 +188,21 @@ backup_macros_tailscale() {
     log "          macros tailscale: no readable tailscaled.state in the staged copy"
     return 1
   fi
-  rm -rf -- "${final}" || return 1
-  mv "${dest}" "${final}" || return 1
+  if [ -e "${previous}" ]; then
+    rm -rf -- "${previous}" || return 1
+  fi
+  if [ -e "${final}" ]; then
+    mv "${final}" "${previous}" || return 1
+  fi
+  if ! mv "${dest}" "${final}"; then
+    if [ -e "${previous}" ]; then
+      mv "${previous}" "${final}" || log "          macros tailscale: the copy of the run before is in ${previous}"
+    fi
+    return 1
+  fi
+  if [ -e "${previous}" ]; then
+    rm -rf -- "${previous}" || return 1
+  fi
 }
 
 main() {
@@ -183,11 +211,25 @@ main() {
     exit 64
   fi
   BACKUP_DIR="$1"
-  DATE="$(date +%F)"
-  DOW="$(date +%u)"
+  DATE="$(date +%F)" || exit 1
+  DOW="$(date +%u)" || exit 1
   DAILY_KEEP="${DAILY_KEEP:-7}"
   WEEKLY_KEEP="${WEEKLY_KEEP:-4}"
+  local keep
+  for keep in "${DAILY_KEEP}" "${WEEKLY_KEEP}"; do
+    if ! [[ "${keep}" =~ ^[1-9][0-9]*$ ]]; then
+      printf 'DAILY_KEEP and WEEKLY_KEEP must be whole numbers above 0\n' >&2
+      exit 64
+    fi
+  done
   mkdir -p "${BACKUP_DIR}" || exit 1
+
+  # One run at a time for the whole target directory, the Tailscale copy included.
+  exec 8> "${BACKUP_DIR}/.lock" || exit 1
+  if ! flock -w "${MACROS_LOCK_WAIT}" 8; then
+    log "ERROR: another run holds ${BACKUP_DIR}/.lock"
+    exit 1
+  fi
 
   local failed=0 item
   for item in backup_macros_db backup_macros_tailscale; do
@@ -206,6 +248,7 @@ main() {
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -uo pipefail
+  umask 077
   log() { printf '%s  %s\n' "$(date '+%F %H:%M:%S')" "$*"; }
   main "$@"
 fi

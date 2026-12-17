@@ -33,7 +33,7 @@ export type HostRecoveryResult =
   | { ok: true; displayName: string; url: string; expiresAt: Date }
   | { ok: false; matches: UserMatch[] };
 
-// SDD 9.1 host recovery: shell access on host is the authority, so the link has no issuer.
+// SDD 9.1 host recovery: shell access on the host is the authority, so the link has no issuer.
 export async function hostRecoveryLink(db: Db, config: Config, query: string): Promise<HostRecoveryResult> {
   const matches = await findUsers(db, query);
   const [target] = matches;

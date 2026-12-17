@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,15 @@ describe("the Serve configs", () => {
 const hasDocker = spawnSync("docker", ["compose", "version"]).status === 0;
 const SIDECAR_IMAGE = "tailscale/tailscale:v1.104.4";
 const emptyDir = mkdtempSync(join(tmpdir(), "macros-serve-empty-"));
-afterAll(() => rmSync(emptyDir, { recursive: true, force: true }));
+// A state directory of a node that has registered, and an empty env file for compose.
+const stateDir = mkdtempSync(join(tmpdir(), "macros-serve-state-"));
+writeFileSync(join(stateDir, "tailscaled.state"), "{}");
+const emptyEnvFile = join(stateDir, "empty.env");
+writeFileSync(emptyEnvFile, "");
+afterAll(() => {
+  rmSync(emptyDir, { recursive: true, force: true });
+  rmSync(stateDir, { recursive: true, force: true });
+});
 
 type Run = (args: string[], env: Record<string, string>) => { status: number | null; stdout: string };
 const runners: [string, Run | undefined][] = [
@@ -64,6 +72,8 @@ const runners: [string, Run | undefined][] = [
               `${join(deploy, "tailscale")}:/config:ro`,
               "-v",
               `${emptyDir}:/empty:ro`,
+              "-v",
+              `${stateDir}:/state:ro`,
               ...Object.entries(env).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
               "--entrypoint",
               "sh",
@@ -82,6 +92,7 @@ describe.each(runners)("start-sidecar.sh with %s", (_label, run) => {
   const start = (prefix: string, exposure?: string, extra: Record<string, string> = {}) =>
     (run as Run)([prefix], {
       MACROS_CONTAINERBOOT: "env",
+      TS_AUTHKEY: "tskey-test",
       ...(exposure === undefined ? {} : { MACROS_EXPOSURE: exposure }),
       ...extra,
     });
@@ -130,6 +141,24 @@ describe.each(runners)("start-sidecar.sh with %s", (_label, run) => {
     expect(exported(result.stdout)).toBeUndefined();
   });
 
+  runIf("refuses a first start with no auth key and no node state", () => {
+    const result = start("serve", "tailnet", {
+      TS_AUTHKEY: "",
+      TS_STATE_DIR: _label === "sh" ? emptyDir : "/empty",
+    });
+    expect(result.status).toBe(1);
+    expect(exported(result.stdout)).toBeUndefined();
+  });
+
+  runIf("starts with no auth key when the node has its state", () => {
+    const result = start("serve", "tailnet", {
+      TS_AUTHKEY: "",
+      TS_STATE_DIR: _label === "sh" ? stateDir : "/state",
+    });
+    expect(result.status, result.stdout).toBe(0);
+    expect(exported(result.stdout)).toBe(`${dir(_label)}/serve-tailnet.json`);
+  });
+
   runIf("stops after the checks with --check", () => {
     const result = (run as Run)(["serve", "--check"], {
       MACROS_CONTAINERBOOT: "env",
@@ -175,6 +204,9 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
         "compose",
         "--project-name",
         "macros",
+        // An explicit empty env file, so a developer's own .env never reaches these checks.
+        "--env-file",
+        emptyEnvFile,
         "-f",
         join(deploy, "compose.yaml"),
         "config",
@@ -230,7 +262,7 @@ describe.skipIf(!hasDocker)("docker compose config", () => {
     expect(missing.stderr).toContain("set MACROS_DATA_DIR");
   });
 
-  it("deploys without TS_AUTHKEY, for a node that has already registered", () => {
+  it("resolves without TS_AUTHKEY; the sidecar's entrypoint decides whether the node can start", () => {
     expect(resolved(undefined, ["TS_AUTHKEY"]).services.tailscale?.environment?.TS_AUTHKEY).toBe("");
   });
 

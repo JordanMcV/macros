@@ -17,7 +17,8 @@ IOS_FIXTURES=write corepack pnpm vitest run --project server server/test/ios-fix
 ```
 
 Without Docker, add `TEST_DB=pglite`. Commit the changed files with the server change that caused
-them. Ids, tokens, and times change on every run; the shapes do not.
+them. Ids and times change on every run; the shapes do not. The saved app token is a fixed
+placeholder, not the token that the server issued.
 
 ## Files
 

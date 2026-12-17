@@ -4,7 +4,8 @@ enum AppConfig {
     // The host comes from MACROS_SERVER_HOST in Config/Local.xcconfig, through Info.plist.
     static let serverURL: URL = {
         let host = Bundle.main.object(forInfoDictionaryKey: "MacrosServerHost") as? String ?? ""
-        guard !host.isEmpty, let url = URL(string: "https://\(host)") else {
+        let isHost = !host.isEmpty && host.allSatisfy { $0.isLetter || $0.isNumber || ".-:".contains($0) }
+        guard isHost, let url = URL(string: "https://\(host)") else {
             fatalError("Set MACROS_SERVER_HOST in ios/Config/Local.xcconfig")
         }
         return url

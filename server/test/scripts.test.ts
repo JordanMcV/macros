@@ -446,10 +446,39 @@ describe("deploy/backup.sh", () => {
       expect(out).toContain("no readable tailscaled.state");
     });
 
-    it("fails, without copying, when a killed run left the destination", () => {
-      const out = tailscale(`${copied}\n    root_copy() { echo COPIED; }`, true);
+    it("removes the staging copy that a killed run left, then copies", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale.new"));
+      writeFileSync(join(nas, "macros-tailscale.new/half.txt"), "from a killed run");
+      const out = tailscale(copied, false, nas);
+      expect(out).toContain("removed the staging copy");
+      expect(out).toContain("RESULT=ok");
+      expect(readdirSync(join(nas, "macros-tailscale"))).toEqual(["tailscaled.state"]);
+    });
+
+    it("puts back the copy that a run killed between the two moves had set aside", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale.old"));
+      writeFileSync(join(nas, "macros-tailscale.old/tailscaled.state"), "good");
+      expect(tailscale("root_copy() { return 1; }", false, nas)).toContain("RESULT=failed");
+      expect(readFileSync(join(nas, "macros-tailscale/tailscaled.state"), "utf8")).toBe("good");
+      expect(existsSync(join(nas, "macros-tailscale.old"))).toBe(false);
+    });
+
+    it("keeps the copy of the run before when the new copy cannot take its place", () => {
+      const nas = temp();
+      mkdirSync(join(nas, "macros-tailscale"));
+      writeFileSync(join(nas, "macros-tailscale/tailscaled.state"), "good");
+      const failingMove = 'mv() { case "$1" in *.new) return 1 ;; *) command mv "$@" ;; esac; }';
+      expect(tailscale(`${copied}\n    ${failingMove}`, false, nas)).toContain("RESULT=failed");
+      expect(readFileSync(join(nas, "macros-tailscale/tailscaled.state"), "utf8")).toBe("good");
+      expect(existsSync(join(nas, "macros-tailscale.old"))).toBe(false);
+    });
+
+    it("fails, without copying, when MACROS_DATA_DIR is not an absolute path", () => {
+      const out = tailscale("root_copy() { echo COPIED; }", false, temp(), { MACROS_DATA_DIR: "data" });
       expect(out).toContain("RESULT=failed");
-      expect(out).toContain("already exists");
+      expect(out).toContain("absolute path");
       expect(out).not.toContain("COPIED");
     });
   });
@@ -463,6 +492,42 @@ describe("deploy/backup.sh, run as a command", () => {
     expect(result.status).toBe(64);
     expect(result.stderr).toContain("usage:");
     expect(result.calls).toEqual([]);
+  });
+
+  it.each([
+    ["DAILY_KEEP", "0"],
+    ["DAILY_KEEP", "-1"],
+    ["WEEKLY_KEEP", "two"],
+  ])("refuses %s=%s before it writes anything", (name, value) => {
+    const target = join(temp(), "target");
+    const result = run(script, [target], { [name]: value });
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain("whole numbers above 0");
+    expect(existsSync(target)).toBe(false);
+    expect(result.calls).toEqual([]);
+  });
+
+  it("lets one run at a time use a target directory", async () => {
+    const target = temp();
+    const start = (env: Record<string, string>) =>
+      new Promise<{ code: number | null; out: string }>((resolve) => {
+        const child = spawn("bash", [script, target], {
+          env: { PATH, HOME: target, MACROS_DATA_DIR: "", ...env },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let out = "";
+        child.stdout.on("data", (chunk) => {
+          out += chunk;
+        });
+        child.on("close", (code) => resolve({ code, out }));
+      });
+    const first = start({ FAKE_PG_DUMP_SLEEP: "3" });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const second = await start({ MACROS_LOCK_WAIT: "0" });
+    expect(second.code).toBe(1);
+    expect(second.out).toContain("another run holds");
+    expect(second.out).not.toContain("backup_macros_db");
+    expect((await first).out).toContain("ok      backup_macros_db");
   });
 
   it("writes the dump, reports the Tailscale state it could not copy, and exits non-zero", () => {
