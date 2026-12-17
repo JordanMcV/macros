@@ -1,7 +1,14 @@
 import Foundation
 
 enum AppConfig {
-    static let serverURL = URL(string: "https://macros.example.ts.net")!
+    // The host comes from MACROS_SERVER_HOST in Config/Local.xcconfig, through Info.plist.
+    static let serverURL: URL = {
+        let host = Bundle.main.object(forInfoDictionaryKey: "MacrosServerHost") as? String ?? ""
+        guard !host.isEmpty, let url = URL(string: "https://\(host)") else {
+            fatalError("Set MACROS_SERVER_HOST in ios/Config/Local.xcconfig")
+        }
+        return url
+    }()
     static let callbackScheme = "macros-app"
     static let healthSyncTaskIdentifier = "dev.macros.app.health-sync"
     static let clientName = "iPhone"

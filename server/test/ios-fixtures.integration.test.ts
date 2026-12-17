@@ -13,6 +13,8 @@ import { type Stack, startStack } from "./stack.ts";
 const FIXTURES = fileURLToPath(new URL("../../ios/Fixtures/", import.meta.url));
 const WRITE = process.env.IOS_FIXTURES === "write";
 
+const FIXTURE_TOKEN = "A".repeat(43);
+
 const DAY = "2026-11-02";
 const EMPTY_DAY = "2026-11-03";
 
@@ -55,6 +57,8 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       body: { code, verifier: pkce.verifier, device_name: "Sam's iPhone" },
     });
     const { token } = expectOk("app-token", exchange, "POST", "/api/app/token");
+    // The saved fixture carries a fixed placeholder, never a token the server issued.
+    saved.set("app-token", { ...exchange.body, token: FIXTURE_TOKEN });
     const get = (path: string) => appRequest(stack.publicApp, token, path);
     const post = (path: string, body: unknown) => appRequest(stack.publicApp, token, path, { body });
     expectOk("app-me", await get("/api/app/me"), "GET", "/api/app/me");

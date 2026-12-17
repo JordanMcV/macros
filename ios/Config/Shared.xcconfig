@@ -1,0 +1,7 @@
+// Defaults for every build. To set your own team, bundle identifier and server, copy
+// Local.xcconfig.example to Local.xcconfig. Git ignores Local.xcconfig.
+DEVELOPMENT_TEAM =
+APP_BUNDLE_ID = dev.macros.app
+MACROS_SERVER_HOST = macros.example.ts.net
+
+#include? "Local.xcconfig"

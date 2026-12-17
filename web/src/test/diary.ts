@@ -30,7 +30,7 @@ import { json } from "./fetch.ts";
 export const TODAY = "2026-10-26";
 export const NOW = new Date("2026-10-26T12:00:00Z");
 
-export const ACCOUNT = { user_id: "u1", display_name: "Jordan", role: "member", time_zone: "Europe/Dublin" };
+export const ACCOUNT = { user_id: "u1", display_name: "Sam", role: "member", time_zone: "Europe/Dublin" };
 
 export const nutrients = (values: Partial<Nutrients>): Nutrients => ({ ...unknownNutrients(), ...values });
 

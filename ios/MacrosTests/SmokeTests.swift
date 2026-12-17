@@ -2,7 +2,9 @@ import Testing
 @testable import Macros
 
 struct SmokeTests {
-    @Test func serverURLIsTheTailnetHost() {
-        #expect(AppConfig.serverURL.host() == "macros.example.ts.net")
+    @Test func serverURLIsAnHTTPSOriginFromTheBuildSettings() {
+        #expect(AppConfig.serverURL.scheme == "https")
+        #expect(AppConfig.serverURL.host()?.isEmpty == false)
+        #expect(AppConfig.serverURL.path().isEmpty)
     }
 }

@@ -73,6 +73,6 @@ struct RequestEncodingTests {
             body: Optional<UndoRequest>.none, token: "abc")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer abc")
         #expect(request.httpShouldHandleCookies == false)
-        #expect(request.url?.absoluteString == "https://macros.example.ts.net/api/diary/days/2026-11-11")
+        #expect(request.url?.absoluteString == "\(AppConfig.serverURL.absoluteString)/api/diary/days/2026-11-11")
     }
 }

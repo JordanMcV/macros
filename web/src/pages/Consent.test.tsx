@@ -10,7 +10,7 @@ const QUERY =
   "client_id=https%3a%2f%2fclaude.ai%2foauth%2fmcp-oauth-client-metadata&scope=macros%3aread%20macros%3awrite&exp=1761700000&sig=abc";
 
 const CLAUDE: ConsentRequest = {
-  user: { name: "Jordan" },
+  user: { name: "Sam" },
   client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude" },
   redirect_uri: "https://claude.ai/api/mcp/auth_callback",
   scopes: ["macros:read", "macros:write", "offline_access"],
@@ -25,7 +25,7 @@ describe("consent page", () => {
     expect(await screen.findByRole("heading", { name: "Connect Claude to your diary" })).toBeInTheDocument();
     expect(fetch.calls[0]?.url).toBe(`/api/consent?${QUERY}`);
     expect(
-      screen.getByText("Signed in as Jordan. Check the details before you approve."),
+      screen.getByText("Signed in as Sam. Check the details before you approve."),
     ).toBeInTheDocument();
     const details = screen.getAllByRole("definition")[0]?.closest("dl");
     expect(details).toHaveTextContent("AppClaude");

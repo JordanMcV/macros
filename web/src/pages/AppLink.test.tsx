@@ -25,7 +25,7 @@ describe("app link page", () => {
     const { user } = renderApp(PATH);
 
     expect(await screen.findByRole("heading", { name: "Link the iPhone app" })).toBeInTheDocument();
-    expect(await screen.findByText("Signed in as Jordan.")).toBeInTheDocument();
+    expect(await screen.findByText("Signed in as Sam.")).toBeInTheDocument();
     expect(screen.getByText(/Continue only if you started this from the macros app/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Link iPhone" }));
 

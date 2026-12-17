@@ -38,7 +38,7 @@ const GRANTS: Grant[] = [
 const APP_TOKENS: AppToken[] = [
   {
     id: "a1",
-    device_name: "Jordan's iPhone",
+    device_name: "Sam's iPhone",
     created_at: "2026-12-01T10:00:00Z",
     last_used_at: null,
   },
@@ -72,7 +72,7 @@ describe("account page", () => {
     accountRoutes();
     renderApp("/account");
 
-    expect(await screen.findByText("Jordan · Time zone Europe/Dublin")).toBeInTheDocument();
+    expect(await screen.findByText("Sam · Time zone Europe/Dublin")).toBeInTheDocument();
     expect(await screen.findByText("Synced passkey")).toBeInTheDocument();
     expect(screen.getByText("Added 26 October 2026")).toBeInTheDocument();
     const apps = within(screen.getByRole("region", { name: "Connected apps" }));
@@ -98,7 +98,7 @@ describe("account page", () => {
     accountRoutes({
       "GET /api/account": json({
         user_id: "u1",
-        display_name: "Jordan",
+        display_name: "Sam",
         role: "admin",
         time_zone: "Europe/Dublin",
       }),
@@ -108,7 +108,7 @@ describe("account page", () => {
     });
     renderApp("/account");
 
-    expect(await screen.findByText("Jordan · Time zone Europe/Dublin")).toBeInTheDocument();
+    expect(await screen.findByText("Sam · Time zone Europe/Dublin")).toBeInTheDocument();
     expect(await screen.findByText(/Added 27 October 2026 · used/)).toBeInTheDocument();
   });
 
@@ -209,7 +209,7 @@ describe("account page", () => {
 
     const apps = within(await screen.findByRole("region", { name: "Connected apps" }));
     expect(await apps.findByText("iPhone app")).toBeInTheDocument();
-    expect(apps.getByText("Jordan's iPhone · Linked 1 December 2026")).toBeInTheDocument();
+    expect(apps.getByText("Sam's iPhone · Linked 1 December 2026")).toBeInTheDocument();
   });
 
   it("disconnects the iPhone app with a step-up bound to its token", async () => {
@@ -218,12 +218,12 @@ describe("account page", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "Disconnect the iPhone app on Jordan's iPhone, linked 1 December 2026",
+        name: "Disconnect the iPhone app on Sam's iPhone, linked 1 December 2026",
       }),
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Disconnected the iPhone app on Jordan's iPhone.",
+      "Disconnected the iPhone app on Sam's iPhone.",
     );
     expect(fetch.find("POST", "/api/account/step-up")[0]?.body).toEqual({
       action: "app_token.revoke",

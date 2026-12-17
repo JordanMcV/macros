@@ -1,0 +1,10 @@
+// Copy this file to Local.xcconfig and set the three values. Xcode reads them on the next build.
+
+// Your Apple team ID: Xcode, Settings, Accounts, or developer.apple.com/account.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// A bundle identifier that only you use. The widget adds ".widgets" to it.
+APP_BUNDLE_ID = dev.macros.app.yourname
+
+// The host name of your macros server, without "https://". It is the host of PUBLIC_ORIGIN.
+MACROS_SERVER_HOST = macros.your-tailnet.ts.net

@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>MacrosKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared</string>
+	<key>MacrosServerHost</key>
+	<string>$(MACROS_SERVER_HOST)</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

@@ -37,6 +37,8 @@
 	<string>1</string>
 	<key>MacrosKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID).shared</string>
+	<key>MacrosServerHost</key>
+	<string>$(MACROS_SERVER_HOST)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>macros uses the camera to scan food barcodes and nutrition labels.</string>
 	<key>NSHealthShareUsageDescription</key>

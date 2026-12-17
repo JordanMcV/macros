@@ -161,7 +161,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
   async function createToken(
     browser: TestBrowser,
     authenticator: SoftAuthenticator,
-    body: Record<string, unknown> = { label: "Jordan's iPhone" },
+    body: Record<string, unknown> = { label: "Sam's iPhone" },
   ) {
     const step_up = await stepUp(browser, authenticator, "health_token.create");
     const res = await browser.fetch("/api/account/health-tokens", {
@@ -196,7 +196,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
       expect(created.body).toEqual({
         id,
         token,
-        label: "Jordan's iPhone",
+        label: "Sam's iPhone",
         start_date: localDate(new Date(), "Europe/London"),
         created_at: expect.any(String),
       });
@@ -210,7 +210,7 @@ describe.skipIf(!testDatabaseKind)(`Apple Health export (${testDatabaseKind})`, 
         health_tokens: [
           {
             id,
-            label: "Jordan's iPhone",
+            label: "Sam's iPhone",
             start_date: localDate(new Date(), "Europe/London"),
             created_at: expect.any(String),
             last_used_at: null,

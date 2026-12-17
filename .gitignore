@@ -36,3 +36,11 @@ test-results/
 
 # Assistant benchmark output
 bench-results/
+
+# Local tools and worktrees
+.impeccable/
+.worktrees/
+.claude/
+
+# Local iOS signing and server settings
+ios/Config/Local.xcconfig

@@ -56,6 +56,7 @@
 		12264CE1E12A2777D90D9F1E /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenStore.swift; sourceTree = "<group>"; };
 		37275B5F058F3CDA0E542810 /* MacrosWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MacrosWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B2534B7AFFF55BA521DE970 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		5E48E26DA0DC6D44C50746F9 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		6BF812E01F8A58123222DD91 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		81E1E8F23C2F53D4EE06B873 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = SOURCE_ROOT; };
 		8AF97569E9EA3390F2BF6E8A /* Macros.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Macros.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -156,12 +157,21 @@
 			path = Macros;
 			sourceTree = "<group>";
 		};
+		AEA88E4CFCC5AECA9A591828 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				5E48E26DA0DC6D44C50746F9 /* Shared.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		D5BA915CE45EB045000A8D7A = {
 			isa = PBXGroup;
 			children = (
 				81E1E8F23C2F53D4EE06B873 /* Fixtures */,
-				A796C6520B5CCEBC501E79AA /* Macros */,
+				AEA88E4CFCC5AECA9A591828 /* Config */,
 				193A15F7069BC186CC4A6DBB /* Macros */,
+				A796C6520B5CCEBC501E79AA /* Macros */,
 				FC5E2341C5B9BE0EC63CEF19 /* MacrosTests */,
 				A6A37400D1D7B85B3EBE8ECD /* Widgets */,
 				82FF25ECB345FD618E382BBF /* Products */,
@@ -247,15 +257,15 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					296959799AE2998F124C16A2 = {
-						DevelopmentTeam = ABCDE12345;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 					7C6F1C1A4D817C843DA63E64 = {
-						DevelopmentTeam = ABCDE12345;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 					9CA28C53638BBE42370F8F17 = {
-						DevelopmentTeam = ABCDE12345;
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -374,9 +384,9 @@
 		};
 		1496A683DF96AE8731D86ECB /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5E48E26DA0DC6D44C50746F9 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				APP_BUNDLE_ID = dev.macros.app.abcde12345;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -410,7 +420,6 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = ABCDE12345;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -436,9 +445,9 @@
 		};
 		5E8BEFCA51AC18056ABA1E9A /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5E48E26DA0DC6D44C50746F9 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				APP_BUNDLE_ID = dev.macros.app.abcde12345;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -472,7 +481,6 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = ABCDE12345;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;

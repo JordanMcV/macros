@@ -9,7 +9,7 @@ const INVITE: LinkStartResponse = {
   token: "start-token",
   kind: "invite",
   name: "Sam",
-  issuer_name: "Jordan",
+  issuer_name: "Alex",
   expires_at: "2026-11-04T12:00:00.000Z",
 };
 
@@ -31,7 +31,7 @@ describe("link redemption", () => {
     expect(fetch.calls).toHaveLength(1);
     expect(fetch.calls[0]?.url).toBe("/api/links/start");
     expect(fetch.calls[0]?.body).toEqual({ code: "secret-code" });
-    expect(screen.getByText(/Jordan invited you/)).toBeInTheDocument();
+    expect(screen.getByText(/Alex invited you/)).toBeInTheDocument();
     expect(screen.getByText("Sam")).toBeInTheDocument();
     expect(screen.getByText("4 November 2026")).toBeInTheDocument();
   });
@@ -65,7 +65,7 @@ describe("link redemption", () => {
 
   it("sends a device link back to Account", async () => {
     mockWebAuthn();
-    redeemRoutes({ ...INVITE, kind: "device", name: "Jordan", issuer_name: null });
+    redeemRoutes({ ...INVITE, kind: "device", name: "Alex", issuer_name: null });
     const { user } = renderApp("/link#code=device-code");
 
     expect(await screen.findByRole("heading", { name: "Add a passkey" })).toBeInTheDocument();
