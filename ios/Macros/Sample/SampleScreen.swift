@@ -4,7 +4,7 @@ import Foundation
 // screenshots. Release builds always start normally.
 enum SampleScreen: String {
     case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, undo, settings, health, signIn, offline, scan, meals
-    case reports, reports30, reports90, goals, goalsBackdated
+    case reports, reports30, reports90, goals, goalsBackdated, dataSources
     case chat, chatVoice, chatStates, chatQuestion, chatLookup, chatLabel, chatLabelCheck, chatLabelPhoto
     case scanLabel, createFoodLabel, labelNotRead, chatOff, addFoodChatOff
     case foods, foodsSaved, createFood, createFoodScan, foodCreated, savedMealEdit, savedMealConflict, savedMealDelete

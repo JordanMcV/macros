@@ -45,6 +45,9 @@ struct SettingsScreen: View {
                     Button("Sign out", role: .destructive) { confirmingSignOut = true }
                         .foregroundStyle(Color.destructive)
                 }
+                Section("About") {
+                    NavigationLink("Data sources", value: SettingsPage.dataSources)
+                }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
@@ -63,12 +66,14 @@ struct SettingsScreen: View {
             .navigationDestination(for: SettingsPage.self) { page in
                 switch page {
                 case .goals: GoalsScreen()
+                case .dataSources: DataSourcesScreen()
                 }
             }
             .task { await health.refreshAccess() }
             .task {
                 #if DEBUG
                 if [.goals, .goalsBackdated].contains(SampleScreen.current) { path = [.goals] }
+                if SampleScreen.current == .dataSources { path = [.dataSources] }
                 #endif
             }
         }
@@ -113,7 +118,7 @@ struct SettingsScreen: View {
 }
 
 enum SettingsPage: Hashable {
-    case goals
+    case goals, dataSources
 }
 
 struct StatusRow: View {

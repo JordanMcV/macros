@@ -129,6 +129,9 @@ The repository does not include the food datasets. You load them after you insta
 The MIT licence of this repository covers the code only. If you share a database that contains this
 data, the data licences apply to you. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+Both apps name the sources and their licences: the web app on the Account page, and the iPhone app
+in Settings, under "Data sources".
+
 Nutrition values come from these sources, from product labels and from what users type. They can be
 wrong. macros is not a medical device and gives no dietary advice.
 

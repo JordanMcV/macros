@@ -170,7 +170,7 @@ extension MainView {
             tab = .chat
             await app.chat.send("Half a pizza")
             await app.chat.send("A bowl of chicken soup")
-        case .settings, .health, .goals, .goalsBackdated:
+        case .settings, .health, .goals, .goalsBackdated, .dataSources:
             showsSettings = true
         case .reports, .reports30, .reports90:
             tab = .reports
