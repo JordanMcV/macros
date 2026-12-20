@@ -587,7 +587,7 @@ describe.skipIf(!testDatabaseKind)(`food service (${testDatabaseKind})`, () => {
       expect(validFoods(ok(await a.frequent(1))).foods.map((row) => row.food.food_id)).toEqual([ids.sweet]);
     });
 
-    it.each([0, 51, 1.5, Number.NaN])("refuses a list limit of %d", async (limit) => {
+    it.each([0, 101, 1.5, Number.NaN])("refuses a list limit of %d", async (limit) => {
       expect(await a.recent(limit)).toMatchObject({ ok: false, error: { code: "invalid_request" } });
       expect(await a.frequent(limit)).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     });
