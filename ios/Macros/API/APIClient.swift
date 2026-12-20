@@ -191,7 +191,7 @@ final class LiveAPI: MacrosAPI {
     }
 
     func recentFoods() async throws -> [RecentFood] {
-        let result: RecentFoods = try await get("/api/foods/recent?limit=30")
+        let result: RecentFoods = try await get("/api/foods/recent?limit=100")
         return result.foods
     }
 

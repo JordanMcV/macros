@@ -162,12 +162,12 @@ export interface RecentFood {
   last_logged_at: string;
 }
 
-// GET /api/foods/recent?limit=<1..50>. Foods the user logged, newest first, one row per food.
+// GET /api/foods/recent?limit=<1..100>. Foods the user logged, newest first, one row per food.
 export interface RecentFoods {
   foods: RecentFood[];
 }
 
-// GET /api/foods/frequent?limit=<1..50>. Foods the user logged most in the last 90 days.
+// GET /api/foods/frequent?limit=<1..100>. Foods the user logged most in the last 90 days.
 export interface FrequentFoods {
   foods: (RecentFood & { times_logged: number })[];
 }

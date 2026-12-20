@@ -155,7 +155,7 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       "/api/foods/search?q=bread&limit=0",
       "/api/foods/search?q=bread&limit=21",
       "/api/foods/search?q=bread&limit=two",
-      "/api/foods/recent?limit=51",
+      "/api/foods/recent?limit=101",
       "/api/foods/frequent?limit=x",
     ]) {
       const res = await alice.browser.json(path);

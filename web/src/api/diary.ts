@@ -67,7 +67,7 @@ export const diaryApi = {
       : { q: text, limit: 20 };
     return request<FoodSearchResult>("GET", `/api/foods/search?${query(params)}`);
   },
-  recentFoods: () => request<RecentFoods>("GET", `/api/foods/recent?${query({ limit: 30 })}`),
+  recentFoods: () => request<RecentFoods>("GET", `/api/foods/recent?${query({ limit: 100 })}`),
   frequentFoods: () => request<FrequentFoods>("GET", `/api/foods/frequent?${query({ limit: 30 })}`),
   myFoods: () => request<MyFoods>("GET", "/api/foods/mine"),
   foodPairings: (foodId: string, date: string, meal: Meal) =>

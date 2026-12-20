@@ -62,7 +62,7 @@ export const SEARCH_CANDIDATES = 50;
 export const COFID_CANDIDATES = 50;
 export const LOGGED_CANDIDATES = 200;
 export const SEARCH_DEFAULT_LIMIT = 10;
-export const LIST_LIMIT_MAX = 50;
+export const LIST_LIMIT_MAX = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const invalid = (message: string): { ok: false; error: FoodError } => ({
