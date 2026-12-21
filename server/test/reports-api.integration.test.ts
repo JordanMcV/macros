@@ -113,6 +113,13 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
       adherence: { days_with_goal: 2, days_within_goal: 1, days_over_goal: 1, days_indeterminate: 0 },
     });
     expect(report.goal?.effective_from).toBe(from);
+    // Entries on two days in a row, then nothing since.
+    expect(report.streak).toEqual({ current: 0, longest: 2 });
+  });
+
+  it("counts the streak up to today, even for a range that leaves those days out", async () => {
+    const day = await alice.browser.json(`/api/reports?from=${from}&to=${from}`);
+    expect(matches(contract.report, day).streak).toEqual({ current: 0, longest: 2 });
   });
 
   it("refuses missing, malformed, reversed, and over-long ranges", async () => {
@@ -145,6 +152,7 @@ describe.skipIf(!testDatabaseKind)(`report API (${testDatabaseKind})`, () => {
   it("keeps each user's diary and goals out of another user's report", async () => {
     const report = matches(contract.report, await bob.browser.json(`/api/reports?from=${from}&to=${today}`));
     expect(report.stats.logged_days).toBe(0);
+    expect(report.streak).toEqual({ current: 0, longest: 0 });
     expect(report.goal).toBeNull();
     expect(report.days.every((day) => day.adherence === "not_logged" && day.goal === null)).toBe(true);
   });

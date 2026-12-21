@@ -113,7 +113,7 @@ enum SampleReports {
                         complete: true, unknownEntries: MacroValues(proteinG: 0, carbohydrateG: 0, fatG: 0),
                         shares: MacroValues(
                             proteinG: share(kcal.proteinG), carbohydrateG: share(kcal.carbohydrateG), fatG: share(kcal.fatG)))),
-            goal: goal(on: to))
+            goal: goal(on: to), streak: LoggingStreak(current: 23, longest: 41))
     }
 }
 #endif

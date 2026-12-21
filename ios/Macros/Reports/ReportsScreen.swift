@@ -5,6 +5,8 @@ struct ReportsScreen: View {
     @Environment(DiaryStore.self) private var store
     @State private var period: ReportPeriod = .week
     @State private var report: Report?
+    // Kept apart from the report, so a change of period does not blank the card.
+    @State private var streak: LoggingStreak?
     @State private var loadedFor: String?
     @State private var error: Error?
 
@@ -32,6 +34,13 @@ struct ReportsScreen: View {
 
     @ViewBuilder private var content: some View {
         List {
+            Section {
+                HStack(alignment: .top, spacing: 16) {
+                    StatView(label: "Logging streak", stat: ReportText.streak(streak?.current))
+                    StatView(label: "Longest", stat: ReportText.streak(streak?.longest))
+                }
+                .padding(.vertical, 6)
+            }
             Section {
                 Picker("Period", selection: $period) {
                     ForEach(ReportPeriod.allCases) { Text($0.label).tag($0) }
@@ -81,6 +90,7 @@ struct ReportsScreen: View {
             let result = try await store.api.report(from: from, to: to)
             guard key == requestKey else { return }
             report = result
+            streak = result.streak
             loadedFor = key
             error = nil
         } catch is CancellationError {
@@ -89,6 +99,27 @@ struct ReportsScreen: View {
             self.error = error
             if loadedFor?.hasPrefix(from) != true { report = nil }
         }
+    }
+}
+
+private struct StatView: View {
+    let label: String
+    let stat: ReportText.Stat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(stat.value)
+                .font(.system(size: 34, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(stat.detail).font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(stat.atLeast ? "at least " : "")\(stat.value) \(stat.detail)")
     }
 }
 
@@ -132,8 +163,8 @@ private struct ReportSections: View {
         let adherence = ReportText.adherence(report)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 16) {
-                stat("Daily average", average)
-                stat("At or under goal", adherence)
+                StatView(label: "Daily average", stat: average)
+                StatView(label: "At or under goal", stat: adherence)
             }
             if let difference = ReportText.goalDifference(report, today: today) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -158,22 +189,6 @@ private struct ReportSections: View {
             let count = Text("\(item.element.count)").bold().foregroundStyle(.primary)
             return Text("\(text)\(item.offset == 0 ? "" : " · ")\(count) \(item.element.label)")
         }
-    }
-
-    private func stat(_ label: String, _ stat: ReportText.Stat) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.footnote).foregroundStyle(.secondary)
-            Text(stat.value)
-                .font(.system(size: 34, weight: .bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(stat.detail).font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue("\(stat.atLeast ? "at least " : "")\(stat.value) \(stat.detail)")
     }
 
     private var legend: some View {

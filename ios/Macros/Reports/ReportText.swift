@@ -18,6 +18,11 @@ enum ReportText {
             atLeast: average.daysWithUnknown > 0)
     }
 
+    // "23", "days"; a dash before the first report loads
+    static func streak(_ days: Int?) -> Stat {
+        Stat(value: days.map(String.init) ?? "–", detail: days == 1 ? "day" : "days")
+    }
+
     // The mean distance from goal plus exercise, over the logged days with a goal and fully known
     // energy. Today is left out until it is over. Nil when no day qualifies.
     static func goalDifference(_ report: Report, today: IsoDate) -> (kcal: Double, days: Int)? {

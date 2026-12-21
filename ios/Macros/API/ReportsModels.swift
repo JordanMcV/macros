@@ -101,6 +101,12 @@ struct GoalRow: Codable, Hashable, Sendable {
     }
 }
 
+// Days in a row with an entry, up to today, whatever the period of the report.
+struct LoggingStreak: Codable, Hashable, Sendable {
+    var current: Int
+    var longest: Int
+}
+
 struct Report: Codable, Hashable, Sendable {
     var from: IsoDate
     var to: IsoDate
@@ -108,6 +114,7 @@ struct Report: Codable, Hashable, Sendable {
     var days: [ReportDay]
     var stats: PeriodStats
     var goal: GoalRow?
+    var streak: LoggingStreak
 }
 
 struct Goals: Codable, Hashable, Sendable {

@@ -1,4 +1,4 @@
-import { dayCount, isIsoDate } from "./dates.ts";
+import { addDays, dayCount, isIsoDate } from "./dates.ts";
 import { balance, type Goal, goalForDate } from "./goals.ts";
 import { NUTRIENT_KEYS, type NutrientKey } from "./nutrients.ts";
 import { roundNutrient, roundPercent } from "./rounding.ts";
@@ -83,6 +83,29 @@ export type DayAdherence = "within" | "over" | "indeterminate" | "no_goal" | "no
 
 export function isLogged(day: Pick<PeriodDay, "totals">): boolean {
   return day.totals.entries > 0;
+}
+
+export interface LoggingStreak {
+  current: number;
+  longest: number;
+}
+
+// Runs of consecutive logged days, up to `today`. `dates` are the logged dates, ascending and
+// distinct. A run that ends yesterday is still current: today can extend it until the day is over.
+export function loggingStreak(dates: readonly string[], today: string): LoggingStreak {
+  let run = 0;
+  let longest = 0;
+  let last: string | null = null;
+  for (const date of dates) {
+    if (date > today) {
+      break;
+    }
+    run = last !== null && addDays(last, 1) === date ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    last = date;
+  }
+  const current = last !== null && (last === today || addDays(last, 1) === today) ? run : 0;
+  return { current, longest };
 }
 
 // One day against the energy goal in force on it, at full precision: over when the known food

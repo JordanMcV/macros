@@ -7,7 +7,9 @@ import {
   getSummary,
   goalForDate,
   isLogged,
+  type LoggingStreak,
   localDate,
+  loggingStreak,
   mcpSchemas,
   type PeriodDay,
   periodStats,
@@ -31,13 +33,17 @@ export type ReportError = { code: string; message: string };
 type SummaryOutput = z.infer<typeof getSummary.outputSchema>;
 
 // The web contract's report (web/src/api/diary-contract.ts): the get_summary output, each day's goal
-// and adherence, and the goal in force on `to`.
+// and adherence, the goal in force on `to`, and the streak as of today, whatever the range.
 export type ReportDay = SummaryOutput["days"][number] & {
   logged: boolean;
   goal: GoalValues | null;
   adherence: DayAdherence;
 };
-export type Report = Omit<SummaryOutput, "days"> & { days: ReportDay[]; goal: GoalRow | null };
+export type Report = Omit<SummaryOutput, "days"> & {
+  days: ReportDay[];
+  goal: GoalRow | null;
+  streak: LoggingStreak;
+};
 
 // Postgres has no year 0, and shared dates stop at 9999.
 export const FIRST_DATE = "0001-01-01";
@@ -75,12 +81,14 @@ export function reportService(deps: ReportServiceDeps) {
         return invalid(`to must be on or after from, at most ${mcpSchemas.MAX_SUMMARY_DAYS} days.`);
       }
 
+      const today = localDate(now, zone);
       const data = dataFor(db, scope);
-      const [entries, records, metricRows, goalRows] = await Promise.all([
+      const [entries, records, metricRows, goalRows, loggedDates] = await Promise.all([
         data.entries.listForDates(from.value.date, to.value.date),
         data.days.listForDates(from.value.date, to.value.date),
         data.healthMetrics.listForDates(from.value.date, to.value.date),
         data.goals.list(),
+        data.days.loggedDates(FIRST_DATE, today),
       ]);
       const goals = goalRows.map(toRow);
       const byDate = new Map<string, Entry[]>();
@@ -117,7 +125,8 @@ export function reportService(deps: ReportServiceDeps) {
             goal: goalValues(goalForDate(goals, day.date)),
             adherence: dayAdherence(day, goals),
           })),
-          stats: periodStats(from.value.date, to.value.date, days, goals, localDate(now, zone)),
+          stats: periodStats(from.value.date, to.value.date, days, goals, today),
+          streak: loggingStreak(loggedDates, today),
           goal: goalOnTo
             ? (goals.find((row) => row.effective_from === goalOnTo.effective_from) ?? null)
             : null,

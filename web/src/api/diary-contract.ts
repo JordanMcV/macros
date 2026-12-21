@@ -235,8 +235,10 @@ export type ReportDay = Output<typeof getSummary>["days"][number] & {
 };
 
 // GET /api/reports?from=YYYY-MM-DD&to=YYYY-MM-DD -> the get_summary output, with each day's goal
-// and adherence added, and the goal in force on `to` for the macro table. At most 366 days.
+// and adherence added, and the goal in force on `to` for the macro table. At most 366 days. streak
+// counts days in a row with an entry, up to today, whatever the range.
 export type Report = Omit<Output<typeof getSummary>, "days"> & {
   days: ReportDay[];
   goal: GoalRow | null;
+  streak: { current: number; longest: number };
 };
