@@ -49,7 +49,8 @@ struct ReportsTests {
                 shares: MacroValues(
                     proteinG: MacroShare(kcal: 484, percent: 24), carbohydrateG: MacroShare(kcal: 932, percent: 46),
                     fatG: MacroShare(kcal: 612, percent: 30)))),
-        goal: GoalRow(effectiveFrom: "2026-10-01", energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70))
+        goal: GoalRow(effectiveFrom: "2026-10-01", energyKcal: 2200, proteinG: 160, carbohydrateG: 220, fatG: 70),
+        streak: LoggingStreak(current: 3, longest: 3))
 
     // 90 days: no goal for the first 10, then within or over, with some days not logged.
     static let quarter: [ReportDay] = (0..<90).map { index in
@@ -180,6 +181,13 @@ struct ReportsTests {
         noGoal.stats.adherence = GoalAdherence(daysWithGoal: 0, daysWithinGoal: 0, daysOverGoal: 0, daysIndeterminate: 0)
         #expect(ReportText.adherence(noGoal) == ReportText.Stat(value: "–", detail: "no goal"))
         #expect(ReportText.average(noGoal, goal: nil).detail == "kcal")
+    }
+
+    @Test func namesTheStreakInDays() {
+        #expect(ReportText.streak(23) == ReportText.Stat(value: "23", detail: "days"))
+        #expect(ReportText.streak(1) == ReportText.Stat(value: "1", detail: "day"))
+        #expect(ReportText.streak(0) == ReportText.Stat(value: "0", detail: "days"))
+        #expect(ReportText.streak(nil) == ReportText.Stat(value: "–", detail: "days"))
     }
 
     @Test func averagesTheDistanceFromGoalPlusExerciseOverSettledDaysWithKnownEnergy() throws {

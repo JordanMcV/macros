@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Goal } from "./goals.ts";
 import { type Nutrients, unknownNutrients } from "./nutrients.ts";
-import { dayAdherence, type PeriodDay, periodStats } from "./stats.ts";
+import { dayAdherence, loggingStreak, type PeriodDay, periodStats } from "./stats.ts";
 import { sumNutrients } from "./totals.ts";
 
 function day(date: string, entries: Partial<Nutrients>[], exercise_kcal = 0): PeriodDay {
@@ -277,5 +277,34 @@ describe("dayAdherence", () => {
     expect(labels.filter((label) => label === "indeterminate")).toHaveLength(
       stats.adherence.days_indeterminate,
     );
+  });
+});
+
+describe("loggingStreak", () => {
+  const today = "2026-12-17";
+
+  it("counts the days in a row up to today, and the longest run", () => {
+    const dates = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-15", "2026-12-16", today];
+    expect(loggingStreak(dates, today)).toEqual({ current: 3, longest: 4 });
+  });
+
+  it("keeps yesterday's streak while today has no entry", () => {
+    expect(loggingStreak(["2026-12-15", "2026-12-16"], today)).toEqual({ current: 2, longest: 2 });
+  });
+
+  it("ends the streak after a full day with no entry", () => {
+    expect(loggingStreak(["2026-12-14", "2026-12-15"], today)).toEqual({ current: 0, longest: 2 });
+    expect(loggingStreak(["2026-12-14", "2026-12-15", today], today)).toEqual({ current: 1, longest: 2 });
+  });
+
+  it("counts across the end of a month and a year", () => {
+    const dates = ["2026-12-30", "2026-12-31", "2027-01-01"];
+    expect(loggingStreak(dates, "2027-01-01")).toEqual({ current: 3, longest: 3 });
+  });
+
+  it("ignores days after today, and is zero with no entries", () => {
+    expect(loggingStreak([today, "2026-12-18"], today)).toEqual({ current: 1, longest: 1 });
+    expect(loggingStreak(["2026-12-18"], today)).toEqual({ current: 0, longest: 0 });
+    expect(loggingStreak([], today)).toEqual({ current: 0, longest: 0 });
   });
 });

@@ -38,6 +38,7 @@ const REPORT: Report = {
   to: TODAY,
   time_zone: "Europe/Dublin",
   goal: GOAL,
+  streak: { current: 3, longest: 3 },
   days: [
     reportDay(addDays(TODAY, -6), 2140, "within"),
     reportDay(addDays(TODAY, -5), 2310, "over"),

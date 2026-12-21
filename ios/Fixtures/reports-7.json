@@ -449,6 +449,10 @@
       }
     }
   },
+  "streak": {
+    "current": 0,
+    "longest": 1
+  },
   "goal": {
     "effective_from": "2026-11-01",
     "energy_kcal": 2200,

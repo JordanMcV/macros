@@ -52,7 +52,11 @@ const reportDay = getSummary.outputSchema.shape.days.element.extend({
   goal: goalValues.nullable(),
   adherence: z.enum(["within", "over", "indeterminate", "no_goal", "not_logged"]),
 });
-const report = getSummary.outputSchema.extend({ days: z.array(reportDay), goal: goalRow.nullable() });
+const report = getSummary.outputSchema.extend({
+  days: z.array(reportDay),
+  goal: goalRow.nullable(),
+  streak: z.strictObject({ current: z.int().min(0), longest: z.int().min(0) }),
+});
 
 const calendar = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
