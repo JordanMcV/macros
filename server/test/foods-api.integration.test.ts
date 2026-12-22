@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { normaliseSearchText } from "@macros/shared";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { contract, matches, responseProblems } from "../../web/src/test/contract.ts";
 import { foodServings, foods } from "../src/db/schema.ts";
@@ -404,6 +405,31 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       expect((await edit({ servings: kept })).values_per_serving_id).toBeNull();
       const hundred = await edit({ nutrients: { fat_g: 1 }, values_per_serving: null });
       expect(hundred.values_per_serving_id).toBeNull();
+    });
+
+    it("does not take a replacement serving for the one an older food was typed for", async () => {
+      const older = async (name: string) => {
+        const food = await create(name, { serving: { label: "Slice", grams: 40 }, servings: [] });
+        await database.db
+          .update(foods)
+          .set({
+            nutrientMeta: sql`${foods.nutrientMeta} #- '{energy_kcal,serving_id}'`,
+          })
+          .where(eq(foods.id, food.food_id));
+        return { id: food.food_id, slice: food.servings[0]?.serving_id };
+      };
+      const replaced = await older("Older loaf");
+      expect((await request(bob.browser, "GET", replaced.id)).body.values_per_serving_id).toBe(
+        replaced.slice,
+      );
+      const loaf = { servings: [{ label: "Loaf", grams: 800 }] };
+      expect((await request(bob.browser, "PATCH", replaced.id, loaf)).body.values_per_serving_id).toBeNull();
+
+      const resized = await older("Older slice");
+      const { body } = await request(bob.browser, "PATCH", resized.id, {
+        servings: [{ serving_id: resized.slice, label: "Slice", grams: 50 }],
+      });
+      expect(body.values_per_serving_id).toBe(body.food.servings[0].serving_id);
     });
 
     it("moves saved meals to a resized serving, and to the amount of a removed one", async () => {

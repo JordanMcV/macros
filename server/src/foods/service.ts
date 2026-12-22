@@ -351,13 +351,11 @@ export function foodService(deps: FoodServiceDeps) {
           }
           const ids = await editServings(tx, food, live, servings);
           // The serving the values were typed for: the one named now, or the last one under its new id.
-          const typed = food.nutrientMeta.energy_kcal?.serving_id;
+          const typed = typedServing(food, live);
           const position = nutrients
             ? (values_per_serving ?? -1)
             : servings.findIndex((serving) => serving.serving_id === typed);
-          if (nutrients || typed) {
-            nutrientMeta = typedFor(nutrientMeta, ids[position] ?? null);
-          }
+          nutrientMeta = typedFor(nutrientMeta, ids[position] ?? null);
         }
         const updated = await tx.foods.updateCustom(food, {
           ...(name !== undefined ? { name } : {}),
