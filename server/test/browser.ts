@@ -40,12 +40,21 @@ export class TestBrowser {
     return res;
   }
 
-  async json<T = any>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
+  async json<T = any>(
+    path: string,
+    body?: unknown,
+    init: RequestInit = {},
+  ): Promise<{ status: number; body: T }> {
     const res = await this.fetch(
       path,
       body === undefined
-        ? {}
-        : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+        ? init
+        : {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+            ...init,
+          },
     );
     return { status: res.status, body: (await res.json().catch(() => null)) as T };
   }

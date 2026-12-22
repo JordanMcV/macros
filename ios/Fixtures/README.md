@@ -2,7 +2,7 @@
 
 These JSON files are real responses from the server's routes. The server test
 `server/test/ios-fixtures.integration.test.ts` produces them: it signs a user in, links the app with
-PKCE, logs a day, runs every other diary write, and creates a food, edits and deletes a saved meal, sets a
+PKCE, logs a day, runs every other diary write, and creates, edits and deletes a food and a saved meal, sets a
 goal and reads reports, all through an app token. It saves each response. The Swift tests decode every file, so
 a change to a response shape breaks the app's tests, not the app.
 
@@ -44,6 +44,9 @@ placeholder, not the token that the server issued.
 | `saved-meal.json` | `GET /api/saved-meals/:id` |
 | `changes.json` | `GET /api/diary/changes` without `since` |
 | `food-create.json` | `POST /api/foods`, per 100 g with a serving and a barcode |
+| `food-detail.json` | `GET /api/foods/:id`, the created food |
+| `food-patch.json` | `PATCH /api/foods/:id`, with a new name and a resized serving |
+| `food-delete.json` | `DELETE /api/foods/:id` |
 | `saved-meal-create.json` | `POST /api/saved-meals` |
 | `saved-meal-patch.json` | `PATCH /api/saved-meals/:id`, a rename with one item changed and one added |
 | `saved-meal-delete.json` | `DELETE /api/saved-meals/:id` |

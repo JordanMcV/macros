@@ -1,0 +1,51 @@
+{
+  "food": {
+    "food_id": "703afc76-d5e4-4499-a507-91dced8d77dc",
+    "name": "Dark rye",
+    "brand": "Village Bakery",
+    "barcode": "5012345678900",
+    "basis": "mass",
+    "per_100": {
+      "energy_kcal": 240,
+      "energy_kj": 1004,
+      "fat_g": 3.2,
+      "saturates_g": null,
+      "carbohydrate_g": 41,
+      "sugars_g": null,
+      "fibre_g": 7,
+      "protein_g": 8.5,
+      "salt_g": null
+    },
+    "servings": [
+      {
+        "serving_id": "2ed76405-936e-493e-bcec-f74001206e5a",
+        "label": "1 thick slice",
+        "grams": 45,
+        "ml": null
+      }
+    ],
+    "source": "custom",
+    "source_revision": null,
+    "food_revision": "17df2d3d64862ef709f80daaa46d7a67",
+    "preparation": "as_sold",
+    "quality_notes": [
+      "Your custom food",
+      "3 of 9 nutrients unknown",
+      "Derived: energy_kj"
+    ],
+    "logged_before": false
+  },
+  "per_100": {
+    "energy_kcal": 240,
+    "energy_kj": 1004.1600000000001,
+    "fat_g": 3.2,
+    "saturates_g": null,
+    "carbohydrate_g": 41,
+    "sugars_g": null,
+    "fibre_g": 7,
+    "protein_g": 8.5,
+    "salt_g": null
+  },
+  "saved_meals": 0,
+  "values_per": "100"
+}

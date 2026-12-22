@@ -1,7 +1,7 @@
 import Foundation
 
-// Create a food, and the saved meal editor's routes: shared/src/mcp/tools.ts (createFood,
-// createSavedMeal) and shared/src/saved-meals.ts (edit, delete, detail).
+// Create a food, and the food and saved meal editors' routes: shared/src/mcp/tools.ts (createFood,
+// createSavedMeal), shared/src/custom-foods.ts and shared/src/saved-meals.ts (edit, delete, detail).
 
 enum ValuesPer: String, Codable, CaseIterable, Identifiable, Sendable {
     case per100g = "100g"
@@ -55,6 +55,54 @@ struct CreateFoodResult: Codable, Hashable, Sendable {
     var operationId: String
     var food: Food
     var warnings: [CreateFoodWarning]
+}
+
+// GET /api/foods/:id: one of the user's own foods. `per100` is unrounded, unlike the one in `food`.
+struct CustomFoodDetail: Codable, Hashable, Sendable {
+    enum ValuesPer: String, Codable, Sendable {
+        case hundred = "100"
+        case serving
+    }
+
+    var food: Food
+    var per100: Nutrients
+    var savedMeals: Int
+    var valuesPer: ValuesPer
+}
+
+struct EditServingInput: Encodable, Hashable, Sendable {
+    var servingId: String?
+    var label: String
+    var grams: Double?
+    var ml: Double?
+}
+
+// PATCH /api/foods/:id. A nil brand or barcode is sent as null, which clears it. Nil nutrients are
+// left out, which keeps them.
+struct EditFoodRequest: Encodable, Hashable, Sendable {
+    var name: String
+    var brand: String?
+    var barcode: String?
+    var servings: [EditServingInput]
+    var nutrients: Nutrients?
+    var valuesPer: CustomFoodDetail.ValuesPer?
+
+    private enum CodingKeys: String, CodingKey { case name, brand, barcode, servings, nutrients, valuesPer }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(brand, forKey: .brand)
+        try container.encode(barcode, forKey: .barcode)
+        try container.encode(servings, forKey: .servings)
+        try container.encodeIfPresent(nutrients, forKey: .nutrients)
+        try container.encodeIfPresent(valuesPer, forKey: .valuesPer)
+    }
+}
+
+struct DeleteFoodResult: Codable, Hashable, Sendable {
+    var foodId: String
+    var deleted: Bool
 }
 
 // A saved meal item in a create or edit: a food and one quantity. An edit names the item_id of an

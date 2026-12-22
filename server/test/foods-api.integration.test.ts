@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { normaliseSearchText } from "@macros/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { contract, matches } from "../../web/src/test/contract.ts";
+import { contract, matches, responseProblems } from "../../web/src/test/contract.ts";
 import { foodServings, foods } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
 import { webScope } from "../src/repository/index.ts";
@@ -113,7 +113,7 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
     expect((await anonymous.json("/api/foods", { idempotency_key: key(), ...CUSTOM })).status).toBe(401);
   });
 
-  it("lists only the exact food and goal paths on the public listener", async () => {
+  it("lists only the food and exact goal paths on the public listener", async () => {
     const anonymous = stack.browser();
     for (const path of [
       "/api/foods/search",
@@ -124,7 +124,7 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
     ]) {
       expect((await anonymous.json(path)).status, path).toBe(401);
     }
-    for (const path of ["/api/foods/other", "/api/foods/search/more", "/api/goals/other", "/api/reports/x"]) {
+    for (const path of ["/api/food", "/api/goals/other", "/api/reports/x"]) {
       const res = await anonymous.json(path);
       expect(res.status, path).toBe(404);
       expect(res.body).toEqual({ error: "not_found" });
@@ -240,6 +240,194 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
     const aliceRecent = matches(contract.recent, await alice.browser.json("/api/foods/recent"));
     expect(aliceRecent.foods.find((row) => row.food.food_id === ids.coke)?.last_quantity).toEqual({
       millilitres: 330,
+    });
+  });
+
+  describe("editing an own food", () => {
+    const request = async (
+      browser: TestBrowser,
+      method: "GET" | "PATCH" | "DELETE",
+      id: string,
+      body?: unknown,
+    ) => {
+      const path = `/api/foods/${id}`;
+      const res = await browser.json(path, body, { method });
+      expect(responseProblems(method, path, res.status, res.body)).toEqual([]);
+      return res;
+    };
+    const create = async (name: string, extra: Record<string, unknown> = {}) =>
+      matches(
+        contract.createFood,
+        await bob.browser.json("/api/foods", {
+          idempotency_key: key(),
+          name,
+          brand: "Eddie's",
+          values_per: "serving",
+          serving: { label: "6 piece", grams: 162 },
+          servings: [{ label: "1 ring", grams: 27 }],
+          nutrients: { energy_kcal: 450, energy_kj: 1900, protein_g: 6, carbohydrate_g: 51, fat_g: 25 },
+          ...extra,
+        }),
+      ).food;
+    const createMeal = async (name: string, items: unknown[]) =>
+      (await bob.browser.json("/api/saved-meals", { idempotency_key: key(), name, items })).body.saved_meal;
+    const readMeal = async (id: string) => (await bob.browser.json(`/api/saved-meals/${id}`)).body;
+
+    it("renames a food, finds it by the new name, and keeps its values and logged entries", async () => {
+      const food = await create("Onion hoops");
+      const logged = await log(bob.userId, [
+        { food_id: food.food_id, serving_id: food.servings[0]?.serving_id, count: 1 },
+      ]);
+      expect(logged.ok && logged.value.items[0]?.food_label).toBe("Onion hoops, Eddie's");
+      const before = (await request(bob.browser, "GET", food.food_id)).body;
+      expect(before.per_100.energy_kcal * 1.62).toBeCloseTo(450, 9);
+
+      const renamed = await request(bob.browser, "PATCH", food.food_id, {
+        name: "Rocket Rings",
+        brand: null,
+      });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body.food).toMatchObject({
+        name: "Rocket Rings",
+        brand: null,
+        servings: before.food.servings,
+      });
+      expect(renamed.body.per_100).toEqual(before.per_100);
+
+      const find = async (q: string) =>
+        (await bob.browser.json(`/api/foods/search?q=${q}`)).body.foods.map(
+          (row: { food_id: string }) => row.food_id,
+        );
+      expect(await find("rocket%20rings")).toContain(food.food_id);
+      expect(await find("onion%20hoops")).not.toContain(food.food_id);
+      const day = await bob.browser.json("/api/diary/days/2026-10-26");
+      expect(JSON.stringify(day.body)).toContain("Onion hoops, Eddie's");
+    });
+
+    it("replaces every nutrient, and derives kJ again", async () => {
+      const food = await create("Nutrient food");
+      const { body } = await request(bob.browser, "PATCH", food.food_id, {
+        nutrients: { energy_kcal: 100, fat_g: 2 },
+      });
+      expect(body.per_100).toMatchObject({ energy_kcal: 100, fat_g: 2, protein_g: null });
+      expect(body.per_100.energy_kj).toBeCloseTo(418.4, 1);
+      expect(body.food.food_revision).not.toBe(food.food_revision);
+    });
+
+    it("remembers whether the values were given per serving or per 100", async () => {
+      const food = await create("Per food");
+      expect((await request(bob.browser, "GET", food.food_id)).body.values_per).toBe("serving");
+      const nutrients = { energy_kcal: 100 };
+      const edited = await request(bob.browser, "PATCH", food.food_id, { nutrients });
+      expect(edited.body.values_per).toBe("100");
+      const again = await request(bob.browser, "PATCH", food.food_id, { nutrients, values_per: "serving" });
+      expect(again.body.values_per).toBe("serving");
+    });
+
+    it("moves saved meals to a resized serving, and to the amount of a removed one", async () => {
+      const food = await create("Serving food");
+      const [ring, six] = ["1 ring", "6 piece"].map((label) =>
+        food.servings.find((row) => row.label === label),
+      );
+      const meal = await createMeal("Rings", [
+        { food_id: food.food_id, serving_id: six?.serving_id, count: 1 },
+        { food_id: food.food_id, serving_id: ring?.serving_id, count: 2 },
+      ]);
+      expect((await request(bob.browser, "GET", food.food_id)).body.saved_meals).toBe(1);
+
+      const { body } = await request(bob.browser, "PATCH", food.food_id, {
+        servings: [
+          { serving_id: six?.serving_id, label: "6 rings", grams: 180 },
+          { label: "3 rings", grams: 90 },
+        ],
+      });
+      expect(
+        body.food.servings.map((row: { label: string; grams: number }) => [row.label, row.grams]),
+      ).toEqual([
+        ["6 rings", 180],
+        ["3 rings", 90],
+      ]);
+      const after = await readMeal(meal.saved_meal_id);
+      expect(after.loggable).toBe(true);
+      expect(after.version).toBeGreaterThan(meal.version);
+      expect(after.items[0]).toMatchObject({ serving_label: "6 rings", conversion: { amount: 180 } });
+      expect(after.items[1].quantity).toEqual({ grams: 54 });
+    });
+
+    it("changes a serving label in place, and does not touch the saved meal version", async () => {
+      const food = await create("Label food");
+      const serving = food.servings.find((row) => row.label === "6 piece");
+      const other = food.servings.find((row) => row.label === "1 ring");
+      const meal = await createMeal("Labels", [
+        { food_id: food.food_id, serving_id: serving?.serving_id, count: 1 },
+      ]);
+      const { body } = await request(bob.browser, "PATCH", food.food_id, {
+        servings: [
+          { serving_id: serving?.serving_id, label: "Large", grams: 162 },
+          { serving_id: other?.serving_id, label: "1 ring", grams: 27 },
+        ],
+      });
+      expect(body.food.servings).toContainEqual({ ...serving, label: "Large" });
+      expect((await readMeal(meal.saved_meal_id)).version).toBe(meal.version);
+    });
+
+    it("deletes a food: it leaves every list, its entries stay, and its saved meals need a replacement", async () => {
+      const food = await create("Doomed food", { barcode: "20000009" });
+      await log(bob.userId, [{ food_id: food.food_id, grams: 100 }], "2026-10-25");
+      const meal = await createMeal("Doomed", [{ food_id: food.food_id, grams: 100 }]);
+      const deleted = await request(bob.browser, "DELETE", food.food_id, {});
+      expect(deleted.body).toEqual({ food_id: food.food_id, deleted: true });
+
+      for (const path of ["mine", "recent", "frequent", "search?q=doomed", "search?barcode=20000009"]) {
+        expect(JSON.stringify((await bob.browser.json(`/api/foods/${path}`)).body), path).not.toContain(
+          food.food_id,
+        );
+      }
+      expect(JSON.stringify((await bob.browser.json("/api/diary/days/2026-10-25")).body)).toContain(
+        "Doomed food",
+      );
+      expect((await readMeal(meal.saved_meal_id)).loggable).toBe(false);
+      expect((await request(bob.browser, "GET", food.food_id)).status).toBe(404);
+      expect((await request(bob.browser, "PATCH", food.food_id, { name: "Back" })).status).toBe(404);
+      expect((await request(bob.browser, "DELETE", food.food_id, {})).status).toBe(404);
+    });
+
+    it("answers 404 for another user's food, a synced food and a bad id, and changes nothing", async () => {
+      const food = await create("Bob's own");
+      for (const [browser, id] of [
+        [alice.browser, food.food_id],
+        [bob.browser, ids.bread],
+        [bob.browser, "nope"],
+      ] as const) {
+        expect((await request(browser, "GET", id)).status).toBe(404);
+        expect((await request(browser, "PATCH", id, { name: "Taken" })).status).toBe(404);
+        expect((await request(browser, "DELETE", id, {})).status).toBe(404);
+      }
+      expect((await request(bob.browser, "GET", food.food_id)).body.food.name).toBe("Bob's own");
+    });
+
+    it("refuses an empty change, a blank name, bad values, and servings it does not have", async () => {
+      const food = await create("Strict food");
+      const before = (await request(bob.browser, "GET", food.food_id)).body;
+      const serving = { serving_id: food.servings[0]?.serving_id, label: "x", grams: 10 };
+      for (const body of [
+        {},
+        { name: "" },
+        { barcode: "12" },
+        { nutrients: { fat_g: 1 } },
+        { nutrients: { energy_kcal: -1 } },
+        { basis: "volume" },
+        { values_per: "serving" },
+        { servings: [{ label: "x" }] },
+        { servings: [serving, serving] },
+      ]) {
+        const res = await request(bob.browser, "PATCH", food.food_id, body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+      }
+      const foreign = { servings: [{ ...serving, serving_id: ids.slice }] };
+      const refused = await request(bob.browser, "PATCH", food.food_id, { name: "Changed", ...foreign });
+      expect(refused).toMatchObject({ status: 409, body: { error: "serving_not_found" } });
+      expect((await request(bob.browser, "GET", food.food_id)).body).toEqual(before);
     });
   });
 

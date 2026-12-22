@@ -3,7 +3,6 @@ import SwiftUI
 // "Protein porridge · Homemade · 100 g   142 kcal": a food of the user's own, by its values per 100.
 struct MyFoodRow: View {
     let food: Food
-    var chevron = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -16,11 +15,6 @@ struct MyFoodRow: View {
             Spacer(minLength: 8)
             if let energy = food.per100.energyKcal {
                 ValueUnit(value: Format.kcal(energy), unit: "kcal")
-            }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
         }
         .contentShape(.rect)

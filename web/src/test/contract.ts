@@ -2,9 +2,12 @@ import {
   copyMeal,
   createFood,
   createSavedMeal,
+  deleteCustomFood,
   deleteEntries,
   deleteSavedMeal,
+  editCustomFood,
   editSavedMeal,
+  getCustomFood,
   getDay,
   getSavedMeal,
   getSummary,
@@ -117,6 +120,8 @@ const write = (path: string, tool: { inputSchema: z.ZodType; outputSchema: z.Zod
   response: tool.outputSchema,
 });
 
+// After the named food lists in DIARY_ROUTES, which it also matches.
+const OWN_FOOD = /^\/api\/foods\/[^/]+$/;
 const SAVED_MEAL = /^\/api\/saved-meals\/[^/]+$/;
 
 export const DIARY_ROUTES: Route[] = [
@@ -136,6 +141,14 @@ export const DIARY_ROUTES: Route[] = [
   { method: "GET", path: /^\/api\/foods\/mine$/, response: mine },
   { method: "GET", path: /^\/api\/foods\/pairings$/, response: pairings },
   write("/api/foods", createFood),
+  { method: "GET", path: OWN_FOOD, response: getCustomFood.outputSchema },
+  {
+    method: "PATCH",
+    path: OWN_FOOD,
+    request: editCustomFood.inputSchema,
+    response: editCustomFood.outputSchema,
+  },
+  { method: "DELETE", path: OWN_FOOD, response: deleteCustomFood.outputSchema },
   { method: "GET", path: /^\/api\/saved-meals$/, response: listSavedMeals.outputSchema },
   { method: "GET", path: SAVED_MEAL, response: getSavedMeal.outputSchema },
   write("/api/saved-meals", createSavedMeal),

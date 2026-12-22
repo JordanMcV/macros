@@ -38,7 +38,7 @@ enum FoodUnit: Hashable {
 // Logs a food to a meal, or, for the saved meal editor, picks a quantity of it.
 struct FoodServingSheet: View {
     enum Purpose {
-        case log(choosesMeal: Bool, onLogged: () -> Void)
+        case log(onLogged: () -> Void)
         case pick(label: String, onPick: (Quantity) -> Void)
     }
 
@@ -50,7 +50,6 @@ struct FoodServingSheet: View {
     @Environment(\.sheetHeightNudge) private var heightNudge
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var meal: Meal
     @State private var unit: FoodUnit = .basis
     @State private var offersOtherBasis = false
     @State private var amount = ""
@@ -60,11 +59,10 @@ struct FoodServingSheet: View {
     @State private var pairing = PairingChoice()
     @State private var changing: PairedFood?
 
-    init(listed: ListedFood, target: AddTarget, choosesMeal: Bool = false, onLogged: @escaping () -> Void) {
+    init(listed: ListedFood, target: AddTarget, onLogged: @escaping () -> Void) {
         self.listed = listed
         self.target = target
-        purpose = .log(choosesMeal: choosesMeal, onLogged: onLogged)
-        _meal = State(initialValue: target.meal)
+        purpose = .log(onLogged: onLogged)
     }
 
     init(
@@ -76,13 +74,10 @@ struct FoodServingSheet: View {
         self.keepsUnit = keepsUnit
         target = AddTarget(date: "", meal: .breakfast)
         purpose = .pick(label: actionLabel, onPick: onPick)
-        _meal = State(initialValue: .breakfast)
     }
 
     private var food: Food { listed.food }
-    private var choosesMeal: Bool {
-        if case .log(true, _) = purpose { true } else { false }
-    }
+    private var meal: Meal { target.meal }
     private var basisLabel: String { food.basis == .mass ? "Grams" : "Millilitres" }
     private var otherBasisLabel: String { food.basis == .mass ? "Millilitres" : "Grams" }
     private var lastServing: String { food.servings.first?.servingId ?? "" }
@@ -98,14 +93,6 @@ struct FoodServingSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if choosesMeal {
-                    Section {
-                        Picker("Meal", selection: $meal) {
-                            ForEach(Meal.allCases) { Text($0.label).tag($0) }
-                        }
-                        LabeledContent("Date", value: Dates.longText(target.date))
-                    }
-                }
                 if !food.servings.isEmpty || offersOtherBasis {
                     Section {
                         Picker("Amount by", selection: modeBinding) {
@@ -173,9 +160,7 @@ struct FoodServingSheet: View {
             }
         }
         .presentationDetents([.height(600 + heightNudge), .large])
-        // A new meal has other foods in it, so its pairings differ; ticks start again at once, so Add
-        // cannot send the last meal's ticks while the new ones load.
-        .task(id: meal) {
+        .task {
             guard case .log = purpose else { return }
             pairing = PairingChoice()
             let pairings = try? await store.api.foodPairings(foodId: food.foodId, date: target.date, meal: meal)
@@ -233,7 +218,7 @@ struct FoodServingSheet: View {
     private func primary() {
         guard case .success(let (quantity, _)) = choice else { return }
         switch purpose {
-        case .log(_, let onLogged): log(quantity, onLogged: onLogged)
+        case .log(let onLogged): log(quantity, onLogged: onLogged)
         case .pick(_, let onPick):
             dismiss()
             onPick(quantity)
@@ -243,7 +228,6 @@ struct FoodServingSheet: View {
     private func log(_ quantity: Quantity, onLogged: @escaping () -> Void) {
         sending = true
         let name = food.name
-        let meal = meal
         let mealName = meal.lowercased
         let paired = pairing.items
         let added = paired.isEmpty ? name : "\(name) and \(paired.count) more"

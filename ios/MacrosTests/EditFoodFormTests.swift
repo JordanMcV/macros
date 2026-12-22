@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+@testable import Macros
+
+struct EditFoodFormTests {
+    private func object(_ value: some Encodable) throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: JSON.encoder.encode(value)) as! [String: Any]
+    }
+
+    // 6 pieces of 162 g hold 450 kcal, 25 g fat; no value for salt.
+    private func rings(per: CustomFoodDetail.ValuesPer = .serving) throws -> CustomFoodDetail {
+        var detail = try Fixture.decode(CustomFoodDetail.self, "food-detail")
+        detail.food.name = "Rocket Rings"
+        detail.food.brand = "Eddie's"
+        detail.food.barcode = nil
+        detail.food.basis = .mass
+        detail.food.servings = [
+            Serving(servingId: "six", label: "6 piece", grams: 162, ml: nil),
+            Serving(servingId: "one", label: "1 ring", grams: 27, ml: nil),
+        ]
+        detail.per100 = Nutrients(energyKcal: 450 / 1.62, fatG: 25 / 1.62)
+        detail.valuesPer = per
+        return detail
+    }
+
+    @Test func opensOnWhatTheValuesWereTypedPer() throws {
+        let serving = EditFoodForm(try rings())
+        #expect(serving.per == .serving("six"))
+        #expect(serving.label(serving.per) == "6 piece")
+        #expect(serving.texts[.energyKcal] == "450")
+        #expect(serving.texts[.saltG] == nil)
+        #expect(!serving.dirty)
+
+        let hundred = EditFoodForm(try rings(per: .hundred))
+        #expect(hundred.per == .hundred)
+        #expect(hundred.texts[.energyKcal] == "277.78")
+        #expect(!hundred.dirty)
+    }
+
+    @Test func changingWhatValuesArePerIsNotAnEdit() throws {
+        var form = EditFoodForm(try rings())
+        form.choose(.serving("one"))
+        #expect(form.texts[.energyKcal] == "75")
+        form.choose(.hundred)
+        form.choose(.serving("six"))
+        #expect(form.texts[.fatG] == "25")
+        #expect(!form.dirty)
+    }
+
+    @Test func renameSendsNoNutrientsAndClearsTheBrandWithNull() throws {
+        var form = EditFoodForm(try rings())
+        form.name = "  Onion rings "
+        form.brand = ""
+        #expect(form.dirty && form.problem == nil)
+        let body = try object(form.request())
+        #expect(body["name"] as? String == "Onion rings")
+        #expect(body["brand"] is NSNull)
+        #expect(body["barcode"] is NSNull)
+        #expect(body["nutrients"] == nil)
+        #expect(body["values_per"] == nil)
+        let servings = try #require(body["servings"] as? [[String: Any]])
+        #expect(servings.map { $0["serving_id"] as? String } == ["six", "one"])
+    }
+
+    @Test func aTypedValueIsStoredPer100AndTheOthersStayExact() throws {
+        let detail = try rings()
+        var form = EditFoodForm(detail)
+        form.type("486", for: .energyKcal)
+        let request = form.request()
+        let energy = try #require(request.nutrients?.energyKcal)
+        let fat = try #require(request.nutrients?.fatG)
+        #expect(abs(energy - 300) < 1e-9)
+        #expect(abs(fat - detail.per100.fatG!) < 1e-9)
+        #expect(request.nutrients?.saltG == nil)
+        #expect(request.valuesPer == .serving)
+    }
+
+    @Test func resizingTheServingKeepsTheValuesShown() throws {
+        var form = EditFoodForm(try rings())
+        form.resize("six", to: "")
+        #expect(form.problem != nil)
+        form.resize("six", to: "180")
+        #expect(form.texts[.energyKcal] == "450")
+        let request = form.request()
+        #expect(abs((request.nutrients?.energyKcal ?? 0) - 250) < 1e-9)
+        #expect(request.servings.first == EditServingInput(servingId: "six", label: "6 piece", grams: 180, ml: nil))
+    }
+
+    @Test func resizingAnotherServingLeavesTheNutrients() throws {
+        var form = EditFoodForm(try rings())
+        form.resize("one", to: "30")
+        #expect(form.request().nutrients == nil)
+        #expect(form.texts[.energyKcal] == "450")
+    }
+
+    @Test func removingTheServingInUseGoesBackTo100() throws {
+        var form = EditFoodForm(try rings())
+        form.removeServing("six")
+        #expect(form.per == .hundred)
+        #expect(form.texts[.energyKcal] == "277.78")
+        #expect(form.request().nutrients == nil)
+        #expect(form.request().servings.map(\.servingId) == ["one"])
+    }
+
+    @Test func anAddedServingNeedsANameAndASize() throws {
+        var form = EditFoodForm(try rings())
+        let id = form.addServing()
+        #expect(form.dirty && form.problem != nil)
+        form.servings[2].label = "Half"
+        form.resize(id, to: "81")
+        #expect(form.problem == nil)
+        #expect(form.request().servings.last == EditServingInput(servingId: nil, label: "Half", grams: 81, ml: nil))
+    }
+
+    @Test func namesWhatStopsASave() throws {
+        let clean = EditFoodForm(try rings())
+        var form = clean
+        form.name = " "
+        #expect(form.problem != nil)
+        form = clean
+        form.type("", for: .energyKcal)
+        #expect(form.dirty && form.problem != nil)
+        form = clean
+        form.type("abc", for: .fatG)
+        #expect(form.dirty && form.problem != nil)
+        form = clean
+        form.type("5000", for: .fatG)
+        #expect(form.problem != nil)
+        form = clean
+        form.barcode = "123"
+        #expect(form.problem != nil)
+        form = clean
+        form.type("", for: .fatG)
+        #expect(form.problem == nil)
+        #expect(form.request().nutrients?.fatG == nil)
+    }
+
+    @Test func deleteMessageCountsSavedMeals() {
+        #expect(!FoodEditorText.deleteMessage(savedMeals: 0).contains("saved meal"))
+        #expect(FoodEditorText.deleteMessage(savedMeals: 1).contains("1 saved meal uses this food"))
+        #expect(FoodEditorText.deleteMessage(savedMeals: 2).contains("2 saved meals use this food"))
+    }
+}

@@ -49,6 +49,10 @@ function clampLimit(limit: number): number {
   return Math.min(Math.max(1, Math.trunc(limit)), SEARCH_LIMIT_MAX);
 }
 
+function customSearchText(food: { name: string; brand?: string | null }): string {
+  return normaliseSearchText([food.name, food.brand ?? ""].join(" "));
+}
+
 export function foodsFor(executor: Executor, scope: UserScope) {
   return {
     // Direct lookups use foodVisible: out-of-scope foods are found by id and exact barcode.
@@ -218,6 +222,51 @@ export function foodsFor(executor: Executor, scope: UserScope) {
       return new Set(rows.map((row) => row.id));
     },
 
+    // The user's own live custom food.
+    async findCustom(id: string, options: { lock?: boolean } = {}): Promise<Food | null> {
+      const query = executor
+        .select()
+        .from(foods)
+        .where(and(eq(foods.id, id), eq(foods.ownerUserId, scope.userId), foodVisible(scope)));
+      const [row] = await (options.lock ? query.for("update") : query);
+      return row ?? null;
+    },
+
+    // Takes a food that findCustom locked. A deleted food is retired, so that diary entries and saved
+    // meals can still name it.
+    async updateCustom(food: Food, change: Partial<CustomFoodInput> & { retiredAt?: Date }): Promise<Food> {
+      const [updated] = await executor
+        .update(foods)
+        .set({ ...change, searchText: customSearchText({ ...food, ...change }) })
+        .where(eq(foods.id, food.id))
+        .returning();
+      if (!updated) {
+        throw new Error("Custom food update returned no row");
+      }
+      return updated;
+    },
+
+    // The serving methods take a food that findCustom locked.
+    async renameServing(id: string, label: string): Promise<void> {
+      await executor.update(foodServings).set({ label }).where(eq(foodServings.id, id));
+    },
+
+    async retireServing(id: string): Promise<void> {
+      await executor.update(foodServings).set({ retiredAt: sql`now()` }).where(eq(foodServings.id, id));
+    },
+
+    // A resized serving passes the old one's createdAt, which keeps its place in the list.
+    async addServing(foodId: string, input: ServingInput & { createdAt?: Date }): Promise<FoodServing> {
+      const [row] = await executor
+        .insert(foodServings)
+        .values({ ...input, foodId })
+        .returning();
+      if (!row) {
+        throw new Error("Serving insert returned no row");
+      }
+      return row;
+    },
+
     // A custom food is private to its creator in release 1.
     async createCustom(input: CustomFoodInput, servings: readonly ServingInput[] = []) {
       return executor.transaction(async (tx) => {
@@ -229,7 +278,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
             source: "custom",
             ownerUserId: scope.userId,
             visibility: "private",
-            searchText: normaliseSearchText([input.name, input.brand ?? ""].join(" ")),
+            searchText: customSearchText(input),
           })
           .returning();
         if (!food) {

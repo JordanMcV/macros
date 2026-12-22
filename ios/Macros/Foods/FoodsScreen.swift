@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The Foods tab: the user's own foods and saved meals, as web/src/pages/Foods.tsx. A food opens the
-// serving sheet to log it today; a saved meal opens its editor.
+// The Foods tab: the user's own foods and saved meals, to manage, not to log. Each opens
+// its editor. Add food logs them.
 struct FoodsScreen: View {
     enum Segment: String, CaseIterable, Identifiable {
         case mine, saved
@@ -10,9 +10,10 @@ struct FoodsScreen: View {
         var label: String { self == .mine ? "My foods" : "Saved meals" }
     }
 
-    // A saved meal editor in the stack: an id, or nil for a new saved meal.
-    struct EditorRoute: Hashable {
-        var savedMealId: String?
+    // An editor in the stack. A nil id is a new saved meal.
+    enum EditorRoute: Hashable {
+        case food(String)
+        case savedMeal(String?)
     }
 
     @Environment(DiaryStore.self) private var store
@@ -22,7 +23,6 @@ struct FoodsScreen: View {
     @State private var savedMeals: [SavedMeal]?
     @State private var error: String?
     @State private var path: [EditorRoute] = []
-    @State private var selected: ListedFood?
     @State private var creating: CreateFoodContext?
 
     // How Create a food opens: from the tab, or (sample mode) as from Add food.
@@ -67,16 +67,16 @@ struct FoodsScreen: View {
             .task(id: segment) { await load(force: false) }
             .onChange(of: segment) { text = "" }
             .navigationDestination(for: EditorRoute.self) { route in
-                SavedMealEditor(savedMealId: route.savedMealId) { _ in
-                    Task { await loadSavedMeals() }
-                } onDeleted: {
-                    Task { await loadSavedMeals() }
+                switch route {
+                case .food(let id):
+                    FoodEditor(foodId: id, onSaved: foodChanged, onDeleted: foodChanged)
+                case .savedMeal(let id):
+                    SavedMealEditor(savedMealId: id) { _ in
+                        Task { await loadSavedMeals() }
+                    } onDeleted: {
+                        Task { await loadSavedMeals() }
+                    }
                 }
-            }
-            .itemSheet($selected) { listed in
-                FoodServingSheet(
-                    listed: listed, target: AddTarget(date: store.todayDate, meal: store.defaultMeal()), choosesMeal: true
-                ) {}
             }
             .itemSheet($creating) { context in
                 CreateFoodSheet(target: context.target, barcode: context.barcode, fromScan: context.fromScan) {
@@ -103,8 +103,7 @@ struct FoodsScreen: View {
                 Text("No foods match your search.").foregroundStyle(.secondary)
             } else {
                 ForEach(shown) { food in
-                    Button { selected = ListedFood(food: food) } label: { MyFoodRow(food: food) }
-                        .buttonStyle(.plain)
+                    NavigationLink(value: EditorRoute.food(food.foodId)) { MyFoodRow(food: food) }
                 }
             }
         } footer: {
@@ -124,7 +123,7 @@ struct FoodsScreen: View {
                         .foregroundStyle(.tertiary)
                     Text("No saved meals yet").font(.title3.bold())
                     Text("Add the foods you eat together.").foregroundStyle(.secondary)
-                    Button("New saved meal") { path.append(EditorRoute()) }
+                    Button("New saved meal") { path.append(.savedMeal(nil)) }
                         .buttonStyle(.glassProminent)
                         .padding(.top, 8)
                 }
@@ -133,7 +132,7 @@ struct FoodsScreen: View {
             }
         } else {
             Section {
-                Button { path.append(EditorRoute()) } label: {
+                Button { path.append(.savedMeal(nil)) } label: {
                     Label("New saved meal", systemImage: "plus.circle").foregroundStyle(Color.tint)
                 }
                 if savedMeals == nil {
@@ -142,7 +141,7 @@ struct FoodsScreen: View {
                     Text("No saved meals match your search.").foregroundStyle(.secondary)
                 } else {
                     ForEach(shown) { savedMeal in
-                        NavigationLink(value: EditorRoute(savedMealId: savedMeal.savedMealId)) {
+                        NavigationLink(value: EditorRoute.savedMeal(savedMeal.savedMealId)) {
                             ManagedSavedMealRow(savedMeal: savedMeal)
                         }
                     }
@@ -180,6 +179,12 @@ struct FoodsScreen: View {
         }
     }
 
+    // Saved meals show their foods' names and values, so they load again too.
+    private func foodChanged() {
+        savedMeals = nil
+        Task { await loadFoods() }
+    }
+
     private func loadSavedMeals() async {
         error = nil
         do {
@@ -198,9 +203,10 @@ struct FoodsScreen: View {
         case .createFood: creating = CreateFoodContext()
         case .createFoodScan: creating = CreateFoodContext(target: lunch, barcode: "5014067009451", fromScan: true)
         case .foodCreated: creating = CreateFoodContext(target: lunch)
+        case .foodEdit, .foodDelete: path = [.food(SampleFoods.editedFoodId)]
         case .savedMealEdit, .savedMealConflict, .savedMealDelete:
             segment = .saved
-            path = [EditorRoute(savedMealId: SampleFoods.savedMealIds[0])]
+            path = [.savedMeal(SampleFoods.savedMealIds[0])]
         default: break
         }
         #endif

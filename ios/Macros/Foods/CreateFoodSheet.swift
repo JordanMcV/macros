@@ -177,14 +177,7 @@ struct CreateFoodSheet: View {
                 TextRow(label: "Name", prompt: "Required", text: $form.name, limit: 200)
                     .focused($nameFocused)
                 TextRow(label: "Brand", prompt: "Optional", text: $form.brand, limit: 100)
-                HStack(spacing: 8) {
-                    Text("Barcode")
-                    TextField("Optional", text: $form.barcode)
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.trailing)
-                        .font(.figure(.body))
-                        .onChange(of: form.barcode) { form.barcode = String(form.barcode.filter(\.isNumber).prefix(14)) }
-                }
+                BarcodeRow(text: $form.barcode)
             }
             Section {
                 Picker("Values are per", selection: $form.valuesPer) {
@@ -284,7 +277,7 @@ struct CreateFoodSheet: View {
                 }
             }
             Section {
-                MyFoodRow(food: result.food, chevron: false)
+                MyFoodRow(food: result.food)
             }
         }
         .listStyle(.insetGrouped)
@@ -363,7 +356,7 @@ struct CreateFoodForm: Equatable {
         for key in reading.notRead { flags[key] = .notRead }
     }
 
-    private static func text(_ value: Double) -> String {
+    static func text(_ value: Double) -> String {
         value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(Locale(identifier: "en_GB")))
     }
 
@@ -381,7 +374,7 @@ struct CreateFoodForm: Equatable {
     private static func limit(_ key: NutrientKey) -> Double { key == .energyKcal ? energyLimit : nutrientLimit }
 
     // A finite number, or nil. Double("nan") and Double("inf") parse, and JSON cannot carry them.
-    private static func number(_ text: String) -> Double? {
+    static func number(_ text: String) -> Double? {
         Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).flatMap { $0.isFinite ? $0 : nil }
     }
 
@@ -431,23 +424,47 @@ struct CreateFoodForm: Equatable {
     }
 }
 
-private struct TextRow: View {
+struct BarcodeRow: View {
+    @Binding var text: String
+    // Leading puts the digits in the column of the TextRows above.
+    var alignment = TextAlignment.trailing
+
+    var body: some View {
+        HStack(spacing: alignment == .leading ? 12 : 8) {
+            Text("Barcode").frame(width: alignment == .leading ? 84 : nil, alignment: .leading)
+            TextField("Optional", text: $text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(alignment)
+                .font(.figure(.body))
+                .onChange(of: text) { text = String(text.filter(\.isNumber).prefix(14)) }
+        }
+    }
+}
+
+struct TextRow: View {
     let label: String
     let prompt: String
     @Binding var text: String
     let limit: Int
+    var clears = false
 
     var body: some View {
         HStack(spacing: 12) {
             Text(label).frame(width: 84, alignment: .leading)
             TextField(prompt, text: $text)
                 .onChange(of: text) { if text.count > limit { text = String(text.prefix(limit)) } }
+            if clears && !text.isEmpty {
+                Button("Clear \(label.lowercased())", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.tertiary)
+                    .buttonStyle(.plain)
+            }
         }
     }
 }
 
 // A number field with its unit in a fixed column, so values and units line up.
-private struct NumberRow: View {
+struct NumberRow: View {
     let label: String
     let unit: String
     let prompt: String
@@ -462,15 +479,26 @@ private struct NumberRow: View {
                 .padding(.leading, indented ? 16 : 0)
             if let flag { CheckBadge(text: flag.rawValue) }
             Spacer()
-            TextField(prompt, text: $text)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .font(.figure(.body))
-                .frame(maxWidth: 120)
-                .accessibilityLabel("\(label), \(unit)")
-            Text(unit)
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .leading)
+            NumberField(label: label, unit: unit, prompt: prompt, text: $text)
         }
+    }
+}
+
+struct NumberField: View {
+    let label: String
+    let unit: String
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        TextField(prompt, text: $text)
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .font(.figure(.body))
+            .frame(maxWidth: 120)
+            .accessibilityLabel("\(label), \(unit)")
+        Text(unit)
+            .foregroundStyle(.secondary)
+            .frame(width: 34, alignment: .leading)
     }
 }

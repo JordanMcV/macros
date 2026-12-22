@@ -62,6 +62,25 @@ export function foodRoutes(deps: Deps) {
     return result.ok ? c.json(result.value) : serviceError(c, result.error);
   });
 
+  // One of the user's own foods, for its editor.
+  app.get("/api/foods/:id", async (c) => {
+    const result = await foods(c.get("user")).getCustom(c.req.param("id"));
+    return result.ok ? c.json(result.value) : serviceError(c, result.error);
+  });
+
+  // Body: { name?, brand?, barcode?, servings?, nutrients? }.
+  app.patch("/api/foods/:id", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    const result = await foods(c.get("user")).editCustom(c.req.param("id"), body);
+    return result.ok ? c.json(result.value) : serviceError(c, result.error);
+  });
+
+  // Body: {}. The edge requires JSON for every /api write.
+  app.delete("/api/foods/:id", async (c) => {
+    const result = await foods(c.get("user")).deleteCustom(c.req.param("id"));
+    return result.ok ? c.json(result.value) : serviceError(c, result.error);
+  });
+
   // Body: the create_food input. The edge requires JSON for every /api write.
   app.post("/api/foods", async (c) => {
     const body: unknown = await c.req.json().catch(() => undefined);

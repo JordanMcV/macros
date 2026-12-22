@@ -11,6 +11,7 @@ const STATUS: Record<string, 404 | 409> = {
   food_not_found: 404,
   item_not_found: 404,
   version_conflict: 409,
+  serving_not_found: 409,
   undo_conflict: 409,
   undo_expired: 409,
   not_undoable: 409,

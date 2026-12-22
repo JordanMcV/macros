@@ -5,6 +5,20 @@ extension LiveAPI {
         try await call("POST", "/api/foods", body: body)
     }
 
+    func customFood(_ id: String) async throws -> CustomFoodDetail {
+        try await call("GET", "/api/foods/\(id)", body: Optional<EditFoodRequest>.none)
+    }
+
+    // Neither is sent again after a lost answer: a resized serving has a new id by then, and a
+    // deleted food is gone, so a repeat would report a failure for a change that was saved.
+    func editFood(_ id: String, _ body: EditFoodRequest) async throws -> CustomFoodDetail {
+        try await call("PATCH", "/api/foods/\(id)", body: body, retries: false)
+    }
+
+    func deleteFood(_ id: String) async throws -> DeleteFoodResult {
+        try await call("DELETE", "/api/foods/\(id)", body: [String: String](), retries: false)
+    }
+
     func savedMeal(_ id: String) async throws -> SavedMealDetail {
         try await call("GET", "/api/saved-meals/\(id)", body: Optional<DeleteSavedMealRequest>.none)
     }

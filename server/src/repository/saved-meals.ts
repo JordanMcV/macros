@@ -1,3 +1,4 @@
+import { MAX_AMOUNT } from "@macros/shared";
 import { and, asc, count, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { savedMealItems, savedMeals } from "../db/schema.ts";
 import type { Executor, UserScope } from "./scope.ts";
@@ -12,6 +13,15 @@ export type SavedMealItemInput = Omit<SavedMealItem, "id" | "savedMealId" | "pos
 export function savedMealsFor(executor: Executor, scope: UserScope) {
   const owned = eq(savedMeals.userId, scope.userId);
   const live = isNull(savedMeals.deletedAt);
+
+  const usesFood = (foodId: string) =>
+    inArray(
+      savedMeals.id,
+      executor
+        .select({ id: savedMealItems.savedMealId })
+        .from(savedMealItems)
+        .where(eq(savedMealItems.foodId, foodId)),
+    );
 
   async function insertItems(savedMealId: string, items: readonly SavedMealItemInput[]) {
     return executor
@@ -30,6 +40,60 @@ export function savedMealsFor(executor: Executor, scope: UserScope) {
         .where(and(eq(savedMeals.id, id), owned))
         .for("update");
       return row ?? null;
+    },
+
+    // Holds the live saved meals that use the food FOR UPDATE, in id order. An edit of the food takes
+    // these locks before the food's own row, the order in which log and edit take them.
+    async lockUsing(foodId: string): Promise<void> {
+      await executor
+        .select({ id: savedMeals.id })
+        .from(savedMeals)
+        .where(and(owned, live, usesFood(foodId)))
+        .orderBy(asc(savedMeals.id))
+        .for("update");
+    },
+
+    async countUsing(foodId: string): Promise<number> {
+      const [row] = await executor
+        .select({ total: count() })
+        .from(savedMeals)
+        .where(and(owned, live, usesFood(foodId)));
+      return Number(row?.total ?? 0);
+    },
+
+    // Moves the items that use a serving to `to`: the serving that replaced it or, when the serving was
+    // removed, the amount one of it stood for. The saved meals get their next version, so an open
+    // editor reloads. An amount above the item limit does not move, and the item shows as unavailable.
+    async replaceServing(
+      servingId: string,
+      to: { servingId: string } | { amount: number; unit: "g" | "ml" },
+    ): Promise<void> {
+      const mine = executor.select({ id: savedMeals.id }).from(savedMeals).where(and(owned, live));
+      const items = await executor
+        .update(savedMealItems)
+        .set(
+          "servingId" in to
+            ? { servingId: to.servingId }
+            : {
+                servingId: null,
+                quantity: sql`${savedMealItems.quantity} * ${to.amount}`,
+                quantityUnit: to.unit,
+              },
+        )
+        .where(
+          and(
+            eq(savedMealItems.servingId, servingId),
+            inArray(savedMealItems.savedMealId, mine),
+            "servingId" in to ? undefined : sql`${savedMealItems.quantity} * ${to.amount} <= ${MAX_AMOUNT}`,
+          ),
+        )
+        .returning({ savedMealId: savedMealItems.savedMealId });
+      if (items.length > 0) {
+        await executor
+          .update(savedMeals)
+          .set({ version: sql`${savedMeals.version} + 1` })
+          .where(inArray(savedMeals.id, [...new Set(items.map((item) => item.savedMealId))]));
+      }
     },
 
     async get(id: string): Promise<SavedMeal | null> {

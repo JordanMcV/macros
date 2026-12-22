@@ -3,7 +3,9 @@ import {
   checkNutrients,
   createFood as createFoodTool,
   type DeclaredNutrients,
+  type deleteCustomFood,
   deriveNutrients,
+  editCustomFood,
   mcpSchemas,
   NUTRIENT_KEYS,
   type NutrientKey,
@@ -24,7 +26,7 @@ import { runOperation } from "../ledger/run.ts";
 import type { Entry, FoodHistory } from "../repository/diary.ts";
 import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
 import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
-import { dataFor, type Executor, type UserScope } from "../repository/index.ts";
+import { type DataAccess, dataFor, type Executor, type UserScope } from "../repository/index.ts";
 import type { BarcodeLookup } from "./barcode-lookup.ts";
 import { headMatch, matchFlags, type QueryTerms, queryTerms } from "./match.ts";
 
@@ -40,6 +42,8 @@ export type FoodError = { code: string; message: string } & Record<string, unkno
 export type FoodOutput = z.infer<typeof searchFoodsTool.outputSchema>["foods"][number];
 export type SearchOutput = z.infer<typeof searchFoodsTool.outputSchema>;
 export type CreateFoodOutput = z.infer<typeof createFoodTool.outputSchema>;
+export type CustomFoodDetail = z.infer<typeof editCustomFood.outputSchema>;
+type DeletedFood = z.infer<typeof deleteCustomFood.outputSchema>;
 
 // The contract's read shapes (web/src/api/diary-contract.ts).
 export interface RecentFood {
@@ -68,6 +72,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const invalid = (message: string): { ok: false; error: FoodError } => ({
   ok: false,
   error: { code: "invalid_request", message },
+});
+
+const notFound = (): { ok: false; error: FoodError } => ({
+  ok: false,
+  error: { code: "not_found", message: "You have no food with this id." },
 });
 
 export function foodService(deps: FoodServiceDeps) {
@@ -254,13 +263,7 @@ export function foodService(deps: FoodServiceDeps) {
           const servings: ServingInput[] = [
             ...(input.serving ? [input.serving] : []),
             ...(input.servings ?? []),
-          ].map((serving) => ({
-            label: serving.label,
-            amount: 1,
-            unit: "item",
-            grams: serving.grams ?? null,
-            ml: serving.ml ?? null,
-          }));
+          ].map(servingColumns);
           const created = await tx.foods.createCustom(
             {
               name: input.name,
@@ -289,7 +292,92 @@ export function foodService(deps: FoodServiceDeps) {
       }
       return { ok: true, value: outcome.value.result };
     },
+
+    async getCustom(id: string): Promise<Result<CustomFoodDetail, FoodError>> {
+      const food = mcpSchemas.id.safeParse(id).success ? await data.foods.findCustom(id) : null;
+      return food ? { ok: true, value: await customDetail(data, food) } : notFound();
+    },
+
+    // Entries already logged keep their label and values: they hold a snapshot. Saved meals read the
+    // food as it is now. There is no idempotency key: a client does not send an edit again by itself.
+    async editCustom(id: string, raw: unknown): Promise<Result<CustomFoodDetail, FoodError>> {
+      const parsed = editCustomFood.inputSchema.safeParse(raw);
+      if (!parsed.success) {
+        return invalid(z.prettifyError(parsed.error));
+      }
+      const { name, brand, barcode, servings, nutrients, values_per } = parsed.data;
+      return changeCustom(id, async (tx, food) => {
+        if (servings) {
+          const live = (await tx.foods.liveServings([food.id])).get(food.id) ?? [];
+          const known = new Map(live.map((serving) => [serving.id, serving]));
+          if (servings.some((serving) => serving.serving_id && !known.has(serving.serving_id))) {
+            return {
+              ok: false,
+              error: {
+                code: "serving_not_found",
+                message:
+                  "A serving_id names a serving that this food does not have now. Read the food again.",
+              },
+            };
+          }
+          await editServings(tx, food, live, servings);
+        }
+        const derived = nutrients ? deriveNutrients(nutrients) : null;
+        const updated = await tx.foods.updateCustom(food, {
+          ...(name !== undefined ? { name } : {}),
+          ...(brand !== undefined ? { brand } : {}),
+          ...(barcode !== undefined ? { barcode } : {}),
+          ...(derived
+            ? {
+                ...columnsOf(derived.values),
+                nutrientMeta: metaFor(
+                  derived.values,
+                  derived.derived,
+                  values_per === "serving" ? "serving" : food.basis === "mass" ? "100g" : "100ml",
+                ),
+              }
+            : {}),
+        });
+        return { ok: true, value: await customDetail(tx, updated) };
+      });
+    },
+
+    async deleteCustom(id: string): Promise<Result<DeletedFood, FoodError>> {
+      return changeCustom(id, async (tx, food) => {
+        await tx.foods.updateCustom(food, { retiredAt: deps.now() });
+        return { ok: true, value: { food_id: food.id, deleted: true } };
+      });
+    },
   };
+
+  async function customDetail(from: DataAccess, food: Food): Promise<CustomFoodDetail> {
+    const servings = await from.foods.liveServings([food.id]);
+    const history = await from.history.forFoods([food.id]);
+    return {
+      food: presentFood(food, servings.get(food.id) ?? [], history.has(food.id)),
+      per_100: nutrientsOf(food),
+      saved_meals: await from.savedMeals.countUsing(food.id),
+      values_per: Object.values(food.nutrientMeta).some((meta) => meta.source_field.endsWith(PER_SERVING))
+        ? "serving"
+        : "100",
+    };
+  }
+
+  // Runs `change` on the user's own food with it and the saved meals that use it locked.
+  async function changeCustom<T>(
+    id: string,
+    change: (tx: DataAccess, food: Food) => Promise<Result<T, FoodError>>,
+  ): Promise<Result<T, FoodError>> {
+    if (!mcpSchemas.id.safeParse(id).success) {
+      return notFound();
+    }
+    return db.transaction(async (executor) => {
+      const tx = dataFor(executor, scope);
+      await tx.savedMeals.lockUsing(id);
+      const food = await tx.foods.findCustom(id, { lock: true });
+      return food ? change(tx, food) : notFound();
+    });
+  }
 
   async function withLastQuantity(history: readonly FoodHistory[]): Promise<RecentFood[]> {
     const foods = new Map(
@@ -334,6 +422,57 @@ function pairedQuantity(entry: Entry, food: FoodOutput): Quantity | null {
   const amount = Math.round(entry.amount * 10) / 10;
   return food.basis === "mass" ? { grams: amount } : { millilitres: amount };
 }
+
+// Makes the food's live servings match the request. A new label changes the serving in place. A new
+// size adds a serving and retires the old one, so an entry that names the old one still converts the
+// way it did; saved meals move to the new one.
+async function editServings(
+  tx: DataAccess,
+  food: Food,
+  live: readonly FoodServing[],
+  requested: ReadonlyArray<{ serving_id?: string; label: string; grams?: number; ml?: number }>,
+): Promise<void> {
+  const kept = new Map(
+    requested.flatMap((serving) => (serving.serving_id ? [[serving.serving_id, serving]] : [])),
+  );
+  for (const serving of live) {
+    const next = kept.get(serving.id);
+    if (next && (next.grams ?? null) === serving.grams && (next.ml ?? null) === serving.ml) {
+      if (next.label !== serving.label) {
+        await tx.foods.renameServing(serving.id, next.label);
+      }
+      continue;
+    }
+    const replacement = next
+      ? await tx.foods.addServing(food.id, { ...servingColumns(next), createdAt: serving.createdAt })
+      : null;
+    await tx.savedMeals.replaceServing(
+      serving.id,
+      replacement ? { servingId: replacement.id } : amountOf(serving, food.basis),
+    );
+    await tx.foods.retireServing(serving.id);
+  }
+  for (const serving of requested) {
+    if (!serving.serving_id) {
+      await tx.foods.addServing(food.id, servingColumns(serving));
+    }
+  }
+}
+
+// What one serving stands for, in the food's own unit when the serving has it.
+function amountOf(serving: FoodServing, basis: Basis): { amount: number; unit: "g" | "ml" } {
+  const grams = { amount: serving.grams ?? 0, unit: "g" as const };
+  const ml = { amount: serving.ml ?? 0, unit: "ml" as const };
+  return (basis === "mass" && grams.amount > 0) || ml.amount === 0 ? grams : ml;
+}
+
+const servingColumns = (serving: { label: string; grams?: number; ml?: number }): ServingInput => ({
+  label: serving.label,
+  amount: 1,
+  unit: "item",
+  grams: serving.grams ?? null,
+  ml: serving.ml ?? null,
+});
 
 export function presentFood(food: Food, servings: readonly FoodServing[], loggedBefore: boolean): FoodOutput {
   const per100 = nutrientsOf(food);
@@ -416,6 +555,9 @@ const DERIVED_FROM: Partial<Record<NutrientKey, string>> = {
   salt_g: "sodium_mg",
 };
 const DECLARED_UNIT: Record<string, string> = { energy_kcal: "kcal", energy_kj: "kJ", sodium_mg: "mg" };
+
+// The end of source_field for a value the user gave per serving.
+const PER_SERVING = "(label per serving)";
 
 function metaFor(
   values: Nutrients,

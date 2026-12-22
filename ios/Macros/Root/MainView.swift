@@ -174,7 +174,8 @@ extension MainView {
             showsSettings = true
         case .reports, .reports30, .reports90:
             tab = .reports
-        case .foods, .foodsSaved, .createFood, .createFoodScan, .foodCreated, .savedMealEdit, .savedMealConflict, .savedMealDelete:
+        case .foods, .foodsSaved, .createFood, .createFoodScan, .foodCreated, .savedMealEdit, .savedMealConflict, .savedMealDelete,
+            .foodEdit, .foodDelete:
             tab = .foods
         default:
             break
