@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { type AssistantProposal, assistantProposals } from "../db/schema.ts";
 import { type CompletionUsage, type ModelEndpoint, UpstreamError } from "./chat.ts";
-import { definition, type Proposal, refuse } from "./lookup.ts";
+import { definition, type Proposal, proposalDate, refuse, type TurnClock } from "./lookup.ts";
 import type { OpenAiTool, ToolOutcome } from "./tools.ts";
 
 export const LABEL_LIMITS = {
@@ -262,11 +262,12 @@ export const proposeLabelFoodInput = z.strictObject({
   serving_count: z.number().positive().max(100).nullable(),
   amount: z.number().positive().max(5000).nullable(),
   meal: mcpSchemas.meal.nullable(),
+  date: mcpSchemas.dateInput.nullable(),
 });
 
 export const LABEL_DEFINITION: OpenAiTool = definition(
   "propose_label_food",
-  "Show the user the food on their label photo as a card to save and log with one tap. The app works out the values from the label. amount_text is the amount in the user's words, such as \"2 slices\". Give serving_count when the amount is a number of the label's printed servings, else amount in the label's unit (g or ml), and null for the other. meal is the meal the user named, else null. This saves nothing; the user confirms.",
+  "Show the user the food on their label photo as a card to save and log with one tap. The app works out the values from the label. amount_text is the amount in the user's words, such as \"2 slices\". Give serving_count when the amount is a number of the label's printed servings, else amount in the label's unit (g or ml), and null for the other. meal and date are the meal and day the user named, else null. This saves nothing; the user confirms.",
   proposeLabelFoodInput,
 );
 
@@ -278,6 +279,7 @@ export async function labelTool(
   userId: string,
   reading: LabelReading,
   args: Record<string, unknown>,
+  clock: TurnClock,
   onProposal: (proposal: Proposal) => void,
 ): Promise<ToolOutcome> {
   const parsed = proposeLabelFoodInput.safeParse(args);
@@ -304,6 +306,7 @@ export async function labelTool(
     source_url: null,
     source_kind: "label",
     meal,
+    date: proposalDate(parsed.data.date, clock),
     label: {
       reading,
       amount,

@@ -393,14 +393,18 @@ private struct Waveform: View {
 // with values to check is saved from its form instead.
 struct ProposalCard: View {
     let item: ChatProposal
+    let today: IsoDate
     let saving: Bool
     let canAct: Bool
     let onMeal: (Meal) -> Void
+    let onDate: (IsoDate) -> Void
     let onSave: () -> Void
     let onDismiss: () -> Void
     let onEdit: () -> Void
     @Environment(\.openURL) private var openURL
+    @State private var choosingDate = false
 
+    private var date: IsoDate { item.date ?? today }
     private var proposal: AssistantProposal { item.proposal }
     private var reading: LabelReading? { proposal.label?.reading }
     private var toCheck: Int { reading?.toCheck ?? 0 }
@@ -454,6 +458,8 @@ struct ProposalCard: View {
             } else {
                 Divider()
                 mealRow
+                Divider().padding(.leading, 16)
+                dayRow
                 Divider()
                 buttons
                 if let error = item.error {
@@ -551,20 +557,33 @@ struct ProposalCard: View {
                 ForEach(Meal.allCases) { meal in Text(meal.label).tag(meal) }
             }
         } label: {
-            HStack {
-                Text("Meal").foregroundStyle(Color.primary)
-                Spacer()
-                Text(item.meal.label).foregroundStyle(Color.tint)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.tint)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 52)
-            .contentShape(.rect)
+            pickerLabel("Meal", value: item.meal.label)
         }
         .disabled(saving || !canAct)
         .accessibilityLabel("Meal: \(item.meal.label). Change meal")
+    }
+
+    private var dayRow: some View {
+        let day = Dates.relativeText(date, today: today)
+        return Button { choosingDate = true } label: { pickerLabel("Day", value: day) }
+            .buttonStyle(.plain)
+            .disabled(saving || !canAct)
+            .accessibilityLabel("Day: \(day). Change day")
+            .sheet(isPresented: $choosingDate) { DatePickerSheet(date: date, onPick: onDate) }
+    }
+
+    private func pickerLabel(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Color.primary)
+            Spacer()
+            Text(value).foregroundStyle(Color.tint)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.tint)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .contentShape(.rect)
     }
 
     // A label read in full can be corrected from the card.

@@ -153,7 +153,7 @@ extension MainView {
             app.chat.clear()
             tab = .chat
             await app.chat.send("Log a regular sweet popcorn from Cineworld")
-            await app.chat.send("Log the Odeon medium sweet popcorn")
+            await app.chat.send("Log the Odeon medium sweet popcorn for lunch tomorrow")
         case .chatLabel:
             app.chat.clear()
             tab = .chat

@@ -91,6 +91,7 @@ const twoSlices = {
   serving_count: 2,
   amount: null,
   meal: "lunch",
+  date: null,
 };
 
 describe("label route access for app tokens", () => {
@@ -177,6 +178,19 @@ describe.skipIf(!testDatabaseKind)(`assistant labels (${testDatabaseKind})`, () 
     expect((await alice.json("/api/foods", { name: "A".repeat(1_000_000) })).status).toBe(413);
     expect((await alice.json("/api/assistant/labels", { image: "iVBORw0KGgo=" })).status).toBe(400);
     expect((await turn({ message: " " })).status).toBe(400);
+  });
+
+  it("logs a label food to the day the user named", async () => {
+    fake.replies = [
+      labelReply(),
+      toolCall("propose_label_food", { ...twoSlices, date: "2026-12-24" }),
+      text("Here is the food."),
+    ];
+    const [proposal] = (await turn({ message: "Two slices for lunch on Thursday", image: IMAGE })).body
+      .proposals;
+    expect(proposal).toMatchObject({ meal: "lunch", date: "2026-12-24" });
+    const res = await alice.json(`/api/assistant/proposals/${proposal.id}/confirm`, { meal: "lunch" });
+    expect(res.body.write.output.date).toBe("2026-12-24");
   });
 
   it("proposes the amount from the label's values, then saves the food and logs its servings", async () => {

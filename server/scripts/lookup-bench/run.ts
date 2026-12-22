@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { localDate } from "@macros/shared";
 import { runAssistantTurn } from "../../src/assistant/turn.ts";
 import {
   type FetchedPage,
@@ -96,14 +97,15 @@ runs: for (let repeat = 1; repeat <= Number(values.repeats); repeat++) {
     const caller = await seedUser(db);
     const before = spent;
     const started = performance.now();
+    const now = new Date();
     const result = await runAssistantTurn({
       db,
       endpoint: { baseUrl: BASE_URL, model: values.model, apiKey },
       caller,
       turnId: randomUUID(),
-      history: [],
+      history: benchCase.history ?? [],
       message: benchCase.message,
-      now: new Date(),
+      now,
       signal: budget.signal,
       onCompletion: (usage) => addCost(usage.cost),
       web: { deps: web, budget: { turnUsd: 0.05, remainingUsd: 0.5 } },
@@ -111,7 +113,11 @@ runs: for (let repeat = 1; repeat <= Number(values.repeats); repeat++) {
     const seconds = Math.round((performance.now() - started) / 100) / 10;
     const outcome: Outcome = {
       proposal: (result.proposals[0] as Outcome["proposal"]) ?? null,
+      proposals: result.proposals as Outcome["proposals"],
       writes: result.writes.length,
+      written: result.writes,
+      usedWeb: result.usedWeb,
+      today: localDate(now, caller.timeZone),
       fetchedOk,
       reply: result.reply,
     };
@@ -137,7 +143,11 @@ runs: for (let repeat = 1; repeat <= Number(values.repeats); repeat++) {
         models_used: trace.modelsUsed,
         cost: spent - before,
         proposal: outcome.proposal,
+        proposals: outcome.proposals,
         writes: outcome.writes,
+        written: outcome.written,
+        used_web: outcome.usedWeb,
+        today: outcome.today,
         fetched: [...fetchedOk],
         calls: trace.toolCalls.map(({ name, arguments: args, ok, error }) => ({ name, args, ok, error })),
         reply: result.reply,

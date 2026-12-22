@@ -186,7 +186,9 @@ actor SampleAPI: MacrosAPI {
                 : AssistantProposal(
                     id: UUID().uuidString.lowercased(), name: "Sweet popcorn, medium", brand: "ODEON",
                     servingName: "Medium", servingGrams: 191, kcal: 876.74, proteinG: 13.66, carbsG: 117.29,
-                    fatG: 35.45, sourceUrl: "https://www.odeon.co.uk/media/nutrition.pdf", sourceKind: .official)
+                    fatG: 35.45, sourceUrl: "https://www.odeon.co.uk/media/nutrition.pdf", sourceKind: .official,
+                    meal: text.contains("lunch") ? .lunch : nil,
+                    date: text.contains("tomorrow") ? Dates.addDays(today, 1) : nil)
             sampleProposals[proposal.id] = proposal
             return AssistantTurn(
                 reply: cineworld ? "Cineworld lists calories only." : "Found it in Odeon's nutrition PDF.", writes: [],

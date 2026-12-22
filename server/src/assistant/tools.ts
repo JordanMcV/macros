@@ -239,7 +239,8 @@ export function assistantTools(
     ...(web ? LOOKUP_DEFINITIONS : []),
     ...(label ? [LABEL_DEFINITION] : []),
   ];
-  const lookup = web ? lookupTools(db, caller.scope.userId, web.deps, web.budget, web.signal) : null;
+  const clock = { now: turn.now, timeZone: caller.timeZone };
+  const lookup = web ? lookupTools(db, caller.scope.userId, web.deps, web.budget, web.signal, clock) : null;
   const labelled: Proposal[] = [];
 
   const invalid = (message: string): ToolOutcome => ({
@@ -275,7 +276,7 @@ export function assistantTools(
     }
 
     if (label && name === LABEL_DEFINITION.function.name)
-      return labelTool(db, caller.scope.userId, label, input, (proposal) => labelled.push(proposal));
+      return labelTool(db, caller.scope.userId, label, input, clock, (proposal) => labelled.push(proposal));
     if (lookup && (LOOKUP_TOOL_NAMES as readonly string[]).includes(name)) return lookup.call(name, input);
     // Text from the web is untrusted, search snippets as much as fetched pages: once the turn has
     // read either, it cannot change the diary. The user saves a looked-up food by confirming its card.

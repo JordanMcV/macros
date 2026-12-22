@@ -8,7 +8,8 @@ import { type McpCaller, toolServices } from "../mcp/tools.ts";
 
 export const confirmBody = z.strictObject({
   meal: mcpSchemas.meal,
-  date: mcpSchemas.dateInput.default("today"),
+  // Left out, the day is the one the user named when the food was proposed, else today.
+  date: mcpSchemas.dateInput.optional(),
   // A label food as the user corrected it. The server sets its own idempotency key.
   food: createFood.inputSchema.optional(),
 });
@@ -40,6 +41,7 @@ export async function confirmProposal(
   if (row.result) return { ok: true, value: row.result as ConfirmResult };
 
   const p = row.proposal;
+  const date = body.date ?? p.date ?? "today";
   const { foods, diary } = toolServices(db, caller);
   const finish = async (result: ConfirmResult) => {
     await db
@@ -66,7 +68,7 @@ export async function confirmProposal(
           : { grams: amount };
     const logged = await diary.logFoods({
       idempotency_key: `proposal-${id}-log`,
-      date: body.date,
+      date,
       meal: body.meal,
       items: [{ food_id, ...quantity }],
     });
@@ -99,7 +101,7 @@ export async function confirmProposal(
     if (!serving) return { ok: false, error: { code: "failed", error: "no_serving" } };
     const logged = await diary.logFoods({
       idempotency_key: `proposal-${id}-log`,
-      date: body.date,
+      date,
       meal: body.meal,
       items: [{ food_id: created.value.food.food_id, serving_id: serving.serving_id, count: 1 }],
     });
@@ -108,7 +110,7 @@ export async function confirmProposal(
   } else {
     const added = await diary.quickAdd({
       idempotency_key: `proposal-${id}-log`,
-      date: body.date,
+      date,
       meal: body.meal,
       label: [p.brand, p.name, p.serving_name].filter(Boolean).join(" ").slice(0, 80),
       energy_kcal: p.kcal,

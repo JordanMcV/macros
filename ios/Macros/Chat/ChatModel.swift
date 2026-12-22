@@ -101,6 +101,8 @@ struct ChatCard: Codable, Hashable, Sendable {
 struct ChatProposal: Codable, Hashable, Sendable {
     var proposal: AssistantProposal
     var meal: Meal
+    // The day to log to. nil, the day of the chat.
+    var date: IsoDate?
     var dismissed = false
     var error: String?
 
@@ -359,7 +361,7 @@ final class ChatModel {
         // The reply introduces the proposed food, so its card comes after it.
         let meal = diary.defaultMeal(at: now())
         for proposal in turn.proposals {
-            transcript.messages.append(ChatMessage(kind: .proposal(ChatProposal(proposal: proposal, meal: proposal.meal ?? meal))))
+            transcript.messages.append(ChatMessage(kind: .proposal(ChatProposal(proposal: proposal, meal: proposal.meal ?? meal, date: proposal.date))))
         }
     }
 
@@ -469,7 +471,7 @@ final class ChatModel {
         saving.insert(id)
         defer { saving.remove(id) }
         let result = try await api.confirmProposal(
-            item.proposal.id, ProposalConfirmRequest(meal: item.meal, date: day, food: food))
+            item.proposal.id, ProposalConfirmRequest(meal: item.meal, date: item.date ?? day, food: food))
         if session == self.session, transcript.day == day,
             let index = transcript.messages.firstIndex(where: { $0.id == id })
         {
@@ -493,6 +495,11 @@ final class ChatModel {
 
     func setProposalMeal(_ id: UUID, _ meal: Meal) {
         updateProposal(id) { $0.meal = meal }
+        save()
+    }
+
+    func setProposalDate(_ id: UUID, _ date: IsoDate) {
+        updateProposal(id) { $0.date = date }
         save()
     }
 

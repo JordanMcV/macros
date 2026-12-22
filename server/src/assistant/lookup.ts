@@ -1,3 +1,4 @@
+import { mcpSchemas, resolveDate } from "@macros/shared";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { type AssistantProposal, assistantProposals } from "../db/schema.ts";
@@ -19,6 +20,8 @@ export const proposeFoodInput = z.strictObject({
   fat_g: nullableAmount,
   source_url: z.string().max(2000),
   source_kind: z.enum(["official", "third_party"]),
+  meal: mcpSchemas.meal.nullable(),
+  date: mcpSchemas.dateInput.nullable(),
 });
 
 const searchInput = z.strictObject({ query: z.string().trim().min(2).max(200) });
@@ -46,7 +49,7 @@ export const LOOKUP_DEFINITIONS: OpenAiTool[] = [
   ),
   definition(
     "propose_food",
-    "Show the user a food read from a fetched page, for them to save and log with one tap. Values are for one serving of the size the user named. Use null for any value the source does not give. source_url must be a URL you fetched. This saves nothing; the user confirms.",
+    "Show the user a food read from a fetched page, for them to save and log with one tap. Values are for one serving of the size the user named. Use null for any value the source does not give. source_url must be a URL you fetched. meal and date are the meal and day the user named, else null. This saves nothing; the user confirms.",
     proposeFoodInput,
   ),
 ];
@@ -60,6 +63,20 @@ export interface LookupBudget {
 
 export interface Proposal extends AssistantProposal {
   id: string;
+}
+
+// The clock of the turn, to resolve the day the user named.
+export interface TurnClock {
+  now: Date;
+  timeZone: string;
+}
+
+// The day of a proposal as an ISO date, so a card saved after midnight still logs to the day it shows.
+export function proposalDate(input: string | null, clock: TurnClock): string | null {
+  if (input === null) return null;
+  const resolved = resolveDate(input, clock.now, clock.timeZone);
+  if (!resolved.ok) throw new RangeError(resolved.error.message);
+  return resolved.value.date;
 }
 
 export interface LookupState {
@@ -84,6 +101,7 @@ export function lookupTools(
   deps: WebDeps,
   budget: LookupBudget,
   signal: AbortSignal,
+  clock: TurnClock,
 ) {
   const state: LookupState = {
     searches: 0,
@@ -157,12 +175,13 @@ export function lookupTools(
           "source_not_fetched",
           "source_url must be a URL you fetched in this turn. Fetch it first, or tell the user you could not find it.",
         );
+      const proposal = { ...parsed.data, date: proposalDate(parsed.data.date, clock) };
       const [row] = await db
         .insert(assistantProposals)
-        .values({ userId, proposal: parsed.data })
+        .values({ userId, proposal })
         .returning({ id: assistantProposals.id });
       if (!row) throw new Error("Proposal insert returned no row");
-      state.proposals.push({ id: row.id, ...parsed.data });
+      state.proposals.push({ id: row.id, ...proposal });
       return {
         ok: true,
         content: JSON.stringify({

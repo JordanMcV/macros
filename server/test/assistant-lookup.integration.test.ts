@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { localDate } from "@macros/shared";
+import { addDays, localDate } from "@macros/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runAssistantTurn } from "../src/assistant/turn.ts";
@@ -86,6 +86,8 @@ const popcorn = {
   fat_g: 35.45,
   source_url: PDF_URL,
   source_kind: "official",
+  meal: null,
+  date: null,
 };
 
 describe.skipIf(!testDatabaseKind)(`assistant web lookup (${testDatabaseKind})`, () => {
@@ -105,18 +107,21 @@ describe.skipIf(!testDatabaseKind)(`assistant web lookup (${testDatabaseKind})`,
   const budget = { turnUsd: 0.05, remainingUsd: 0.5 };
   let userId: string;
 
-  const lookupTurn = (message: string, options: { budget?: typeof budget } = {}) =>
+  const lookupTurn = (
+    message: string,
+    options: { budget?: typeof budget; now?: Date; timeZone?: string } = {},
+  ) =>
     runAssistantTurn({
       db: database.db,
       endpoint: { baseUrl, model: "m" },
       caller: {
         scope: { userId, client: "web", clientLabel: "web", grantId: null },
-        timeZone: "Europe/London",
+        timeZone: options.timeZone ?? "Europe/London",
       },
       turnId: randomUUID(),
       history: [],
       message,
-      now: new Date(),
+      now: options.now ?? new Date(),
       web: { deps: web, budget: options.budget ?? budget },
     });
 
@@ -159,6 +164,25 @@ describe.skipIf(!testDatabaseKind)(`assistant web lookup (${testDatabaseKind})`,
     expect(row?.proposal).toEqual(popcorn);
     expect(fake.requests[0]?.body.tools.map((t: any) => t.function.name)).toContain("fetch_url");
     expect(fake.requests[0]?.body.messages[0].content).toContain("Looking up food eaten out");
+  });
+
+  it.each([
+    ["2026-12-23", "2026-12-23"],
+    ["today", "2026-12-23"],
+    ["yesterday", "2026-12-22"],
+  ])("keeps the meal, and the day %s as the user's local date", async (date, expected) => {
+    fake.replies = [
+      toolCall("fetch_url", { url: PDF_URL }),
+      toolCall("propose_food", { ...popcorn, meal: "lunch", date }),
+      text("Here it is."),
+    ];
+    // 00:30 on 23 December in Kathmandu, still 22 December in UTC.
+    const result = await lookupTurn("Odeon popcorn for lunch", {
+      now: new Date("2026-12-22T18:45:00Z"),
+      timeZone: "Asia/Kathmandu",
+    });
+    expect(result.proposals).toMatchObject([{ meal: "lunch", date: expected }]);
+    expect(fake.requests[0]?.body.messages[0].content).toContain("For tomorrow, send 2026-12-24");
   });
 
   it("refuses a proposal whose source was not fetched in the turn", async () => {
@@ -320,6 +344,21 @@ describe.skipIf(!testDatabaseKind)(`assistant proposal confirm (${testDatabaseKi
     const res = await confirm(alice, id, { meal: "lunch" });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ food_id: null, write: { tool: "quick_add" } });
+  });
+
+  it("logs to the day of the proposal when the app sends none, and to the app's day when it does", async () => {
+    const tomorrow = addDays(today(), 1);
+    const named = await confirm(alice, await propose(alice.userId, { date: tomorrow }), { meal: "lunch" });
+    expect(named.body.write.output).toMatchObject({ date: tomorrow, items: [{ meal: "lunch" }] });
+    const changed = await confirm(
+      alice,
+      await propose(alice.userId, { date: tomorrow, serving_grams: null }),
+      {
+        meal: "lunch",
+        date: addDays(today(), 2),
+      },
+    );
+    expect(changed.body.write.output.date).toBe(addDays(today(), 2));
   });
 
   it("answers 404 for another user's proposal or an unknown id", async () => {

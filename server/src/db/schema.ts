@@ -670,8 +670,9 @@ export interface AssistantProposal {
   fat_g: number | null;
   source_url: string | null;
   source_kind: "official" | "third_party" | "label";
-  // The meal the user named, if any. Only for a label.
+  // The meal and the day (an ISO date) the user named, if any.
   meal?: (typeof mcpSchemas.MEALS)[number] | null;
+  date?: string | null;
   // For a label: the values as printed and the amount eaten, in the unit of the label.
   label?: {
     reading: LabelReading;

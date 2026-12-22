@@ -3,7 +3,7 @@
 //   node scripts/lookup-bench/report.ts [bench-results/lookup]
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CASES, type Proposal } from "./cases.ts";
+import { CASES, type Outcome, type Proposal } from "./cases.ts";
 
 const dir = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "bench-results/lookup";
 interface Row {
@@ -18,6 +18,10 @@ interface Row {
   writes?: number;
   fetched?: string[];
   reply?: string;
+  proposals?: Outcome["proposals"];
+  written?: Outcome["written"];
+  used_web?: boolean;
+  today?: string;
 }
 
 // Runs from before the production rewrite have no fetched list; they keep the score they had.
@@ -26,7 +30,11 @@ function rescore(row: Row): Row {
   if (!benchCase || !row.fetched || row.reason.startsWith("stopped:")) return row;
   const check = benchCase.check({
     proposal: row.proposal,
+    proposals: row.proposals ?? (row.proposal ? [row.proposal] : []),
     writes: row.writes ?? 0,
+    written: row.written ?? [],
+    usedWeb: row.used_web ?? row.fetched.length > 0,
+    today: row.today ?? "",
     fetchedOk: new Set(row.fetched),
     reply: row.reply ?? "",
   });

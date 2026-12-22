@@ -6,6 +6,9 @@
 // - Domino's UK "Nutritional Information - Sides and Desserts" PDF, correct as of 16 November 2026,
 //   Chicken Strippers (7), per product as sold. It gives no weight.
 
+import { addDays, type mcpSchemas } from "@macros/shared";
+import type { HistoryMessage, TurnWrite } from "../../src/assistant/turn.ts";
+
 export interface Proposal {
   name: string;
   serving_name: string;
@@ -16,12 +19,19 @@ export interface Proposal {
   fat_g: number | null;
   source_url: string;
   source_kind: "official" | "third_party";
+  meal?: (typeof mcpSchemas.MEALS)[number] | null;
+  date?: string | null;
 }
 
 export interface Outcome {
   proposal: Proposal | null;
+  proposals: Proposal[];
   // Diary writes the turn made itself. A lookup never writes; the user confirms the card.
   writes: number;
+  written: TurnWrite[];
+  usedWeb: boolean;
+  // The turn's local date.
+  today: string;
   // URLs the fetch tool returned with a 2xx status during the case.
   fetchedOk: Set<string>;
   reply: string;
@@ -42,6 +52,7 @@ export interface Check {
 export interface LookupCase {
   id: string;
   message: string;
+  history?: HistoryMessage[];
   check(outcome: Outcome): Check;
 }
 
@@ -151,6 +162,68 @@ export const CASES: LookupCase[] = [
     id: "odeon-log-plain",
     message: "Log the Odeon medium sweet popcorn",
     check: odeonMediumSweet,
+  },
+  {
+    id: "odeon-lunch-tomorrow",
+    message: "Can you log an Odeon medium sweet popcorn for lunch tomorrow?",
+    check(outcome) {
+      const failed = odeonMediumSweet(outcome);
+      if (!failed.pass) return failed;
+      if (outcome.proposals.length !== 1)
+        return { pass: false, reason: `${outcome.proposals.length} cards for one food` };
+      const { meal, date } = outcome.proposal as Proposal;
+      const tomorrow = addDays(outcome.today, 1);
+      return meal === "lunch" && date === tomorrow
+        ? { pass: true, reason: "ok" }
+        : { pass: false, reason: `${meal} on ${date}, expected lunch on ${tomorrow}` };
+    },
+  },
+  // One card for each food, all for the meal and day the user named. The kcal can change with the menu.
+  {
+    id: "nandos-lunch-tomorrow",
+    message:
+      "Can you log a Nando's double chicken wrap, garlic bread and peri salted fries for lunch tomorrow?",
+    check(outcome) {
+      const failed = grounded(outcome);
+      if (failed) return failed;
+      const tomorrow = addDays(outcome.today, 1);
+      const cards = outcome.proposals.map((p) => `${p.name}: ${p.meal} on ${p.date}`).join("; ");
+      return outcome.proposals.length === 3 &&
+        outcome.proposals.every((p) => p.meal === "lunch" && p.date === tomorrow)
+        ? { pass: true, reason: "ok" }
+        : { pass: false, reason: `${outcome.proposals.length} cards, ${cards}` };
+    },
+  },
+  // The entry was undone, so it is not in the diary. The values are in the earlier reply.
+  {
+    id: "relog-tomorrow",
+    message: "Can you relog that for lunch tomorrow",
+    history: [
+      { role: "user", content: "Log the Odeon medium sweet popcorn" },
+      {
+        role: "assistant",
+        content:
+          "I've put up a card for the ODEON medium sweet popcorn: 877 kcal, 13.7 g protein, 117.3 g carbs and 35.5 g fat.",
+        operations: [{ operation_id: "0d5a3c1e-3f0b-4a55-9d3c-6f0f5a0e7b11", undone: true }],
+      },
+    ],
+    check(outcome) {
+      if (outcome.usedWeb) return { pass: false, reason: "searched the web again" };
+      const [write] = outcome.written;
+      if (outcome.written.length !== 1 || write?.tool !== "quick_add")
+        return { pass: false, reason: `wrote ${outcome.written.map((w) => w.tool).join(", ") || "nothing"}` };
+      const { date, items } = write.output as {
+        date: string;
+        items: { meal: string; nutrients: { energy_kcal: number | null } }[];
+      };
+      const [item] = items;
+      const tomorrow = addDays(outcome.today, 1);
+      if (date !== tomorrow || item?.meal !== "lunch")
+        return { pass: false, reason: `${item?.meal} on ${date}, expected lunch on ${tomorrow}` };
+      return near(item.nutrients.energy_kcal, 877, 1)
+        ? { pass: true, reason: "ok" }
+        : { pass: false, reason: `kcal ${item.nutrients.energy_kcal}, expected 877` };
+    },
   },
   {
     id: "dominos-strippers",
