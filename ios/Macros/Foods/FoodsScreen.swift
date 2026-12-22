@@ -69,7 +69,14 @@ struct FoodsScreen: View {
             .navigationDestination(for: EditorRoute.self) { route in
                 switch route {
                 case .food(let id):
-                    FoodEditor(foodId: id, onSaved: foodChanged, onDeleted: foodChanged)
+                    FoodEditor(foodId: id) { food in
+                        changeFoods { $0.map { $0.foodId == food.foodId ? food : $0 } }
+                    } onDeleted: {
+                        changeFoods { $0.filter { $0.foodId != id } }
+                    } onFailed: {
+                        foods = nil
+                        savedMeals = nil
+                    }
                 case .savedMeal(let id):
                     SavedMealEditor(savedMealId: id) { _ in
                         Task { await loadSavedMeals() }
@@ -179,8 +186,10 @@ struct FoodsScreen: View {
         }
     }
 
-    // Saved meals show their foods' names and values, so they load again too.
-    private func foodChanged() {
+    // Shows a saved change at once, so the list is right even when it cannot load again. Saved meals
+    // show their foods' names and values, so they load again too.
+    private func changeFoods(_ change: ([Food]) -> [Food]) {
+        foods = foods.map(change)
         savedMeals = nil
         Task { await loadFoods() }
     }
@@ -203,7 +212,7 @@ struct FoodsScreen: View {
         case .createFood: creating = CreateFoodContext()
         case .createFoodScan: creating = CreateFoodContext(target: lunch, barcode: "5014067009451", fromScan: true)
         case .foodCreated: creating = CreateFoodContext(target: lunch)
-        case .foodEdit, .foodDelete: path = [.food(SampleFoods.editedFoodId)]
+        case .foodEdit: path = [.food(SampleFoods.editedFoodId)]
         case .savedMealEdit, .savedMealConflict, .savedMealDelete:
             segment = .saved
             path = [.savedMeal(SampleFoods.savedMealIds[0])]

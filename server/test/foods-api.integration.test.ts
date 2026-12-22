@@ -304,14 +304,66 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       expect(JSON.stringify(day.body)).toContain("Onion hoops, Eddie's");
     });
 
-    it("replaces every nutrient, and derives kJ again", async () => {
-      const food = await create("Nutrient food");
-      const { body } = await request(bob.browser, "PATCH", food.food_id, {
-        nutrients: { energy_kcal: 100, fat_g: 2 },
+    it("changes only the nutrients sent, and kJ with kcal", async () => {
+      const food = await create("Nutrient food", {
+        nutrients: { energy_kcal: 450, energy_kj: 1900, protein_g: 6, sodium_mg: 400 },
       });
-      expect(body.per_100).toMatchObject({ energy_kcal: 100, fat_g: 2, protein_g: null });
-      expect(body.per_100.energy_kj).toBeCloseTo(418.4, 1);
-      expect(body.food.food_revision).not.toBe(food.food_revision);
+      const read = async () => (await request(bob.browser, "GET", food.food_id)).body;
+      const before = await read();
+      expect(before.per_100.energy_kj * 1.62).toBeCloseTo(1900, 9);
+
+      const protein = (
+        await request(bob.browser, "PATCH", food.food_id, { nutrients: { protein_g: 5, salt_g: null } })
+      ).body;
+      expect(protein.per_100).toEqual({ ...before.per_100, protein_g: 5, salt_g: null });
+      expect(protein.values_per).toBe("serving");
+      const again = (await request(bob.browser, "PATCH", food.food_id, { nutrients: { fat_g: 1 } })).body;
+      expect(again.food.quality_notes).not.toContain("Derived: energy_kj");
+
+      const energy = (await request(bob.browser, "PATCH", food.food_id, { nutrients: { energy_kcal: 100 } }))
+        .body;
+      expect(energy.per_100).toMatchObject({ energy_kcal: 100, protein_g: 5, fat_g: 1 });
+      expect(energy.per_100.energy_kj).toBeCloseTo(418.4, 1);
+      expect(energy.food.food_revision).not.toBe(food.food_revision);
+    });
+
+    it("keeps the serving the values were given for first", async () => {
+      const food = await create("Ordered food");
+      const { body } = await request(bob.browser, "GET", food.food_id);
+      expect(body.food.servings.map((row: { label: string }) => row.label)).toEqual(["6 piece", "1 ring"]);
+    });
+
+    it("keeps the serving name of an entry when its count changes after a rename", async () => {
+      const food = await create("Bowl food");
+      const serving = food.servings.find((row) => row.label === "6 piece");
+      const logged = await log(bob.userId, [
+        { food_id: food.food_id, serving_id: serving?.serving_id, count: 1 },
+      ]);
+      const entry = logged.ok ? logged.value.items[0] : undefined;
+      await request(bob.browser, "PATCH", food.food_id, {
+        servings: [{ serving_id: serving?.serving_id, label: "Bowl", grams: 162 }],
+      });
+      const updated = await bob.browser.json("/api/diary/update-entry", {
+        idempotency_key: key(),
+        entry_id: entry?.entry_id,
+        version: entry?.version,
+        quantity: { serving_id: serving?.serving_id, count: 2 },
+      });
+      expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+      expect(updated.body.items[0].serving_label).toBe("6 piece");
+    });
+
+    it("refuses to remove a serving when a saved meal has too much of it, and changes nothing", async () => {
+      const food = await create("Heavy food", { serving: { label: "Tray", grams: 1000 }, servings: [] });
+      await createMeal("Heavy", [
+        { food_id: food.food_id, serving_id: food.servings[0]?.serving_id, count: 6 },
+      ]);
+      const refused = await request(bob.browser, "PATCH", food.food_id, { name: "Light", servings: [] });
+      expect(refused).toMatchObject({ status: 409, body: { error: "serving_in_use" } });
+      expect((await request(bob.browser, "GET", food.food_id)).body.food).toMatchObject({
+        name: "Heavy food",
+        servings: food.servings,
+      });
     });
 
     it("remembers whether the values were given per serving or per 100", async () => {
@@ -414,7 +466,9 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
         {},
         { name: "" },
         { barcode: "12" },
-        { nutrients: { fat_g: 1 } },
+        { name: "Rice\u0000cake" },
+        { nutrients: {} },
+        { nutrients: { energy_kcal: null } },
         { nutrients: { energy_kcal: -1 } },
         { basis: "volume" },
         { values_per: "serving" },

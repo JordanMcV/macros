@@ -217,6 +217,9 @@ export function savedMealService(deps: SavedMealServiceDeps) {
       const input = parsed.data;
       return db.transaction(async (tx): Outcome<SavedMealOutput> => {
         const data = dataFor(tx, scope);
+        // The lock that creates and food edits take, always first: two names cannot both pass the
+        // check, and a serving cannot be retired between the check of an item and its insert.
+        await lockProfile(tx, scope.userId);
         const current = await data.savedMeals.lock(id);
         const items = current ? await data.savedMeals.items([current.id]) : [];
         if (!current || current.deletedAt) {
@@ -225,9 +228,7 @@ export function savedMealService(deps: SavedMealServiceDeps) {
         if (current.version !== input.version) {
           return failure(versionConflict(current.version));
         }
-        // A rename takes the profile lock that creates take, so two names cannot both pass the check.
         if (input.name !== undefined && input.name !== current.name) {
-          await lockProfile(tx, scope.userId);
           if (await data.savedMeals.nameTaken(input.name, current.id)) {
             return failure(nameTaken());
           }

@@ -36,6 +36,15 @@ export async function loadLoggable(
   return new Map(foods.map((food) => [food.id, { food, servings: servings.get(food.id) ?? [] }]));
 }
 
+// For a write: holds the foods, so an edit of one cannot commit between these reads and the insert.
+export async function lockLoggable(
+  data: DataAccess,
+  foodIds: readonly string[],
+): Promise<Map<string, LoggableFood>> {
+  await data.foods.lockAccessible([...new Set(foodIds)]);
+  return loadLoggable(data, foodIds);
+}
+
 // Converts one item from the current food row. The refusal names the item by its index.
 export function prepareItem(
   loaded: LoggableFood | undefined,

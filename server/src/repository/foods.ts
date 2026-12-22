@@ -218,6 +218,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
         .select({ id: foods.id })
         .from(foods)
         .where(and(inArray(foods.id, [...ids]), foodAccessible(scope)))
+        .orderBy(asc(foods.id))
         .for("share");
       return new Set(rows.map((row) => row.id));
     },
@@ -289,7 +290,14 @@ export function foodsFor(executor: Executor, scope: UserScope) {
             ? []
             : await tx
                 .insert(foodServings)
-                .values(servings.map((serving) => ({ ...serving, foodId: food.id })))
+                .values(
+                  // Apart in time, so they stay in the order given: the label's serving first.
+                  servings.map((serving, index) => ({
+                    ...serving,
+                    foodId: food.id,
+                    createdAt: sql`now() + ${index} * interval '1 millisecond'`,
+                  })),
+                )
                 .returning();
         return { food, servings: rows };
       });

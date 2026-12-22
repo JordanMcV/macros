@@ -62,16 +62,15 @@ struct EditFoodFormTests {
         #expect(servings.map { $0["serving_id"] as? String } == ["six", "one"])
     }
 
-    @Test func aTypedValueIsStoredPer100AndTheOthersStayExact() throws {
-        let detail = try rings()
-        var form = EditFoodForm(detail)
+    @Test func onlyATypedValueIsSentAndPer100() throws {
+        var form = EditFoodForm(try rings())
         form.type("486", for: .energyKcal)
         let request = form.request()
-        let energy = try #require(request.nutrients?.energyKcal)
-        let fat = try #require(request.nutrients?.fatG)
+        let energy = try #require(request.nutrients?[.energyKcal] ?? nil)
         #expect(abs(energy - 300) < 1e-9)
-        #expect(abs(fat - detail.per100.fatG!) < 1e-9)
-        #expect(request.nutrients?.saltG == nil)
+        #expect(request.nutrients?.count == 1)
+        let sent = try #require(try object(request)["nutrients"] as? [String: Any])
+        #expect(Array(sent.keys) == ["energy_kcal"])
         #expect(request.valuesPer == .serving)
     }
 
@@ -82,7 +81,8 @@ struct EditFoodFormTests {
         form.resize("six", to: "180")
         #expect(form.texts[.energyKcal] == "450")
         let request = form.request()
-        #expect(abs((request.nutrients?.energyKcal ?? 0) - 250) < 1e-9)
+        let energy = try #require(request.nutrients?[.energyKcal] ?? nil)
+        #expect(abs(energy - 250) < 1e-9)
         #expect(request.servings.first == EditServingInput(servingId: "six", label: "6 piece", grams: 180, ml: nil))
     }
 
@@ -100,6 +100,41 @@ struct EditFoodFormTests {
         #expect(form.texts[.energyKcal] == "277.78")
         #expect(form.request().nutrients == nil)
         #expect(form.request().servings.map(\.servingId) == ["one"])
+    }
+
+    // Typing 162 down to nothing passes 16 and 1, which are valid sizes.
+    @Test func aHalfTypedSizeNeverScalesTheValues() throws {
+        for finish in [{ (form: inout EditFoodForm) in form.removeServing("six") }, { $0.choose(.hundred) }] {
+            var form = EditFoodForm(try rings())
+            for size in ["16", "1", ""] { form.resize("six", to: size) }
+            finish(&form)
+            #expect(form.per == .hundred)
+            #expect(form.texts[.energyKcal] == "277.78")
+        }
+        var form = EditFoodForm(try rings())
+        form.resize("six", to: "1")
+        form.removeServing("six")
+        #expect(form.request().nutrients == nil)
+    }
+
+    @Test func badTextSurvivesAChangeOfValuesPer() throws {
+        var form = EditFoodForm(try rings())
+        form.type(".", for: .fatG)
+        form.choose(.hundred)
+        #expect(form.texts[.fatG] == ".")
+        #expect(form.problem != nil)
+    }
+
+    @Test func aServingWithBothSizesKeepsItsDensity() throws {
+        var detail = try rings()
+        detail.food.basis = .volume
+        detail.food.servings = [Serving(servingId: "glass", label: "1 glass", grams: 258, ml: 250)]
+        var form = EditFoodForm(detail)
+        #expect(form.servings[0].unit == "ml")
+        #expect(form.per == .serving("glass"))
+        #expect(form.request().servings == [EditServingInput(servingId: "glass", label: "1 glass", grams: 258, ml: 250)])
+        form.resize("glass", to: "500")
+        #expect(form.request().servings == [EditServingInput(servingId: "glass", label: "1 glass", grams: 516, ml: 500)])
     }
 
     @Test func anAddedServingNeedsANameAndASize() throws {
@@ -132,7 +167,8 @@ struct EditFoodFormTests {
         form = clean
         form.type("", for: .fatG)
         #expect(form.problem == nil)
-        #expect(form.request().nutrients?.fatG == nil)
+        let sent = try #require(try object(form.request())["nutrients"] as? [String: Any])
+        #expect(sent["fat_g"] is NSNull)
     }
 
     @Test func deleteMessageCountsSavedMeals() {

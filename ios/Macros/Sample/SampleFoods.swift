@@ -112,7 +112,7 @@ actor SampleFoods {
         mine[index].servings = body.servings.map {
             Serving(servingId: $0.servingId ?? UUID().uuidString.lowercased(), label: $0.label, grams: $0.grams, ml: $0.ml)
         }
-        if let nutrients = body.nutrients { mine[index].per100 = nutrients }
+        for (key, value) in body.nutrients ?? [:] { mine[index].per100[key] = value }
         reloadMeals(using: id)
         return try customFood(id)
     }

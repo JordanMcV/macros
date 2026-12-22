@@ -11,29 +11,33 @@ struct EditFoodForm {
     struct ServingDraft: Equatable, Identifiable {
         let id: String
         // The serving as loaded, or nil for one added here.
-        var saved: Serving?
+        let saved: Serving?
         var label: String
         var size: String
-        var unit: String
+        let unit: String
 
-        init(saved: Serving) {
+        // A serving with both sizes shows the one in the food's own unit.
+        init(saved: Serving, basis: Basis) {
             id = saved.servingId
             self.saved = saved
             label = saved.label
-            size = EditFoodForm.text(saved.grams ?? saved.ml ?? 0)
-            unit = saved.grams == nil ? "ml" : "g"
+            unit = saved.ml == nil || (basis == .mass && saved.grams != nil) ? "g" : "ml"
+            size = EditFoodForm.text((unit == "g" ? saved.grams : saved.ml) ?? 0)
         }
 
         init(newWith basis: Basis) {
             id = UUID().uuidString
+            saved = nil
             label = ""
             size = ""
             unit = basis == .mass ? "g" : "ml"
         }
 
+        private var savedAmount: Double? { unit == "g" ? saved?.grams : saved?.ml }
+
         // The size, exact while its text is unchanged, or nil when it cannot be saved.
         var amount: Double? {
-            if let saved, size == ServingDraft(saved: saved).size { return saved.grams ?? saved.ml }
+            if let savedAmount, size == EditFoodForm.text(savedAmount) { return savedAmount }
             guard let value = EditFoodForm.number(size), value > 0, value <= CreateFoodForm.nutrientLimit else { return nil }
             return value
         }
@@ -41,11 +45,12 @@ struct EditFoodForm {
         var input: EditServingInput? {
             let label = label.trimmingCharacters(in: .whitespaces)
             guard !label.isEmpty, let amount else { return nil }
-            if let saved, amount == saved.grams ?? saved.ml {
-                return EditServingInput(servingId: saved.servingId, label: label, grams: saved.grams, ml: saved.ml)
-            }
+            // The other size, if the serving has one, changes in step, so the food keeps its density.
+            let ratio = savedAmount.map { amount / $0 } ?? 1
             return EditServingInput(
-                servingId: saved?.servingId, label: label, grams: unit == "g" ? amount : nil, ml: unit == "ml" ? amount : nil)
+                servingId: saved?.servingId, label: label,
+                grams: unit == "g" ? amount : saved?.grams.map { $0 * ratio },
+                ml: unit == "ml" ? amount : saved?.ml.map { $0 * ratio })
         }
     }
 
@@ -61,15 +66,16 @@ struct EditFoodForm {
     // The values behind the texts, exact until the user types over them. A text that is not a number
     // has no value.
     private var values = Nutrients()
-    // The last valid size of the serving in `per`.
-    private var perSize = 100.0
+    // The size the values were last typed or shown for. It stands in while the serving's size is not a
+    // number, and when the serving is removed, so a half-typed size cannot scale the values.
+    private var settledSize = 100.0
 
     init(_ detail: CustomFoodDetail) {
         base = detail
         name = detail.food.name
         brand = detail.food.brand ?? ""
         barcode = detail.food.barcode ?? ""
-        servings = detail.food.servings.map(ServingDraft.init(saved:))
+        servings = detail.food.servings.map { ServingDraft(saved: $0, basis: detail.food.basis) }
         show(detail.per100)
         if detail.valuesPer == .serving, let first = perServings.first { choose(.serving(first.id)) }
     }
@@ -90,35 +96,44 @@ struct EditFoodForm {
     // Shows the same food per another amount.
     mutating func choose(_ next: Per) {
         guard next != per else { return }
-        let per100 = values.scaled(by: 100 / perSize)
-        if case .serving(let id) = next {
-            guard let size = servings.first(where: { $0.id == id })?.amount else { return }
-            perSize = size
-        } else {
-            perSize = 100
-        }
+        let per100 = per100
         per = next
-        show(per100.scaled(by: perSize / 100))
+        settledSize = size(of: next) ?? 100
+        show(per100.scaled(by: settledSize / 100))
     }
 
+    private func size(of per: Per) -> Double? {
+        guard case .serving(let id) = per else { return 100 }
+        return servings.first { $0.id == id }?.amount
+    }
+
+    // A text that is not a number stays, so it still stops the save.
     private mutating func show(_ nutrients: Nutrients) {
+        let bad = texts.filter { !Self.isBlank($0.value) && values[$0.key] == nil }
         values = nutrients
-        texts = [:]
-        for field in CreateFoodForm.fields { texts[field.key] = nutrients[field.key].map(Self.text) }
+        texts = bad
+        for field in CreateFoodForm.fields {
+            if let value = nutrients[field.key] { texts[field.key] = Self.text(value) }
+        }
     }
 
     mutating func type(_ text: String, for key: NutrientKey) {
         guard text != texts[key] ?? "" else { return }
         texts[key] = text
         values[key] = Self.number(text)
+        if let size = size(of: per) { settledSize = size }
     }
 
     // MARK: Servings
 
+    mutating func rename(_ id: String, to label: String) {
+        guard let index = servings.firstIndex(where: { $0.id == id }) else { return }
+        servings[index].label = label
+    }
+
     mutating func resize(_ id: String, to text: String) {
         guard let index = servings.firstIndex(where: { $0.id == id }) else { return }
         servings[index].size = text
-        if per == .serving(id), let amount = servings[index].amount { perSize = amount }
     }
 
     mutating func addServing() -> String {
@@ -128,44 +143,49 @@ struct EditFoodForm {
     }
 
     mutating func removeServing(_ id: String) {
-        if per == .serving(id) { choose(.hundred) }
         servings.removeAll { $0.id == id }
+        if per == .serving(id) { choose(.hundred) }
     }
 
     // MARK: Saving
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedBrand: String { brand.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var per100: Nutrients { values.scaled(by: 100 / perSize) }
+    private var per100: Nutrients { values.scaled(by: 100 / (size(of: per) ?? settledSize)) }
 
     private var badNumber: Bool {
         CreateFoodForm.fields.contains { field in
-            let text = (texts[field.key] ?? "").trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty else { return false }
+            guard !Self.isBlank(texts[field.key] ?? "") else { return false }
             guard let value = values[field.key], let stored = per100[field.key] else { return true }
             return value < 0 || stored > (field.key == .energyKcal ? CreateFoodForm.energyLimit : CreateFoodForm.nutrientLimit)
         }
     }
 
     // Changing what the values are per and back leaves binary noise, which is not a change.
-    private var nutrientsChanged: Bool {
-        CreateFoodForm.fields.contains { field in
-            switch (per100[field.key], base.per100[field.key]) {
-            case (nil, nil): false
-            case (let now?, let then?): abs(now - then) > 1e-9 * max(1, abs(then))
-            default: true
-            }
+    private var changedNutrients: [NutrientKey: Double?] {
+        let per100 = per100
+        var changed: [NutrientKey: Double?] = [:]
+        for field in CreateFoodForm.fields {
+            let now = per100[field.key]
+            let same =
+                switch (now, base.per100[field.key]) {
+                case (nil, nil): true
+                case (let now?, let then?): abs(now - then) <= 1e-9 * max(1, abs(then))
+                default: false
+                }
+            if !same { changed[field.key] = .some(now) }
         }
+        return changed
     }
 
     var dirty: Bool {
         trimmedName != base.food.name || trimmedBrand != base.food.brand ?? "" || barcode != base.food.barcode ?? ""
-            || servings != base.food.servings.map(ServingDraft.init(saved:)) || nutrientsChanged || badNumber
+            || servings != base.food.servings.map { ServingDraft(saved: $0, basis: base.food.basis) } || !changedNutrients.isEmpty || badNumber
     }
 
     // Why Save is off, or nil when the form can be sent.
     var problem: String? {
-        if trimmedName.isEmpty || (texts[.energyKcal] ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+        if trimmedName.isEmpty || Self.isBlank(texts[.energyKcal] ?? "") {
             return "Name and energy are required."
         }
         if badNumber { return "Enter each value as a number, up to 2,000 per 100 \(basisUnit), or to 10,000 for energy." }
@@ -177,19 +197,16 @@ struct EditFoodForm {
     }
 
     func request() -> EditFoodRequest {
-        var nutrients: Nutrients?
-        if nutrientsChanged {
-            nutrients = Nutrients()
-            for field in CreateFoodForm.fields { nutrients?[field.key] = per100[field.key] }
-        }
+        let nutrients = changedNutrients
         return EditFoodRequest(
             name: trimmedName, brand: trimmedBrand.isEmpty ? nil : trimmedBrand, barcode: barcode.isEmpty ? nil : barcode,
-            servings: servings.compactMap(\.input), nutrients: nutrients,
-            valuesPer: nutrients == nil ? nil : per == .hundred ? .hundred : .serving)
+            servings: servings.compactMap(\.input), nutrients: nutrients.isEmpty ? nil : nutrients,
+            valuesPer: nutrients.isEmpty ? nil : per == .hundred ? .hundred : .serving)
     }
 
     // MARK: Text
 
+    private static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
     private static func number(_ text: String) -> Double? { CreateFoodForm.number(text) }
     private static func text(_ value: Double) -> String { CreateFoodForm.text(value) }
 }

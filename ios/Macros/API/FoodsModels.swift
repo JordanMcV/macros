@@ -77,17 +77,24 @@ struct EditServingInput: Encodable, Hashable, Sendable {
     var ml: Double?
 }
 
-// PATCH /api/foods/:id. A nil brand or barcode is sent as null, which clears it. Nil nutrients are
-// left out, which keeps them.
+// PATCH /api/foods/:id. A nil brand or barcode is sent as null, which clears it. `nutrients` holds
+// only the values that changed, with a null for one that was cleared.
 struct EditFoodRequest: Encodable, Hashable, Sendable {
     var name: String
     var brand: String?
     var barcode: String?
     var servings: [EditServingInput]
-    var nutrients: Nutrients?
+    var nutrients: [NutrientKey: Double?]?
     var valuesPer: CustomFoodDetail.ValuesPer?
 
     private enum CodingKeys: String, CodingKey { case name, brand, barcode, servings, nutrients, valuesPer }
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -95,7 +102,10 @@ struct EditFoodRequest: Encodable, Hashable, Sendable {
         try container.encode(brand, forKey: .brand)
         try container.encode(barcode, forKey: .barcode)
         try container.encode(servings, forKey: .servings)
-        try container.encodeIfPresent(nutrients, forKey: .nutrients)
+        if let nutrients {
+            var values = container.nestedContainer(keyedBy: Key.self, forKey: .nutrients)
+            for (key, value) in nutrients { try values.encode(value, forKey: Key(stringValue: key.rawValue)) }
+        }
         try container.encodeIfPresent(valuesPer, forKey: .valuesPer)
     }
 }

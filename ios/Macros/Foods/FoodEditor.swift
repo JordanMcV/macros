@@ -4,8 +4,10 @@ import SwiftUI
 // and a warning before it drops changes. Entries already in the diary keep their name and values.
 struct FoodEditor: View {
     let foodId: String
-    var onSaved: () -> Void = {}
-    var onDeleted: () -> Void = {}
+    let onSaved: (Food) -> Void
+    let onDeleted: () -> Void
+    // A write failed, and may have reached the server all the same.
+    let onFailed: () -> Void
     @Environment(DiaryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var form: EditFoodForm?
@@ -39,10 +41,6 @@ struct FoodEditor: View {
             }
         }
         .listStyle(.insetGrouped)
-        #if DEBUG
-        .defaultScrollAnchor(SampleScreen.current == .foodDelete ? .bottom : nil)
-        .id(SampleScreen.current == .foodDelete && form == nil)
-        #endif
         .listSectionSpacing(14)
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
@@ -79,9 +77,10 @@ struct FoodEditor: View {
                 BarcodeRow(text: form.barcode, alignment: .leading)
             }
             Section("Servings") {
-                ForEach(form.servings) { $serving in
+                ForEach(current.servings) { serving in
                     ServingRow(
-                        label: $serving.label, unit: serving.unit,
+                        label: Binding(get: { serving.label }, set: { form.wrappedValue.rename(serving.id, to: $0) }),
+                        unit: serving.unit,
                         size: Binding(get: { serving.size }, set: { form.wrappedValue.resize(serving.id, to: $0) })
                     )
                     .focused($focusedServing, equals: serving.id)
@@ -145,9 +144,6 @@ struct FoodEditor: View {
         error = nil
         do {
             form = EditFoodForm(try await store.api.customFood(foodId))
-            #if DEBUG
-            if SampleScreen.current == .foodDelete { confirmingDelete = true }
-            #endif
         } catch is CancellationError {
         } catch {
             self.error = FoodEditorText.describe(error)
@@ -157,15 +153,24 @@ struct FoodEditor: View {
     private func save() {
         guard let form, form.dirty, form.problem == nil, !busy else { return }
         send($saving) {
-            _ = try await store.api.editFood(foodId, form.request())
-            onSaved()
+            do {
+                onSaved(try await store.api.editFood(foodId, form.request()).food)
+            } catch let error as APIError where error.isRetryable {
+                // The answer was lost. When the food changed, the save got through.
+                guard let now = try? await store.api.customFood(foodId), now != form.base else { throw error }
+                onSaved(now.food)
+            }
         }
     }
 
     private func delete() {
         guard let form, !busy else { return }
         send($deleting) {
-            _ = try await store.api.deleteFood(foodId)
+            do {
+                _ = try await store.api.deleteFood(foodId)
+            } catch let error as APIError where error.code == "not_found" {
+                // Deleted already, by a request whose answer was lost.
+            }
             store.toasts.show("Deleted \(form.base.food.name).")
             onDeleted()
         }
@@ -181,6 +186,7 @@ struct FoodEditor: View {
                 dismiss()
             } catch {
                 self.error = FoodEditorText.describe(error)
+                onFailed()
             }
         }
     }
@@ -201,6 +207,7 @@ enum FoodEditorText {
         switch (error as? APIError)?.code {
         case "not_found": "This food no longer exists."
         case "serving_not_found": "The servings of this food changed. Go back and open the food again."
+        case "serving_in_use": "A saved meal has a large amount of a serving you removed. Change that saved meal first."
         default: ErrorText.describe(error)
         }
     }

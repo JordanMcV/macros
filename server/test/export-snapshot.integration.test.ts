@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EXPORT_SECTIONS } from "../src/accounts/export.ts";
-import { webScope } from "../src/repository/index.ts";
+import { dataFor, webScope } from "../src/repository/index.ts";
 import { savedMealService } from "../src/saved-meals/service.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
 import { idempotencyKey, seedFoods } from "./diary-fixtures.ts";
@@ -28,9 +28,10 @@ describe.skipIf(testDatabaseKind !== "postgres")("account export snapshot (postg
     const { userId, authenticator } = await seedUser(database.db, { name: "Exporter" });
     const browser = stack.browser();
     expect((await signIn(browser, authenticator)).status).toBe(200);
+    const scope = webScope({ id: userId } as Parameters<typeof webScope>[0]);
     const meals = savedMealService({
       db: database.db,
-      scope: webScope({ id: userId } as Parameters<typeof webScope>[0]),
+      scope,
       timeZone: "Europe/London",
       now: () => new Date(),
     });
@@ -42,17 +43,17 @@ describe.skipIf(testDatabaseKind !== "postgres")("account export snapshot (postg
     if (!created.ok) throw new Error(created.error.message);
     const meal = created.value.saved_meal;
 
-    // Between the saved_meals and saved_meal_items sections, another connection replaces the items.
+    // Between the saved_meals and saved_meal_items sections, another connection replaces the items. It
+    // writes through the repository: the service would wait for the profile lock the export holds.
     const sections = { ...EXPORT_SECTIONS };
     const items = EXPORT_SECTIONS.saved_meal_items;
     const after = Object.keys(sections).slice(Object.keys(sections).indexOf("saved_meal_items"));
     for (const name of after) delete EXPORT_SECTIONS[name];
     EXPORT_SECTIONS.probe = async () => {
-      const edited = await meals.edit(meal.saved_meal_id, {
-        version: 1,
-        items: [{ food_id: food.milk, millilitres: 300 }],
+      const edited = await dataFor(database.db, scope).savedMeals.update(meal.saved_meal_id, 1, {
+        items: [{ foodId: food.milk, servingId: null, quantity: 300, quantityUnit: "ml", foodRevision: "r" }],
       });
-      expect(edited.ok).toBe(true);
+      expect(edited?.version).toBe(2);
       return [];
     };
     for (const name of after) EXPORT_SECTIONS[name] = sections[name] ?? (async () => []);

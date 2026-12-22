@@ -6,6 +6,7 @@ import {
   type deleteCustomFood,
   deriveNutrients,
   editCustomFood,
+  MAX_AMOUNT,
   mcpSchemas,
   NUTRIENT_KEYS,
   type NutrientKey,
@@ -20,8 +21,9 @@ import {
   searchFoods as searchFoodsTool,
 } from "@macros/shared";
 import { z } from "zod";
+import { lockProfile } from "../auth/epoch.ts";
 import { foodFingerprint } from "../diary/fingerprint.ts";
-import { nutrientsOf, quantityOf } from "../diary/present.ts";
+import { nutrientColumns, nutrientsOf, quantityOf } from "../diary/present.ts";
 import { runOperation } from "../ledger/run.ts";
 import type { Entry, FoodHistory } from "../repository/diary.ts";
 import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
@@ -270,7 +272,7 @@ export function foodService(deps: FoodServiceDeps) {
               brand: input.brand ?? null,
               barcode: input.barcode ?? null,
               basis,
-              ...columnsOf(values),
+              ...nutrientColumns(values),
               nutrientMeta: metaFor(values, derived, input.values_per),
               sourceUrl: options.sourceUrl ?? null,
             },
@@ -294,8 +296,18 @@ export function foodService(deps: FoodServiceDeps) {
     },
 
     async getCustom(id: string): Promise<Result<CustomFoodDetail, FoodError>> {
-      const food = mcpSchemas.id.safeParse(id).success ? await data.foods.findCustom(id) : null;
-      return food ? { ok: true, value: await customDetail(data, food) } : notFound();
+      if (!mcpSchemas.id.safeParse(id).success) {
+        return notFound();
+      }
+      // One snapshot, so the values and the servings agree.
+      return db.transaction(
+        async (executor) => {
+          const from = dataFor(executor, scope);
+          const food = await from.foods.findCustom(id);
+          return food ? { ok: true, value: await customDetail(from, food) } : notFound();
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
     },
 
     // Entries already logged keep their label and values: they hold a snapshot. Saved meals read the
@@ -320,23 +332,26 @@ export function foodService(deps: FoodServiceDeps) {
               },
             };
           }
+          const kept = new Set(servings.map((serving) => serving.serving_id));
+          for (const serving of live.filter((row) => !kept.has(row.id))) {
+            if (!(await tx.savedMeals.fitsAsAmount(serving.id, amountOf(serving, food.basis).amount))) {
+              return {
+                ok: false,
+                error: {
+                  code: "serving_in_use",
+                  message: `A saved meal has too much of "${serving.label}" to keep it as an amount. Change the saved meal first.`,
+                  serving_id: serving.id,
+                },
+              };
+            }
+          }
           await editServings(tx, food, live, servings);
         }
-        const derived = nutrients ? deriveNutrients(nutrients) : null;
         const updated = await tx.foods.updateCustom(food, {
           ...(name !== undefined ? { name } : {}),
           ...(brand !== undefined ? { brand } : {}),
           ...(barcode !== undefined ? { barcode } : {}),
-          ...(derived
-            ? {
-                ...columnsOf(derived.values),
-                nutrientMeta: metaFor(
-                  derived.values,
-                  derived.derived,
-                  values_per === "serving" ? "serving" : food.basis === "mass" ? "100g" : "100ml",
-                ),
-              }
-            : {}),
+          ...(nutrients ? changedNutrients(food, nutrients, values_per ?? "100") : {}),
         });
         return { ok: true, value: await customDetail(tx, updated) };
       });
@@ -357,13 +372,12 @@ export function foodService(deps: FoodServiceDeps) {
       food: presentFood(food, servings.get(food.id) ?? [], history.has(food.id)),
       per_100: nutrientsOf(food),
       saved_meals: await from.savedMeals.countUsing(food.id),
-      values_per: Object.values(food.nutrientMeta).some((meta) => meta.source_field.endsWith(PER_SERVING))
-        ? "serving"
-        : "100",
+      values_per: food.nutrientMeta.energy_kcal?.source_field.endsWith(PER_SERVING) ? "serving" : "100",
     };
   }
 
-  // Runs `change` on the user's own food with it and the saved meals that use it locked.
+  // Runs `change` on the user's own food with it and the saved meals that use it locked. Saved meal
+  // creates and edits take the profile lock too, so no saved meal starts to use the food meanwhile.
   async function changeCustom<T>(
     id: string,
     change: (tx: DataAccess, food: Food) => Promise<Result<T, FoodError>>,
@@ -373,6 +387,7 @@ export function foodService(deps: FoodServiceDeps) {
     }
     return db.transaction(async (executor) => {
       const tx = dataFor(executor, scope);
+      await lockProfile(executor, scope.userId);
       await tx.savedMeals.lockUsing(id);
       const food = await tx.foods.findCustom(id, { lock: true });
       return food ? change(tx, food) : notFound();
@@ -420,6 +435,9 @@ function pairedQuantity(entry: Entry, food: FoodOutput): Quantity | null {
     return null;
   }
   const amount = Math.round(entry.amount * 10) / 10;
+  if (amount <= 0 || amount > MAX_AMOUNT) {
+    return null;
+  }
   return food.basis === "mass" ? { grams: amount } : { millilitres: amount };
 }
 
@@ -580,17 +598,22 @@ function metaFor(
   return meta;
 }
 
-function columnsOf(values: Nutrients) {
+// The nutrient columns after a change. A value that was not sent keeps its amount and its metadata.
+function changedNutrients(
+  food: Food,
+  changes: NonNullable<z.infer<typeof editCustomFood.inputSchema>["nutrients"]>,
+  valuesPer: "100" | "serving",
+) {
+  const { values, derived } = deriveNutrients(changes);
+  const changed = NUTRIENT_KEYS.filter(
+    (key) => key in changes || (key === "energy_kj" && changes.energy_kcal !== undefined),
+  );
+  const pick = <T>(from: Partial<Record<NutrientKey, T>>) =>
+    Object.fromEntries(changed.map((key) => [key, from[key]]));
+  const per = valuesPer === "serving" ? "serving" : food.basis === "mass" ? "100g" : "100ml";
   return {
-    energyKcal: values.energy_kcal,
-    energyKj: values.energy_kj,
-    fatG: values.fat_g,
-    saturatesG: values.saturates_g,
-    carbohydrateG: values.carbohydrate_g,
-    sugarsG: values.sugars_g,
-    fibreG: values.fibre_g,
-    proteinG: values.protein_g,
-    saltG: values.salt_g,
+    ...nutrientColumns({ ...nutrientsOf(food), ...pick(values) }),
+    nutrientMeta: { ...food.nutrientMeta, ...pick(metaFor(values, derived, per)) },
   };
 }
 

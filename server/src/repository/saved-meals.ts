@@ -61,9 +61,25 @@ export function savedMealsFor(executor: Executor, scope: UserScope) {
       return Number(row?.total ?? 0);
     },
 
+    // Whether every item that uses the serving stays inside the item limit as an amount.
+    async fitsAsAmount(servingId: string, amount: number): Promise<boolean> {
+      const mine = executor.select({ id: savedMeals.id }).from(savedMeals).where(and(owned, live));
+      const [row] = await executor
+        .select({ total: count() })
+        .from(savedMealItems)
+        .where(
+          and(
+            eq(savedMealItems.servingId, servingId),
+            inArray(savedMealItems.savedMealId, mine),
+            sql`${savedMealItems.quantity} * ${amount}::double precision > ${MAX_AMOUNT}`,
+          ),
+        );
+      return Number(row?.total ?? 0) === 0;
+    },
+
     // Moves the items that use a serving to `to`: the serving that replaced it or, when the serving was
-    // removed, the amount one of it stood for. The saved meals get their next version, so an open
-    // editor reloads. An amount above the item limit does not move, and the item shows as unavailable.
+    // removed, the amount one of it stood for, which fitsAsAmount checked. The saved meals get their
+    // next version, so an open editor reloads.
     async replaceServing(
       servingId: string,
       to: { servingId: string } | { amount: number; unit: "g" | "ml" },
@@ -76,17 +92,11 @@ export function savedMealsFor(executor: Executor, scope: UserScope) {
             ? { servingId: to.servingId }
             : {
                 servingId: null,
-                quantity: sql`${savedMealItems.quantity} * ${to.amount}`,
+                quantity: sql`${savedMealItems.quantity} * ${to.amount}::double precision`,
                 quantityUnit: to.unit,
               },
         )
-        .where(
-          and(
-            eq(savedMealItems.servingId, servingId),
-            inArray(savedMealItems.savedMealId, mine),
-            "servingId" in to ? undefined : sql`${savedMealItems.quantity} * ${to.amount} <= ${MAX_AMOUNT}`,
-          ),
-        )
+        .where(and(eq(savedMealItems.servingId, servingId), inArray(savedMealItems.savedMealId, mine)))
         .returning({ savedMealId: savedMealItems.savedMealId });
       if (items.length > 0) {
         await executor

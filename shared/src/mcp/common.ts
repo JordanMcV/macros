@@ -61,7 +61,12 @@ export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isIsoDate, { message: "Use YYYY-MM-DD" });
-export const boundedText = (max: number) => z.string().max(max);
+// Postgres text cannot hold U+0000.
+export const boundedText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((text) => !text.includes("\u0000"), { message: "Text cannot contain a null character" });
 
 const grams = z.number().positive().max(MAX_AMOUNT);
 const millilitres = z.number().positive().max(MAX_AMOUNT);

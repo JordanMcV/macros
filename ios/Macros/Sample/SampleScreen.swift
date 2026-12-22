@@ -8,7 +8,7 @@ enum SampleScreen: String {
     case chat, chatVoice, chatStates, chatQuestion, chatLookup, chatLabel, chatLabelCheck, chatLabelPhoto
     case scanLabel, createFoodLabel, labelNotRead, chatOff, addFoodChatOff
     case foods, foodsSaved, createFood, createFoodScan, foodCreated, savedMealEdit, savedMealConflict, savedMealDelete
-    case foodEdit, foodDelete
+    case foodEdit
 
     static var current: SampleScreen? {
         #if DEBUG
