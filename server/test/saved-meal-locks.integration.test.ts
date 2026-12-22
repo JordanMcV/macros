@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lockProfile } from "../src/auth/epoch.ts";
 import { diaryEntries, foods, savedMealItems, savedMeals, user, userProfiles } from "../src/db/schema.ts";
 import { diaryService } from "../src/diary/service.ts";
+import { foodService } from "../src/foods/service.ts";
 import { dataFor, type Executor, type UserScope } from "../src/repository/index.ts";
 import { savedMealService } from "../src/saved-meals/service.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -93,6 +94,101 @@ describe.skipIf(testDatabaseKind !== "postgres")("saved meal locks under content
     foodId = food?.id ?? "";
   }, 180_000);
   afterAll(() => database?.close());
+
+  // The user's own food with one serving.
+  async function addFood(scope: UserScope) {
+    const { food, servings } = await dataFor(database.db, scope).foods.createCustom(
+      { name: "Rings", basis: "mass", energyKcal: 100 },
+      [{ label: "1 ring", amount: 1, unit: "item", grams: 20, ml: null }],
+    );
+    return { foodId: food.id, servingId: servings[0]?.id ?? "" };
+  }
+  const resize = (scope: UserScope, own: { foodId: string; servingId: string }) =>
+    foodService(deps(scope)).editCustom(own.foodId, {
+      servings: [{ serving_id: own.servingId, label: "1 ring", grams: 30 }],
+    });
+
+  it("a resize of a serving waits for a saved meal that is being created with it, then moves it", async () => {
+    const scope = await addUser();
+    const own = await addFood(scope);
+    const create = holding(async (tx) => {
+      const made = await savedMealService({ ...deps(scope), db: tx as never }).create({
+        idempotency_key: key(),
+        name: "Rings",
+        items: [{ food_id: own.foodId, serving_id: own.servingId, count: 2 }],
+      });
+      expect(made.ok).toBe(true);
+    });
+    await create.holdingLocks;
+    const resizing = resize(scope, own);
+    await waiting();
+    create.release();
+    await create.done;
+    const resized = await resizing;
+    if (!resized.ok) throw new Error(resized.error.message);
+    const list = await savedMealService(deps(scope)).list({});
+    expect(list.ok && list.value.saved_meals[0]).toMatchObject({
+      loggable: true,
+      items: [{ quantity: { serving_id: resized.value.food.servings[0]?.serving_id, count: 2 } }],
+    });
+  });
+
+  it("an edit that adds a food waits for a resize of its serving, then refuses the old serving", async () => {
+    const scope = await addUser();
+    const own = await addFood(scope);
+    const meals = savedMealService(deps(scope));
+    const made = await meals.create({
+      idempotency_key: key(),
+      name: "Lunch",
+      items: [{ food_id: foodId, grams: 100 }],
+    });
+    if (!made.ok) throw new Error(made.error.message);
+    const food = holding(async (tx) => {
+      const resized = await foodService({ ...deps(scope), db: tx as never }).editCustom(own.foodId, {
+        servings: [{ serving_id: own.servingId, label: "1 ring", grams: 30 }],
+      });
+      expect(resized.ok).toBe(true);
+    });
+    await food.holdingLocks;
+    const editing = meals.edit(made.value.saved_meal.saved_meal_id, {
+      version: 1,
+      items: [{ food_id: own.foodId, serving_id: own.servingId, count: 1 }],
+    });
+    await waiting();
+    food.release();
+    await food.done;
+    expect(await editing).toMatchObject({ ok: false, error: { code: "unknown_serving" } });
+  });
+
+  it("a log waits for an edit of its food, then logs the food as edited", async () => {
+    const scope = await addUser();
+    const own = await addFood(scope);
+    const food = holding(async (tx) => {
+      const edited = await foodService({ ...deps(scope), db: tx as never }).editCustom(own.foodId, {
+        name: "Hoops",
+        nutrients: { energy_kcal: 200 },
+        values_per_serving: null,
+        servings: [{ serving_id: own.servingId, label: "1 hoop", grams: 20 }],
+      });
+      expect(edited.ok).toBe(true);
+    });
+    await food.holdingLocks;
+    const logging = diaryService(deps(scope)).logFoods({
+      idempotency_key: key(),
+      date: "2026-10-20",
+      meal: "lunch",
+      items: [{ food_id: own.foodId, serving_id: own.servingId, count: 1 }],
+    });
+    await waiting();
+    food.release();
+    await food.done;
+    const logged = await logging;
+    expect(logged.ok && logged.value.items[0]).toMatchObject({
+      food_label: "Hoops",
+      serving_label: "1 hoop",
+      nutrients: { energy_kcal: 40 },
+    });
+  });
 
   it("a log waits for an edit of the saved meal, then refuses the old version and logs nothing", async () => {
     const scope = await addUser();

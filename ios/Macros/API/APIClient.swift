@@ -86,8 +86,11 @@ protocol MacrosAPI: Sendable {
     func myFoods() async throws -> [Food]
     func savedMeals() async throws -> [SavedMeal]
 
-    // Create a food, and manage saved meals (LiveAPI+Foods.swift).
+    // Create and manage foods and saved meals (LiveAPI+Foods.swift).
     func createFood(_ body: CreateFoodRequest) async throws -> CreateFoodResult
+    func customFood(_ id: String) async throws -> CustomFoodDetail
+    func editFood(_ id: String, _ body: EditFoodRequest) async throws -> CustomFoodDetail
+    func deleteFood(_ id: String) async throws -> DeleteFoodResult
     func savedMeal(_ id: String) async throws -> SavedMealDetail
     func createSavedMeal(items body: CreateSavedMealFromItemsRequest) async throws -> CreateSavedMealResult
     func editSavedMeal(_ id: String, _ body: EditSavedMealRequest) async throws -> SavedMeal

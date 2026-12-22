@@ -77,11 +77,7 @@ export const PUBLIC_ROUTES = [
   // goals, and reports around it (web/src/api/diary-contract.ts).
   "/api/diary/",
   "/api/foods",
-  "/api/foods/search",
-  "/api/foods/recent",
-  "/api/foods/frequent",
-  "/api/foods/mine",
-  "/api/foods/pairings",
+  "/api/foods/",
   "/api/saved-meals",
   "/api/saved-meals/",
   "/api/goals",

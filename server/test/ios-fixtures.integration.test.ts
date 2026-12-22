@@ -258,6 +258,8 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       "POST",
       "/api/foods",
     );
+    const foodPath = `/api/foods/${created.food.food_id}`;
+    expectOk("food-detail", await get(foodPath), "GET", foodPath);
     const porridge = expectOk(
       "saved-meal-create",
       await post("/api/saved-meals", {
@@ -304,6 +306,24 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       }),
       "DELETE",
       mealPath,
+    );
+    expectOk(
+      "food-patch",
+      await appRequest(stack.publicApp, token, foodPath, {
+        method: "PATCH",
+        body: {
+          name: "Dark rye",
+          servings: [{ serving_id: created.food.servings[0].serving_id, label: "1 thick slice", grams: 45 }],
+        },
+      }),
+      "PATCH",
+      foodPath,
+    );
+    expectOk(
+      "food-delete",
+      await appRequest(stack.publicApp, token, foodPath, { method: "DELETE", body: {} }),
+      "DELETE",
+      foodPath,
     );
 
     expectOk("goals", await get("/api/goals"), "GET", "/api/goals");

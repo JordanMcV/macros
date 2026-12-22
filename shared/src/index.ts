@@ -1,6 +1,7 @@
 export const PACKAGE = "@macros/shared";
 
 export * from "./barcode.ts";
+export * from "./custom-foods.ts";
 export * from "./dates.ts";
 export * from "./goals.ts";
 export * from "./health.ts";

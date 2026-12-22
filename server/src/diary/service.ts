@@ -20,7 +20,7 @@ import { savedItemQuantity } from "../saved-meals/present.ts";
 import {
   entryRow,
   insertEntries,
-  loadLoggable,
+  lockLoggable,
   type PreparedItem,
   prepareItem,
   quantityFromItem,
@@ -165,7 +165,7 @@ export function diaryService(deps: DiaryServiceDeps) {
           const date = resolved ?? required("resolved date");
           await data.days.lock([date.date]);
           const target = { date: date.date, meal: input.meal, operationId, timeZone: date.time_zone };
-          const loggable = await loadLoggable(
+          const loggable = await lockLoggable(
             data,
             input.items.map((item) => item.food_id),
           );
@@ -231,7 +231,7 @@ export function diaryService(deps: DiaryServiceDeps) {
           }
           await data.days.lock([date.date]);
           const target = { date: date.date, meal: input.diary_meal, operationId, timeZone: date.time_zone };
-          const loggable = await loadLoggable(
+          const loggable = await lockLoggable(
             data,
             items.map((item) => item.foodId),
           );
@@ -391,7 +391,9 @@ export function diaryService(deps: DiaryServiceDeps) {
                 via: consumed.value.amount.via,
                 grams_per_ml: consumed.value.amount.grams_per_ml,
               },
-              servingLabel: serving?.label ?? null,
+              // The entry keeps the name it was logged with while it keeps its serving.
+              servingLabel:
+                serving && serving.id === entry.servingId ? entry.servingLabel : (serving?.label ?? null),
             });
           }
           const updated = await data.entries.update(entry.id, entry.version, patch);

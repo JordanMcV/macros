@@ -25,6 +25,9 @@ export interface NutrientMeta {
   original_unit: string | null;
   qualifier: NutrientQualifier | null;
   preparation: Preparation;
+  // On the energy of a custom food: the serving the user typed the values for, or null for per 100.
+  // Missing on foods created before the food editor.
+  serving_id?: string | null;
 }
 
 export const KJ_PER_KCAL = 4.184;

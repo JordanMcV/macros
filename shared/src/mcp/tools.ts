@@ -78,7 +78,7 @@ const write = (destructiveHint: boolean): ToolAnnotations => ({
 
 const nutrientInput = z.number().nonnegative().max(MAX_NUTRIENT_G);
 const energyInput = z.number().nonnegative().max(MAX_ENERGY_KCAL);
-const servingInput = z
+export const foodServingInput = z
   .strictObject({
     label: boundedText(LABEL_MAX).min(1),
     grams: z.number().positive().max(MAX_NUTRIENT_G).optional(),
@@ -89,7 +89,33 @@ const servingInput = z
   })
   .meta({ anyOf: [{ required: ["grams"] }, { required: ["ml"] }] });
 
-const foodResult = z.object({
+export const foodNutrientsInput = z
+  .strictObject({
+    energy_kcal: energyInput.optional(),
+    energy_kj: z
+      .number()
+      .nonnegative()
+      .max(MAX_ENERGY_KCAL * 5)
+      .optional(),
+    fat_g: nutrientInput.optional(),
+    saturates_g: nutrientInput.optional(),
+    carbohydrate_g: nutrientInput.optional(),
+    sugars_g: nutrientInput.optional(),
+    fibre_g: nutrientInput.optional(),
+    protein_g: nutrientInput.optional(),
+    salt_g: nutrientInput.optional(),
+    sodium_mg: z
+      .number()
+      .nonnegative()
+      .max(MAX_NUTRIENT_G * 1000)
+      .optional(),
+  })
+  .refine((values) => values.energy_kcal !== undefined || values.energy_kj !== undefined, {
+    message: "Give energy in kcal or kJ",
+  })
+  .meta({ anyOf: [{ required: ["energy_kcal"] }, { required: ["energy_kj"] }] });
+
+export const foodResult = z.object({
   food_id: id,
   name: boundedText(FOOD_NAME_MAX),
   brand: boundedText(BRAND_MAX).nullable(),
@@ -206,33 +232,9 @@ export const createFood = {
         .regex(/^\d{8,14}$/)
         .optional(),
       values_per: z.enum(["100g", "100ml", "serving"]),
-      serving: servingInput.optional(),
-      nutrients: z
-        .strictObject({
-          energy_kcal: energyInput.optional(),
-          energy_kj: z
-            .number()
-            .nonnegative()
-            .max(MAX_ENERGY_KCAL * 5)
-            .optional(),
-          fat_g: nutrientInput.optional(),
-          saturates_g: nutrientInput.optional(),
-          carbohydrate_g: nutrientInput.optional(),
-          sugars_g: nutrientInput.optional(),
-          fibre_g: nutrientInput.optional(),
-          protein_g: nutrientInput.optional(),
-          salt_g: nutrientInput.optional(),
-          sodium_mg: z
-            .number()
-            .nonnegative()
-            .max(MAX_NUTRIENT_G * 1000)
-            .optional(),
-        })
-        .refine((values) => values.energy_kcal !== undefined || values.energy_kj !== undefined, {
-          message: "Give energy in kcal or kJ",
-        })
-        .meta({ anyOf: [{ required: ["energy_kcal"] }, { required: ["energy_kj"] }] }),
-      servings: z.array(servingInput).max(10).optional(),
+      serving: foodServingInput.optional(),
+      nutrients: foodNutrientsInput,
+      servings: z.array(foodServingInput).max(10).optional(),
     })
     .refine((input) => input.values_per !== "serving" || input.serving !== undefined, {
       message: "Values per serving need the serving size",

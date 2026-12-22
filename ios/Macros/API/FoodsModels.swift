@@ -1,7 +1,7 @@
 import Foundation
 
-// Create a food, and the saved meal editor's routes: shared/src/mcp/tools.ts (createFood,
-// createSavedMeal) and shared/src/saved-meals.ts (edit, delete, detail).
+// Create a food, and the food and saved meal editors' routes: shared/src/mcp/tools.ts (createFood,
+// createSavedMeal), shared/src/custom-foods.ts and shared/src/saved-meals.ts (edit, delete, detail).
 
 enum ValuesPer: String, Codable, CaseIterable, Identifiable, Sendable {
     case per100g = "100g"
@@ -55,6 +55,61 @@ struct CreateFoodResult: Codable, Hashable, Sendable {
     var operationId: String
     var food: Food
     var warnings: [CreateFoodWarning]
+}
+
+// GET /api/foods/:id: one of the user's own foods. `per100` is unrounded, unlike the one in `food`.
+struct CustomFoodDetail: Codable, Hashable, Sendable {
+    var food: Food
+    var per100: Nutrients
+    var savedMeals: Int
+    // The serving the values were typed for, or nil for per 100.
+    var valuesPerServingId: String?
+}
+
+struct EditServingInput: Encodable, Hashable, Sendable {
+    var servingId: String?
+    var label: String
+    var grams: Double?
+    var ml: Double?
+}
+
+// PATCH /api/foods/:id. A nil brand or barcode is sent as null, which clears it. `nutrients` holds
+// only the values that changed, with a null for one that was cleared.
+struct EditFoodRequest: Encodable, Hashable, Sendable {
+    var name: String
+    var brand: String?
+    var barcode: String?
+    var servings: [EditServingInput]
+    var nutrients: [NutrientKey: Double?]?
+    // The position in `servings` of the serving the nutrients were typed for, or nil for per 100.
+    var valuesPerServing: Int?
+
+    private enum CodingKeys: String, CodingKey { case name, brand, barcode, servings, nutrients, valuesPerServing }
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(brand, forKey: .brand)
+        try container.encode(barcode, forKey: .barcode)
+        try container.encode(servings, forKey: .servings)
+        if let nutrients {
+            var values = container.nestedContainer(keyedBy: Key.self, forKey: .nutrients)
+            for (key, value) in nutrients { try values.encode(value, forKey: Key(stringValue: key.rawValue)) }
+            try container.encode(valuesPerServing, forKey: .valuesPerServing)
+        }
+    }
+}
+
+struct DeleteFoodResult: Codable, Hashable, Sendable {
+    var foodId: String
+    var deleted: Bool
 }
 
 // A saved meal item in a create or edit: a food and one quantity. An edit names the item_id of an

@@ -6,6 +6,7 @@ actor SampleFoods {
     static let shared = SampleFoods()
 
     private static func id(_ n: Int) -> String { String(format: "00000000-0000-4000-8000-%012d", n) }
+    static let editedFoodId = id(503)
     static let savedMealIds = [id(400), id(401), id(402), id(403)]
 
     private var mine: [Food]
@@ -97,6 +98,44 @@ actor SampleFoods {
         return CreateFoodResult(operationId: UUID().uuidString.lowercased(), food: food, warnings: warnings)
     }
 
+    func customFood(_ id: String) throws -> CustomFoodDetail {
+        guard let food = mine.first(where: { $0.foodId == id }) else { throw Self.notFound }
+        let uses = meals.count { $0.items.contains { $0.foodId == id } }
+        return CustomFoodDetail(food: food, per100: food.per100, savedMeals: uses, valuesPerServingId: food.servings.first?.servingId)
+    }
+
+    func editFood(_ id: String, _ body: EditFoodRequest) throws -> CustomFoodDetail {
+        guard let index = mine.firstIndex(where: { $0.foodId == id }) else { throw Self.notFound }
+        mine[index].name = body.name
+        mine[index].brand = body.brand
+        mine[index].barcode = body.barcode
+        mine[index].servings = body.servings.map {
+            Serving(servingId: $0.servingId ?? UUID().uuidString.lowercased(), label: $0.label, grams: $0.grams, ml: $0.ml)
+        }
+        for (key, value) in body.nutrients ?? [:] { mine[index].per100[key] = value }
+        reloadMeals(using: id)
+        return try customFood(id)
+    }
+
+    func deleteFood(_ id: String) throws -> DeleteFoodResult {
+        guard let index = mine.firstIndex(where: { $0.foodId == id }) else { throw Self.notFound }
+        mine.remove(at: index)
+        reloadMeals(using: id)
+        return DeleteFoodResult(foodId: id, deleted: true)
+    }
+
+    private func reloadMeals(using foodId: String) {
+        let food = mine.first { $0.foodId == foodId }
+        for index in meals.indices where meals[index].items.contains(where: { $0.foodId == foodId }) {
+            meals[index].items = meals[index].items.map {
+                $0.foodId == foodId ? Self.item(position: $0.position, food: food, quantity: $0.quantity, itemId: $0.itemId) : $0
+            }
+            meals[index].totals = SavedMealMath.totals(meals[index].items.map(\.nutrients))
+            meals[index].loggable = !meals[index].items.contains { $0.unavailable != nil }
+            meals[index].version += 1
+        }
+    }
+
     func create(_ body: CreateSavedMealFromItemsRequest) throws -> CreateSavedMealResult {
         guard !meals.contains(where: { $0.name == body.name }) else { throw Self.error(409, "name_taken") }
         var detail = SavedMealDetail(
@@ -166,6 +205,14 @@ actor SampleFoods {
 
 extension SampleAPI {
     func createFood(_ body: CreateFoodRequest) async throws -> CreateFoodResult { await SampleFoods.shared.createFood(body) }
+
+    func customFood(_ id: String) async throws -> CustomFoodDetail { try await SampleFoods.shared.customFood(id) }
+
+    func editFood(_ id: String, _ body: EditFoodRequest) async throws -> CustomFoodDetail {
+        try await SampleFoods.shared.editFood(id, body)
+    }
+
+    func deleteFood(_ id: String) async throws -> DeleteFoodResult { try await SampleFoods.shared.deleteFood(id) }
 
     func savedMeal(_ id: String) async throws -> SavedMealDetail { try await SampleFoods.shared.savedMeal(id) }
 
