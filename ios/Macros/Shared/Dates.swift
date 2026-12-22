@@ -57,6 +57,16 @@ enum Dates {
     // "Wed 11 Nov"
     static func shortText(_ iso: IsoDate) -> String { date(iso).map(shortDay.string) ?? iso }
 
+    // "Today", "Tomorrow", "Yesterday", or "Wed 11 Nov"
+    static func relativeText(_ iso: IsoDate, today: IsoDate) -> String {
+        switch iso {
+        case today: "Today"
+        case addDays(today, 1): "Tomorrow"
+        case addDays(today, -1): "Yesterday"
+        default: shortText(iso)
+        }
+    }
+
     // A date picker gives a local instant; its calendar day in the device zone is the ISO date.
     static func isoFromPicker(_ date: Date) -> IsoDate { isoDate(of: date, in: .current) }
 

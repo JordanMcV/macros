@@ -32,6 +32,7 @@ struct ChatScreen: View {
         var id: UUID
         var proposal: AssistantProposal
         var meal: Meal
+        var date: IsoDate
         var photo: Data?
     }
 
@@ -82,7 +83,7 @@ struct ChatScreen: View {
             }
             .itemSheet($correcting) { target in
                 CreateFoodSheet(
-                    target: AddTarget(date: chat.day, meal: target.meal),
+                    target: AddTarget(date: target.date, meal: target.meal),
                     label: LabelScan(photo: target.photo ?? Data(), reading: target.proposal.label?.reading),
                     name: target.proposal.name, brand: target.proposal.brand,
                     onSave: { food in try await chat.confirmProposal(target.id, food: food) })
@@ -186,7 +187,8 @@ struct ChatScreen: View {
     }
 
     private func correct(_ id: UUID, _ item: ChatProposal) {
-        correcting = Correction(id: id, proposal: item.proposal, meal: item.meal, photo: chat.labelPhoto(for: id))
+        correcting = Correction(
+            id: id, proposal: item.proposal, meal: item.meal, date: item.date ?? chat.day, photo: chat.labelPhoto(for: id))
     }
 
     private func startDictation() {
@@ -258,8 +260,9 @@ private struct MessageView: View {
                 onEdit: { onEdit($0, card) })
         case .proposal(let item):
             ProposalCard(
-                item: item, saving: chat.saving.contains(message.id), canAct: !chat.isSending,
+                item: item, today: chat.day, saving: chat.saving.contains(message.id), canAct: !chat.isSending,
                 onMeal: { chat.setProposalMeal(message.id, $0) },
+                onDate: { chat.setProposalDate(message.id, $0) },
                 onSave: { Task { await chat.saveProposal(message.id) } },
                 onDismiss: { chat.dismissProposal(message.id) },
                 onEdit: { onCorrect(message.id, item) })

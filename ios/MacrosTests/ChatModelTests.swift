@@ -824,6 +824,28 @@ extension ChatModelTests {
         #expect(diary.revision > revision)
     }
 
+    @Test func aProposalForTomorrowKeepsItsMealAndDayAndCanMove() async throws {
+        let server = ChatServer()
+        let tomorrow = Dates.addDays(today, 1)
+        var json = try turnJSON(reply: "Found it.")
+        json["proposals"] = [proposalJSON().merging(["meal": "lunch", "date": tomorrow]) { $1 }]
+        server.answer(200, json)
+        server.answerConfirm(422, ["error": "confirm_failed"])
+        let (chat, _, _, _) = makeChat(server)
+        await chat.send("Odeon popcorn for lunch tomorrow")
+        let id = chat.messages[2].id
+
+        await chat.saveProposal(id)
+        chat.setProposalDate(id, Dates.addDays(today, 2))
+        await chat.saveProposal(id)
+
+        #expect(server.confirmBodies[0]["meal"] as? String == "lunch")
+        #expect(server.confirmBodies[0]["date"] as? String == tomorrow)
+        #expect(server.confirmBodies[1]["date"] as? String == Dates.addDays(today, 2))
+        #expect(Dates.relativeText(tomorrow, today: today) == "Tomorrow")
+        #expect(Dates.relativeText(today, today: today) == "Today")
+    }
+
     @Test func aFailedSaveKeepsTheProposalOpenWithTheError() async throws {
         let server = ChatServer()
         var json = try turnJSON(reply: "Found it.")

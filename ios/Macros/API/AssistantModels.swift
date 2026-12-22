@@ -111,8 +111,9 @@ struct AssistantProposal: Codable, Hashable, Sendable {
     var fatG: Double?
     var sourceUrl: String?
     var sourceKind: SourceKind
-    // The meal the user named.
+    // The meal and the day the user named.
     var meal: Meal?
+    var date: IsoDate?
     var label: Label?
 
     // The host the card names, without "www.".
