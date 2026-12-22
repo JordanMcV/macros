@@ -47,9 +47,12 @@ struct EditFoodForm {
             guard !label.isEmpty, let amount else { return nil }
             // The other size, if the serving has one, changes in step, so the food keeps its density.
             let ratio = savedAmount.map { amount / $0 } ?? 1
-            let grams = unit == "g" ? amount : saved?.grams.map { $0 * ratio }
-            let ml = unit == "ml" ? amount : saved?.ml.map { $0 * ratio }
-            guard max(grams ?? 0, ml ?? 0) <= CreateFoodForm.nutrientLimit else { return nil }
+            let limit = CreateFoodForm.nutrientLimit
+            // Scaling can pass the limit by binary noise alone.
+            let scaled = { (size: Double) in abs(size * ratio - limit) < 1e-6 ? limit : size * ratio }
+            let grams = unit == "g" ? amount : saved?.grams.map(scaled)
+            let ml = unit == "ml" ? amount : saved?.ml.map(scaled)
+            guard max(grams ?? 0, ml ?? 0) <= limit else { return nil }
             return EditServingInput(servingId: saved?.servingId, label: label, grams: grams, ml: ml)
         }
     }
@@ -77,7 +80,7 @@ struct EditFoodForm {
         barcode = detail.food.barcode ?? ""
         servings = detail.food.servings.map { ServingDraft(saved: $0, basis: detail.food.basis) }
         show(detail.per100)
-        if detail.valuesPer == .serving, let first = perServings.first { choose(.serving(first.id)) }
+        if let id = detail.valuesPerServingId, perServings.contains(where: { $0.id == id }) { choose(.serving(id)) }
     }
 
     // MARK: Values per
@@ -200,7 +203,7 @@ struct EditFoodForm {
         return EditFoodRequest(
             name: trimmedName, brand: trimmedBrand.isEmpty ? nil : trimmedBrand, barcode: barcode.isEmpty ? nil : barcode,
             servings: servings.compactMap(\.input), nutrients: nutrients.isEmpty ? nil : nutrients,
-            valuesPer: nutrients.isEmpty ? nil : per == .hundred ? .hundred : .serving)
+            valuesPerServing: nutrients.isEmpty ? nil : servings.firstIndex { per == .serving($0.id) })
     }
 
     // Whether the food is now what `request` asked for. A resized or new serving has an id the request

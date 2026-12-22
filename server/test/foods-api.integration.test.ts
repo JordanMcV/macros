@@ -313,24 +313,29 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       expect(before.per_100.energy_kj * 1.62).toBeCloseTo(1900, 9);
 
       const protein = (
-        await request(bob.browser, "PATCH", food.food_id, { nutrients: { protein_g: 5, salt_g: null } })
+        await request(bob.browser, "PATCH", food.food_id, {
+          nutrients: { protein_g: 5, salt_g: null },
+          values_per_serving: null,
+        })
       ).body;
       expect(protein.per_100).toEqual({ ...before.per_100, protein_g: 5, salt_g: null });
-      expect(protein.values_per).toBe("serving");
-      const again = (await request(bob.browser, "PATCH", food.food_id, { nutrients: { fat_g: 1 } })).body;
+      const again = (
+        await request(bob.browser, "PATCH", food.food_id, {
+          nutrients: { fat_g: 1 },
+          values_per_serving: null,
+        })
+      ).body;
       expect(again.food.quality_notes).not.toContain("Derived: energy_kj");
 
-      const energy = (await request(bob.browser, "PATCH", food.food_id, { nutrients: { energy_kcal: 100 } }))
-        .body;
+      const energy = (
+        await request(bob.browser, "PATCH", food.food_id, {
+          nutrients: { energy_kcal: 100 },
+          values_per_serving: null,
+        })
+      ).body;
       expect(energy.per_100).toMatchObject({ energy_kcal: 100, protein_g: 5, fat_g: 1 });
       expect(energy.per_100.energy_kj).toBeCloseTo(418.4, 1);
       expect(energy.food.food_revision).not.toBe(food.food_revision);
-    });
-
-    it("keeps the serving the values were given for first", async () => {
-      const food = await create("Ordered food");
-      const { body } = await request(bob.browser, "GET", food.food_id);
-      expect(body.food.servings.map((row: { label: string }) => row.label)).toEqual(["6 piece", "1 ring"]);
     });
 
     it("keeps the serving name of an entry when its count changes after a rename", async () => {
@@ -366,14 +371,39 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       });
     });
 
-    it("remembers whether the values were given per serving or per 100", async () => {
+    it("remembers the serving the values were typed for, through a resize and a removal", async () => {
       const food = await create("Per food");
-      expect((await request(bob.browser, "GET", food.food_id)).body.values_per).toBe("serving");
-      const nutrients = { energy_kcal: 100 };
-      const edited = await request(bob.browser, "PATCH", food.food_id, { nutrients });
-      expect(edited.body.values_per).toBe("100");
-      const again = await request(bob.browser, "PATCH", food.food_id, { nutrients, values_per: "serving" });
-      expect(again.body.values_per).toBe("serving");
+      const edit = async (body: unknown) =>
+        (await request(bob.browser, "PATCH", food.food_id, body)).body as {
+          values_per_serving_id: string | null;
+          food: { servings: Array<{ serving_id: string; label: string }> };
+        };
+      const idOf = (detail: Awaited<ReturnType<typeof edit>>, label: string) =>
+        detail.food.servings.find((row) => row.label === label)?.serving_id;
+      const six = food.servings.find((row) => row.label === "6 piece")?.serving_id;
+      const ring = food.servings.find((row) => row.label === "1 ring")?.serving_id;
+      expect((await request(bob.browser, "GET", food.food_id)).body.values_per_serving_id).toBe(six);
+
+      const kept = [
+        { serving_id: ring, label: "1 ring", grams: 27 },
+        { serving_id: six, label: "6 piece", grams: 162 },
+      ];
+      const added = await edit({
+        servings: [...kept, { label: "Bowl", grams: 50 }],
+        nutrients: { energy_kcal: 440 },
+        values_per_serving: 2,
+      });
+      const bowl = idOf(added, "Bowl");
+      expect(added.values_per_serving_id).toBe(bowl);
+      expect((await edit({ name: "Per bowl" })).values_per_serving_id).toBe(bowl);
+
+      const resized = await edit({ servings: [{ serving_id: bowl, label: "Bowl", grams: 60 }, ...kept] });
+      expect(idOf(resized, "Bowl")).not.toBe(bowl);
+      expect(resized.values_per_serving_id).toBe(idOf(resized, "Bowl"));
+
+      expect((await edit({ servings: kept })).values_per_serving_id).toBeNull();
+      const hundred = await edit({ nutrients: { fat_g: 1 }, values_per_serving: null });
+      expect(hundred.values_per_serving_id).toBeNull();
     });
 
     it("moves saved meals to a resized serving, and to the amount of a removed one", async () => {
@@ -431,7 +461,7 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
           nutrients: { energy_kcal: 100 },
         });
       const food = await make("Dense food");
-      const spoon = food.servings[1];
+      const spoon = food.servings.find((row) => row.label === "Spoon");
       const meal = await createMeal("Spoons", [
         { food_id: food.food_id, serving_id: spoon?.serving_id, count: 2 },
       ]);
@@ -449,7 +479,7 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
 
       // Without a saved meal the tub can go. A pairing then suggests the grams the spoon stood for.
       const paired = await make("Paired food");
-      const pairedSpoon = paired.servings[1];
+      const pairedSpoon = paired.servings.find((row) => row.label === "Spoon");
       for (const date of ["2026-10-20", "2026-10-21"]) {
         await log(
           bob.userId,
@@ -517,11 +547,13 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
         { name: "" },
         { barcode: "12" },
         { name: "Rice\u0000cake" },
-        { nutrients: {} },
-        { nutrients: { energy_kcal: null } },
-        { nutrients: { energy_kcal: -1 } },
+        { nutrients: {}, values_per_serving: null },
+        { nutrients: { energy_kcal: null }, values_per_serving: null },
+        { nutrients: { energy_kcal: -1 }, values_per_serving: null },
         { basis: "volume" },
-        { values_per: "serving" },
+        { values_per_serving: null },
+        { nutrients: { fat_g: 1 } },
+        { nutrients: { fat_g: 1 }, values_per_serving: 0 },
         { servings: [{ label: "x" }] },
         { servings: [serving, serving] },
       ]) {

@@ -25,7 +25,7 @@ export type CustomFoodInput = Omit<
 
 export type ServingInput = Pick<
   typeof foodServings.$inferInsert,
-  "label" | "amount" | "unit" | "grams" | "ml"
+  "id" | "label" | "amount" | "unit" | "grams" | "ml"
 >;
 
 export const SEARCH_LIMIT_MAX = 100;
@@ -290,14 +290,7 @@ export function foodsFor(executor: Executor, scope: UserScope) {
             ? []
             : await tx
                 .insert(foodServings)
-                .values(
-                  // Apart in time, so they stay in the order given: the label's serving first.
-                  servings.map((serving, index) => ({
-                    ...serving,
-                    foodId: food.id,
-                    createdAt: sql`now() + ${index} * interval '1 millisecond'`,
-                  })),
-                )
+                .values(servings.map((serving) => ({ ...serving, foodId: food.id })))
                 .returning();
         return { food, servings: rows };
       });

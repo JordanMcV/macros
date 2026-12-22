@@ -101,7 +101,7 @@ actor SampleFoods {
     func customFood(_ id: String) throws -> CustomFoodDetail {
         guard let food = mine.first(where: { $0.foodId == id }) else { throw Self.notFound }
         let uses = meals.count { $0.items.contains { $0.foodId == id } }
-        return CustomFoodDetail(food: food, per100: food.per100, savedMeals: uses, valuesPer: food.servings.isEmpty ? .hundred : .serving)
+        return CustomFoodDetail(food: food, per100: food.per100, savedMeals: uses, valuesPerServingId: food.servings.first?.servingId)
     }
 
     func editFood(_ id: String, _ body: EditFoodRequest) throws -> CustomFoodDetail {

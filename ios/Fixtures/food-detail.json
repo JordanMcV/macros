@@ -1,6 +1,6 @@
 {
   "food": {
-    "food_id": "703afc76-d5e4-4499-a507-91dced8d77dc",
+    "food_id": "85673cf6-86b5-4ae0-902d-926ad53d4758",
     "name": "Seeded rye",
     "brand": "Village Bakery",
     "barcode": "5012345678900",
@@ -18,7 +18,7 @@
     },
     "servings": [
       {
-        "serving_id": "250962e3-7221-4cbb-bad3-415da3eb8bd3",
+        "serving_id": "ddee067b-5b42-49c0-892b-ffc368a0288d",
         "label": "1 slice",
         "grams": 30,
         "ml": null
@@ -47,5 +47,5 @@
     "salt_g": null
   },
   "saved_meals": 0,
-  "values_per": "100"
+  "values_per_serving_id": null
 }

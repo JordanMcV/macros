@@ -8,7 +8,7 @@ struct EditFoodFormTests {
     }
 
     // 6 pieces of 162 g hold 450 kcal, 25 g fat; no value for salt.
-    private func rings(per: CustomFoodDetail.ValuesPer = .serving) throws -> CustomFoodDetail {
+    private func rings(per serving: String? = "six") throws -> CustomFoodDetail {
         var detail = try Fixture.decode(CustomFoodDetail.self, "food-detail")
         detail.food.name = "Rocket Rings"
         detail.food.brand = "Eddie's"
@@ -19,7 +19,7 @@ struct EditFoodFormTests {
             Serving(servingId: "one", label: "1 ring", grams: 27, ml: nil),
         ]
         detail.per100 = Nutrients(energyKcal: 450 / 1.62, fatG: 25 / 1.62)
-        detail.valuesPer = per
+        detail.valuesPerServingId = serving
         return detail
     }
 
@@ -31,7 +31,11 @@ struct EditFoodFormTests {
         #expect(serving.texts[.saltG] == nil)
         #expect(!serving.dirty)
 
-        let hundred = EditFoodForm(try rings(per: .hundred))
+        let one = EditFoodForm(try rings(per: "one"))
+        #expect(one.per == .serving("one"))
+        #expect(one.texts[.energyKcal] == "75")
+
+        let hundred = EditFoodForm(try rings(per: nil))
         #expect(hundred.per == .hundred)
         #expect(hundred.texts[.energyKcal] == "277.78")
         #expect(!hundred.dirty)
@@ -57,7 +61,7 @@ struct EditFoodFormTests {
         #expect(body["brand"] is NSNull)
         #expect(body["barcode"] is NSNull)
         #expect(body["nutrients"] == nil)
-        #expect(body["values_per"] == nil)
+        #expect(body["values_per_serving"] == nil)
         let servings = try #require(body["servings"] as? [[String: Any]])
         #expect(servings.map { $0["serving_id"] as? String } == ["six", "one"])
     }
@@ -71,7 +75,10 @@ struct EditFoodFormTests {
         #expect(request.nutrients?.count == 1)
         let sent = try #require(try object(request)["nutrients"] as? [String: Any])
         #expect(Array(sent.keys) == ["energy_kcal"])
-        #expect(request.valuesPer == .serving)
+
+        form.choose(.hundred)
+        #expect(try object(form.request())["values_per_serving"] is NSNull)
+        #expect(request.valuesPerServing == 0)
     }
 
     @Test func resizingTheServingKeepsTheValuesShown() throws {
@@ -129,6 +136,7 @@ struct EditFoodFormTests {
         var detail = try rings()
         detail.food.basis = .volume
         detail.food.servings = [Serving(servingId: "glass", label: "1 glass", grams: 258, ml: 250)]
+        detail.valuesPerServingId = "glass"
         var form = EditFoodForm(detail)
         #expect(form.servings[0].unit == "ml")
         #expect(form.per == .serving("glass"))
@@ -146,6 +154,11 @@ struct EditFoodFormTests {
         #expect(form.problem != nil)
         form.resize("tub", to: "1900")
         #expect(form.problem == nil)
+
+        detail.food.servings = [Serving(servingId: "tub", label: "Tub", grams: 240, ml: 240)]
+        form = EditFoodForm(detail)
+        form.resize("tub", to: "2000")
+        #expect(form.request().servings == [EditServingInput(servingId: "tub", label: "Tub", grams: 2000, ml: 2000)])
     }
 
     @Test func recognisesASaveWhoseAnswerWasLost() throws {

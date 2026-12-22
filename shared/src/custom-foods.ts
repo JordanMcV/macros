@@ -6,10 +6,6 @@ import { createFood, foodNutrientsInput, foodResult, foodServingInput } from "./
 
 export const MAX_CUSTOM_FOOD_SERVINGS = 20;
 
-// Whether the user typed the energy per 100 or per serving. The editor opens on 100, or on the first
-// serving: createCustom puts the serving the values were given for first.
-const valuesPer = z.enum(["100", "serving"]);
-
 // New values per 100 g or per 100 ml, by the food's basis. A null clears a value. kJ is not here: it
 // follows a change of kcal.
 const nutrientChange = foodNutrientsInput.shape.fat_g.unwrap().nullable().optional();
@@ -34,14 +30,16 @@ const customFoodDetail = z.object({
   food: foodResult,
   per_100: nutrients,
   saved_meals: z.number().int().nonnegative(),
-  values_per: valuesPer,
+  // The serving the values were typed for, where the editor opens, or null for per 100.
+  values_per_serving_id: id.nullable(),
 });
 
 export const getCustomFood = { outputSchema: customFoodDetail };
 
 // Changes the fields sent and keeps the others. A null brand or barcode clears it. `servings` replaces
 // the whole list: a serving the food already has names its serving_id. `nutrients` changes only the
-// values sent, and `values_per` records what the user typed them per. The basis cannot change.
+// values sent. `values_per_serving` is the position in `servings` of the serving they were typed for, or
+// null for per 100. The basis cannot change.
 export const editCustomFood = {
   inputSchema: z
     .strictObject({
@@ -60,11 +58,15 @@ export const editCustomFood = {
         )
         .optional(),
       nutrients: nutrientChanges.optional(),
-      values_per: valuesPer.optional(),
+      values_per_serving: z.number().int().nonnegative().nullable().optional(),
     })
-    .refine((input) => input.values_per === undefined || input.nutrients !== undefined, {
-      message: "values_per needs nutrients",
-      path: ["values_per"],
+    .refine((input) => (input.values_per_serving === undefined) === (input.nutrients === undefined), {
+      message: "nutrients and values_per_serving go together",
+      path: ["values_per_serving"],
+    })
+    .refine((input) => (input.values_per_serving ?? -1) < (input.servings?.length ?? 0), {
+      message: "values_per_serving is a position in servings",
+      path: ["values_per_serving"],
     })
     .refine((input) => Object.values(input).some((value) => value !== undefined), {
       message: "Change at least one field",

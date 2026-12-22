@@ -167,6 +167,7 @@ describe.skipIf(testDatabaseKind !== "postgres")("saved meal locks under content
       const edited = await foodService({ ...deps(scope), db: tx as never }).editCustom(own.foodId, {
         name: "Hoops",
         nutrients: { energy_kcal: 200 },
+        values_per_serving: null,
         servings: [{ serving_id: own.servingId, label: "1 hoop", grams: 20 }],
       });
       expect(edited.ok).toBe(true);

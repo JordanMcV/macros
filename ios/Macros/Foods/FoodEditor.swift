@@ -18,6 +18,7 @@ struct FoodEditor: View {
     @State private var saving = false
     @State private var deleting = false
     @State private var confirmingDelete = false
+    @State private var savedMeals = 0
     @State private var confirmingLeave = false
     @FocusState private var focusedServing: String?
 
@@ -128,7 +129,7 @@ struct FoodEditor: View {
 
     private func deleteSection(_ food: CustomFoodDetail) -> some View {
         Section {
-            Button(role: .destructive) { confirmingDelete = true } label: {
+            Button(role: .destructive, action: askToDelete) {
                 Text("Delete food").frame(maxWidth: .infinity)
             }
             .foregroundStyle(Color.destructive)
@@ -136,7 +137,7 @@ struct FoodEditor: View {
             .confirmationDialog("Delete \(food.food.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete food", role: .destructive, action: delete)
             } message: {
-                Text(FoodEditorText.deleteMessage(savedMeals: food.savedMeals))
+                Text(FoodEditorText.deleteMessage(savedMeals: savedMeals))
             }
         }
     }
@@ -173,6 +174,22 @@ struct FoodEditor: View {
                     throw error
                 }
                 onSaved(now.food)
+            }
+        }
+    }
+
+    // Counts the saved meals now: another tab can save one while the editor is open.
+    private func askToDelete() {
+        guard !busy else { return }
+        deleting = true
+        error = nil
+        Task {
+            defer { deleting = false }
+            do {
+                savedMeals = try await store.api.customFood(foodId).savedMeals
+                confirmingDelete = true
+            } catch {
+                self.error = FoodEditorText.describe(error)
             }
         }
     }

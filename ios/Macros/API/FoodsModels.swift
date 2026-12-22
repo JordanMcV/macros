@@ -59,15 +59,11 @@ struct CreateFoodResult: Codable, Hashable, Sendable {
 
 // GET /api/foods/:id: one of the user's own foods. `per100` is unrounded, unlike the one in `food`.
 struct CustomFoodDetail: Codable, Hashable, Sendable {
-    enum ValuesPer: String, Codable, Sendable {
-        case hundred = "100"
-        case serving
-    }
-
     var food: Food
     var per100: Nutrients
     var savedMeals: Int
-    var valuesPer: ValuesPer
+    // The serving the values were typed for, or nil for per 100.
+    var valuesPerServingId: String?
 }
 
 struct EditServingInput: Encodable, Hashable, Sendable {
@@ -85,9 +81,10 @@ struct EditFoodRequest: Encodable, Hashable, Sendable {
     var barcode: String?
     var servings: [EditServingInput]
     var nutrients: [NutrientKey: Double?]?
-    var valuesPer: CustomFoodDetail.ValuesPer?
+    // The position in `servings` of the serving the nutrients were typed for, or nil for per 100.
+    var valuesPerServing: Int?
 
-    private enum CodingKeys: String, CodingKey { case name, brand, barcode, servings, nutrients, valuesPer }
+    private enum CodingKeys: String, CodingKey { case name, brand, barcode, servings, nutrients, valuesPerServing }
 
     private struct Key: CodingKey {
         var stringValue: String
@@ -105,8 +102,8 @@ struct EditFoodRequest: Encodable, Hashable, Sendable {
         if let nutrients {
             var values = container.nestedContainer(keyedBy: Key.self, forKey: .nutrients)
             for (key, value) in nutrients { try values.encode(value, forKey: Key(stringValue: key.rawValue)) }
+            try container.encode(valuesPerServing, forKey: .valuesPerServing)
         }
-        try container.encodeIfPresent(valuesPer, forKey: .valuesPer)
     }
 }
 

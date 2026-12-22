@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type Basis,
   checkNutrients,
@@ -266,7 +267,8 @@ export function foodService(deps: FoodServiceDeps) {
           const servings: ServingInput[] = [
             ...(input.serving ? [input.serving] : []),
             ...(input.servings ?? []),
-          ].map(servingColumns);
+          ].map((serving) => ({ ...servingColumns(serving), id: randomUUID() }));
+          const labelServing = input.values_per === "serving" ? servings[0]?.id : null;
           const created = await tx.foods.createCustom(
             {
               name: input.name,
@@ -274,7 +276,7 @@ export function foodService(deps: FoodServiceDeps) {
               barcode: input.barcode ?? null,
               basis,
               ...nutrientColumns(values),
-              nutrientMeta: metaFor(values, derived, input.values_per),
+              nutrientMeta: typedFor(metaFor(values, derived, input.values_per), labelServing ?? null),
               sourceUrl: options.sourceUrl ?? null,
             },
             servings,
@@ -318,8 +320,12 @@ export function foodService(deps: FoodServiceDeps) {
       if (!parsed.success) {
         return invalid(z.prettifyError(parsed.error));
       }
-      const { name, brand, barcode, servings, nutrients, values_per } = parsed.data;
+      const { name, brand, barcode, servings, nutrients, values_per_serving } = parsed.data;
       return changeCustom(id, async (tx, food) => {
+        const { nutrientMeta: changedMeta, ...columns } = nutrients
+          ? changedNutrients(food, nutrients, typeof values_per_serving === "number")
+          : { nutrientMeta: food.nutrientMeta };
+        let nutrientMeta = nutrients ? typedFor(changedMeta, null) : changedMeta;
         if (servings) {
           const live = (await tx.foods.liveServings([food.id])).get(food.id) ?? [];
           const known = new Map(live.map((serving) => [serving.id, serving]));
@@ -343,13 +349,22 @@ export function foodService(deps: FoodServiceDeps) {
               },
             };
           }
-          await editServings(tx, food, live, servings);
+          const ids = await editServings(tx, food, live, servings);
+          // The serving the values were typed for: the one named now, or the last one under its new id.
+          const typed = food.nutrientMeta.energy_kcal?.serving_id;
+          const position = nutrients
+            ? (values_per_serving ?? -1)
+            : servings.findIndex((serving) => serving.serving_id === typed);
+          if (nutrients || typed) {
+            nutrientMeta = typedFor(nutrientMeta, ids[position] ?? null);
+          }
         }
         const updated = await tx.foods.updateCustom(food, {
           ...(name !== undefined ? { name } : {}),
           ...(brand !== undefined ? { brand } : {}),
           ...(barcode !== undefined ? { barcode } : {}),
-          ...(nutrients ? changedNutrients(food, nutrients, values_per ?? "100") : {}),
+          ...columns,
+          nutrientMeta,
         });
         return { ok: true, value: await customDetail(tx, updated) };
       });
@@ -364,13 +379,13 @@ export function foodService(deps: FoodServiceDeps) {
   };
 
   async function customDetail(from: DataAccess, food: Food): Promise<CustomFoodDetail> {
-    const servings = await from.foods.liveServings([food.id]);
+    const live = (await from.foods.liveServings([food.id])).get(food.id) ?? [];
     const history = await from.history.forFoods([food.id]);
     return {
-      food: presentFood(food, servings.get(food.id) ?? [], history.has(food.id)),
+      food: presentFood(food, live, history.has(food.id)),
       per_100: nutrientsOf(food),
       saved_meals: await from.savedMeals.countUsing(food.id),
-      values_per: food.nutrientMeta.energy_kcal?.source_field.endsWith(PER_SERVING) ? "serving" : "100",
+      values_per_serving_id: live.find((serving) => serving.id === typedServing(food, live))?.id ?? null,
     };
   }
 
@@ -443,13 +458,14 @@ function pairedQuantity(entry: Entry, food: FoodOutput): Quantity | null {
 
 // Makes the food's live servings match the request. A new label changes the serving in place. A new
 // size adds a serving and retires the old one, so an entry that names the old one still converts the
-// way it did; saved meals move to the new one.
+// way it did; saved meals move to the new one. Answers the id of each requested serving, in order.
 async function editServings(
   tx: DataAccess,
   food: Food,
   live: readonly FoodServing[],
   requested: ReadonlyArray<{ serving_id?: string; label: string; grams?: number; ml?: number }>,
-): Promise<void> {
+): Promise<string[]> {
+  const ids = new Map<string, string>();
   const kept = new Map(
     requested.flatMap((serving) => (serving.serving_id ? [[serving.serving_id, serving]] : [])),
   );
@@ -459,22 +475,27 @@ async function editServings(
       if (next.label !== serving.label) {
         await tx.foods.renameServing(serving.id, next.label);
       }
+      ids.set(serving.id, serving.id);
       continue;
     }
     const replacement = next
       ? await tx.foods.addServing(food.id, { ...servingColumns(next), createdAt: serving.createdAt })
       : null;
+    if (replacement) {
+      ids.set(serving.id, replacement.id);
+    }
     await tx.savedMeals.replaceServing(
       serving.id,
       replacement ? { servingId: replacement.id } : amountOf(serving, live, food.basis),
     );
     await tx.foods.retireServing(serving.id);
   }
+  const result: string[] = [];
   for (const serving of requested) {
-    if (!serving.serving_id) {
-      await tx.foods.addServing(food.id, servingColumns(serving));
-    }
+    const known = serving.serving_id ? ids.get(serving.serving_id) : undefined;
+    result.push(known ?? (await tx.foods.addServing(food.id, servingColumns(serving))).id);
   }
+  return result;
 }
 
 // Whether a saved meal could log this quantity before an edit of the servings and cannot after it.
@@ -613,8 +634,21 @@ const DERIVED_FROM: Partial<Record<NutrientKey, string>> = {
 };
 const DECLARED_UNIT: Record<string, string> = { energy_kcal: "kcal", energy_kj: "kJ", sodium_mg: "mg" };
 
-// The end of source_field for a value the user gave per serving.
-const PER_SERVING = "(label per serving)";
+// Records the serving the values were typed for on the energy, which every custom food has.
+function typedFor(meta: Food["nutrientMeta"], servingId: string | null): Food["nutrientMeta"] {
+  return meta.energy_kcal ? { ...meta, energy_kcal: { ...meta.energy_kcal, serving_id: servingId } } : meta;
+}
+
+// A food from before serving_id was recorded says only "per serving", which names a sole serving.
+function typedServing(food: Food, live: readonly FoodServing[]): string | null {
+  const energy = food.nutrientMeta.energy_kcal;
+  if (energy?.serving_id !== undefined) {
+    return energy.serving_id;
+  }
+  return energy?.source_field.endsWith("(label per serving)") && live.length === 1
+    ? (live[0]?.id ?? null)
+    : null;
+}
 
 function metaFor(
   values: Nutrients,
@@ -641,7 +675,7 @@ function metaFor(
 function changedNutrients(
   food: Food,
   changes: NonNullable<z.infer<typeof editCustomFood.inputSchema>["nutrients"]>,
-  valuesPer: "100" | "serving",
+  perServing: boolean,
 ) {
   const { values, derived } = deriveNutrients(changes);
   const changed = NUTRIENT_KEYS.filter(
@@ -649,7 +683,7 @@ function changedNutrients(
   );
   const pick = <T>(from: Partial<Record<NutrientKey, T>>) =>
     Object.fromEntries(changed.map((key) => [key, from[key]]));
-  const per = valuesPer === "serving" ? "serving" : food.basis === "mass" ? "100g" : "100ml";
+  const per = perServing ? "serving" : food.basis === "mass" ? "100g" : "100ml";
   return {
     ...nutrientColumns({ ...nutrientsOf(food), ...pick(values) }),
     nutrientMeta: { ...food.nutrientMeta, ...pick(metaFor(values, derived, per)) },
