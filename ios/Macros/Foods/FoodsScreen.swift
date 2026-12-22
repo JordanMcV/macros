@@ -20,6 +20,8 @@ struct FoodsScreen: View {
     @State private var segment: Segment = .mine
     @State private var text = ""
     @State private var foods: [Food]?
+    // The list may be out of date, and loads again when it is shown.
+    @State private var foodsStale = false
     @State private var savedMeals: [SavedMeal]?
     @State private var error: String?
     @State private var path: [EditorRoute] = []
@@ -74,7 +76,7 @@ struct FoodsScreen: View {
                     } onDeleted: {
                         changeFoods { $0.filter { $0.foodId != id } }
                     } onFailed: {
-                        foods = nil
+                        foodsStale = true
                         savedMeals = nil
                     }
                 case .savedMeal(let id):
@@ -171,7 +173,7 @@ struct FoodsScreen: View {
 
     private func load(force: Bool) async {
         switch segment {
-        case .mine: if force || foods == nil { await loadFoods() }
+        case .mine: if force || foods == nil || foodsStale { await loadFoods() }
         case .saved: if force || savedMeals == nil { await loadSavedMeals() }
         }
     }
@@ -180,6 +182,7 @@ struct FoodsScreen: View {
         error = nil
         do {
             foods = try await store.api.myFoods()
+            foodsStale = false
         } catch is CancellationError {
         } catch {
             self.error = ErrorText.describe(error)

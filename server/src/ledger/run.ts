@@ -1,4 +1,5 @@
 import { type DateError, type ResolvedDate, type Result, resolveDate } from "@macros/shared";
+import { retryOnConflict } from "../db/retry.ts";
 import { log } from "../log.ts";
 import { type DataAccess, dataFor, type Executor, type UserScope } from "../repository/index.ts";
 import type { Operation } from "../repository/operations.ts";
@@ -64,53 +65,56 @@ export async function runOperation<R>(
     resolved = date.value;
   }
 
-  return db.transaction(async (tx) => {
-    const data = dataFor(tx, scope);
-    const claim = await data.operations.claim({
-      kind: spec.kind,
-      idempotencyKey: spec.idempotencyKey,
-      requestHash: hash,
-      resolvedDate: resolved?.date ?? null,
-      resolvedTimeZone: resolved?.time_zone ?? null,
-      status: "pending",
-      result: {},
-    });
+  // A catalogue sync locks foods in its own order, so a write can be the victim of a deadlock.
+  return retryOnConflict(() =>
+    db.transaction(async (tx): Promise<Result<OperationOutcome<R>, LedgerError>> => {
+      const data = dataFor(tx, scope);
+      const claim = await data.operations.claim({
+        kind: spec.kind,
+        idempotencyKey: spec.idempotencyKey,
+        requestHash: hash,
+        resolvedDate: resolved?.date ?? null,
+        resolvedTimeZone: resolved?.time_zone ?? null,
+        status: "pending",
+        result: {},
+      });
 
-    if (!claim.claimed) {
-      const stored = claim.operation;
-      // A pending row exists only inside its own uncommitted transaction.
-      if (stored.status === "pending") {
-        throw new Error("Found another transaction's pending operation");
-      }
-      if (stored.requestHash !== hash) {
-        log.warn("[Ledger] Idempotency key reused for a different request", {
-          ...logContext,
-          operation_id: stored.id,
-        });
-        return {
-          ok: false,
-          error: {
-            code: "idempotency_conflict",
+      if (!claim.claimed) {
+        const stored = claim.operation;
+        // A pending row exists only inside its own uncommitted transaction.
+        if (stored.status === "pending") {
+          throw new Error("Found another transaction's pending operation");
+        }
+        if (stored.requestHash !== hash) {
+          log.warn("[Ledger] Idempotency key reused for a different request", {
+            ...logContext,
             operation_id: stored.id,
-            message:
-              "This idempotency_key was used for a different request. Make a new key for a new request.",
-          },
-        };
+          });
+          return {
+            ok: false,
+            error: {
+              code: "idempotency_conflict",
+              operation_id: stored.id,
+              message:
+                "This idempotency_key was used for a different request. Make a new key for a new request.",
+            },
+          };
+        }
+        log.info("[Ledger] Replayed a stored operation", { ...logContext, operation_id: stored.id });
+        return { ok: true, value: outcomeOf<R>(stored, true) };
       }
-      log.info("[Ledger] Replayed a stored operation", { ...logContext, operation_id: stored.id });
-      return { ok: true, value: outcomeOf<R>(stored, true) };
-    }
 
-    const outcome = await spec.mutate({ tx, data, operationId: claim.operation.id, resolved });
-    const completed = await data.operations.complete(claim.operation.id, {
-      status: outcome.status,
-      result: outcome.result,
-      ...(outcome.status === "applied"
-        ? { affected: outcome.affected, beforeImages: outcome.beforeImages }
-        : {}),
-    });
-    return { ok: true, value: outcomeOf<R>(completed, false) };
-  });
+      const outcome = await spec.mutate({ tx, data, operationId: claim.operation.id, resolved });
+      const completed = await data.operations.complete(claim.operation.id, {
+        status: outcome.status,
+        result: outcome.result,
+        ...(outcome.status === "applied"
+          ? { affected: outcome.affected, beforeImages: outcome.beforeImages }
+          : {}),
+      });
+      return { ok: true, value: outcomeOf<R>(completed, false) };
+    }),
+  );
 }
 
 function outcomeOf<R>(operation: Operation, replayed: boolean): OperationOutcome<R> {

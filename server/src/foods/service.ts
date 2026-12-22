@@ -6,7 +6,6 @@ import {
   type deleteCustomFood,
   deriveNutrients,
   editCustomFood,
-  MAX_AMOUNT,
   mcpSchemas,
   NUTRIENT_KEYS,
   type NutrientKey,
@@ -17,18 +16,20 @@ import {
   type RankSignals,
   type Result,
   rankCandidates,
+  resolveAmount,
   roundNutrients,
   searchFoods as searchFoodsTool,
 } from "@macros/shared";
 import { z } from "zod";
 import { lockProfile } from "../auth/epoch.ts";
 import { foodFingerprint } from "../diary/fingerprint.ts";
-import { nutrientColumns, nutrientsOf, quantityOf } from "../diary/present.ts";
+import { nutrientColumns, nutrientsOf, quantityOf, servingOf } from "../diary/present.ts";
 import { runOperation } from "../ledger/run.ts";
 import type { Entry, FoodHistory } from "../repository/diary.ts";
 import type { Food, FoodServing, ServingInput } from "../repository/foods.ts";
 import { SEARCH_QUERY_MAX } from "../repository/foods.ts";
 import { type DataAccess, dataFor, type Executor, type UserScope } from "../repository/index.ts";
+import { savedItemQuantity } from "../saved-meals/present.ts";
 import type { BarcodeLookup } from "./barcode-lookup.ts";
 import { headMatch, matchFlags, type QueryTerms, queryTerms } from "./match.ts";
 
@@ -332,18 +333,15 @@ export function foodService(deps: FoodServiceDeps) {
               },
             };
           }
-          const kept = new Set(servings.map((serving) => serving.serving_id));
-          for (const serving of live.filter((row) => !kept.has(row.id))) {
-            if (!(await tx.savedMeals.fitsAsAmount(serving.id, amountOf(serving, food.basis).amount))) {
-              return {
-                ok: false,
-                error: {
-                  code: "serving_in_use",
-                  message: `A saved meal has too much of "${serving.label}" to keep it as an amount. Change the saved meal first.`,
-                  serving_id: serving.id,
-                },
-              };
-            }
+          const items = await tx.savedMeals.itemsUsing(food.id);
+          if (items.some((item) => breaksItem(food.basis, live, servings, savedItemQuantity(item)))) {
+            return {
+              ok: false,
+              error: {
+                code: "serving_in_use",
+                message: "A saved meal needs a serving as it is now. Change that saved meal first.",
+              },
+            };
           }
           await editServings(tx, food, live, servings);
         }
@@ -420,25 +418,27 @@ export function foodService(deps: FoodServiceDeps) {
 export type FoodService = ReturnType<typeof foodService>;
 
 // Distinguishing attributes for the model and the picker. Bounded to the schema's 10 notes.
-// The entry's quantity, loggable against the food as it is now. A serving retired since (a changed
-// weight is a new serving) falls back to the amount it stood for, so one stale suggestion cannot fail
-// the whole log request.
+// The entry's quantity, loggable against the food as it is now. One that no longer converts (its
+// serving was retired, or the density went with another serving) falls back to the amount it stood
+// for, so one stale suggestion cannot fail the whole log request.
 function pairedQuantity(entry: Entry, food: FoodOutput): Quantity | null {
   const quantity = quantityOf(entry);
-  if (!quantity || !("serving_id" in quantity)) {
-    return quantity;
+  if (!quantity) {
+    return null;
   }
-  if (food.servings.some((serving) => serving.serving_id === quantity.serving_id)) {
+  const units = {
+    basis: food.basis,
+    servings: food.servings.map((row) => ({ id: row.serving_id, grams: row.grams, ml: row.ml })),
+  };
+  if (resolveAmount(units, quantity).ok) {
     return quantity;
   }
   if (entry.amount === null || entry.basisSnapshot?.basis !== food.basis) {
     return null;
   }
   const amount = Math.round(entry.amount * 10) / 10;
-  if (amount <= 0 || amount > MAX_AMOUNT) {
-    return null;
-  }
-  return food.basis === "mass" ? { grams: amount } : { millilitres: amount };
+  const fallback: Quantity = food.basis === "mass" ? { grams: amount } : { millilitres: amount };
+  return resolveAmount(units, fallback).ok ? fallback : null;
 }
 
 // Makes the food's live servings match the request. A new label changes the serving in place. A new
@@ -466,7 +466,7 @@ async function editServings(
       : null;
     await tx.savedMeals.replaceServing(
       serving.id,
-      replacement ? { servingId: replacement.id } : amountOf(serving, food.basis),
+      replacement ? { servingId: replacement.id } : amountOf(serving, live, food.basis),
     );
     await tx.foods.retireServing(serving.id);
   }
@@ -477,11 +477,50 @@ async function editServings(
   }
 }
 
-// What one serving stands for, in the food's own unit when the serving has it.
-function amountOf(serving: FoodServing, basis: Basis): { amount: number; unit: "g" | "ml" } {
-  const grams = { amount: serving.grams ?? 0, unit: "g" as const };
-  const ml = { amount: serving.ml ?? 0, unit: "ml" as const };
-  return (basis === "mass" && grams.amount > 0) || ml.amount === 0 ? grams : ml;
+// Whether a saved meal could log this quantity before an edit of the servings and cannot after it.
+// Removing a serving can also remove the density that converts the others.
+function breaksItem(
+  basis: Basis,
+  live: readonly FoodServing[],
+  requested: ReadonlyArray<{ serving_id?: string; grams?: number; ml?: number }>,
+  quantity: Quantity,
+): boolean {
+  const servings = requested.map((serving) => ({
+    id: serving.serving_id ?? "",
+    grams: serving.grams ?? null,
+    ml: serving.ml ?? null,
+  }));
+  const removed = live.find(
+    (serving) => serving.id === quantity.serving_id && !servings.some((next) => next.id === serving.id),
+  );
+  let next = quantity;
+  if (removed && quantity.count !== undefined) {
+    const one = amountOf(removed, live, basis);
+    const amount = quantity.count * one.amount;
+    next = one.unit === "g" ? { grams: amount } : { millilitres: amount };
+  }
+  const after = resolveAmount({ basis, servings }, next);
+  // An amount above the limit cannot be stored, whether or not the item could be logged before.
+  return (
+    !after.ok &&
+    (after.error.code === "above_limit" ||
+      resolveAmount({ basis, servings: live.map(servingOf) }, quantity).ok)
+  );
+}
+
+// What one serving stands for: in the food's own unit when it converts, else in the unit it has.
+function amountOf(
+  serving: FoodServing,
+  live: readonly FoodServing[],
+  basis: Basis,
+): { amount: number; unit: "g" | "ml" } {
+  const one = resolveAmount({ basis, servings: live.map(servingOf) }, { serving_id: serving.id, count: 1 });
+  if (one.ok) {
+    return { amount: one.value.amount, unit: basis === "mass" ? "g" : "ml" };
+  }
+  return serving.grams === null
+    ? { amount: serving.ml ?? 0, unit: "ml" }
+    : { amount: serving.grams, unit: "g" };
 }
 
 const servingColumns = (serving: { label: string; grams?: number; ml?: number }): ServingInput => ({

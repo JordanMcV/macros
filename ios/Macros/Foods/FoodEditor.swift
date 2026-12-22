@@ -12,6 +12,9 @@ struct FoodEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var form: EditFoodForm?
     @State private var error: String?
+    // A save whose answer was lost. It may be stored, and a repeat would name servings that are gone
+    // or add the new ones twice, so the next save looks first.
+    @State private var unanswered: EditFoodRequest?
     @State private var saving = false
     @State private var deleting = false
     @State private var confirmingDelete = false
@@ -153,11 +156,22 @@ struct FoodEditor: View {
     private func save() {
         guard let form, form.dirty, form.problem == nil, !busy else { return }
         send($saving) {
+            let request = form.request()
+            if let sent = unanswered {
+                let now = try await store.api.customFood(foodId)
+                if EditFoodForm.applied(sent, to: now) {
+                    guard sent == request else { throw FoodEditorText.SavedEarlier() }
+                    return onSaved(now.food)
+                }
+                unanswered = nil
+            }
             do {
-                onSaved(try await store.api.editFood(foodId, form.request()).food)
-            } catch let error as APIError where error.isRetryable {
-                // The answer was lost. When the food changed, the save got through.
-                guard let now = try? await store.api.customFood(foodId), now != form.base else { throw error }
+                onSaved(try await store.api.editFood(foodId, request).food)
+            } catch let error as APIError where error.isAmbiguous {
+                unanswered = request
+                guard let now = try? await store.api.customFood(foodId), EditFoodForm.applied(request, to: now) else {
+                    throw error
+                }
                 onSaved(now.food)
             }
         }
@@ -193,6 +207,9 @@ struct FoodEditor: View {
 }
 
 enum FoodEditorText {
+    // An earlier save got through after all, and the form has changed since.
+    struct SavedEarlier: Error {}
+
     static func deleteMessage(savedMeals: Int) -> String {
         let used =
             switch savedMeals {
@@ -204,10 +221,13 @@ enum FoodEditorText {
     }
 
     static func describe(_ error: Error) -> String {
-        switch (error as? APIError)?.code {
+        if error is SavedEarlier {
+            return "Your previous save got through. Go back and open the food again to make more changes."
+        }
+        return switch (error as? APIError)?.code {
         case "not_found": "This food no longer exists."
         case "serving_not_found": "The servings of this food changed. Go back and open the food again."
-        case "serving_in_use": "A saved meal has a large amount of a serving you removed. Change that saved meal first."
+        case "serving_in_use": "A saved meal needs a serving you changed or removed. Change that saved meal first."
         default: ErrorText.describe(error)
         }
     }

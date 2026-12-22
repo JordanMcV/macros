@@ -1,4 +1,3 @@
-import { MAX_AMOUNT } from "@macros/shared";
 import { and, asc, count, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { savedMealItems, savedMeals } from "../db/schema.ts";
 import type { Executor, UserScope } from "./scope.ts";
@@ -61,25 +60,19 @@ export function savedMealsFor(executor: Executor, scope: UserScope) {
       return Number(row?.total ?? 0);
     },
 
-    // Whether every item that uses the serving stays inside the item limit as an amount.
-    async fitsAsAmount(servingId: string, amount: number): Promise<boolean> {
-      const mine = executor.select({ id: savedMeals.id }).from(savedMeals).where(and(owned, live));
-      const [row] = await executor
-        .select({ total: count() })
+    // The items of the live saved meals that use the food.
+    async itemsUsing(foodId: string): Promise<SavedMealItem[]> {
+      return executor
+        .select({ item: savedMealItems })
         .from(savedMealItems)
-        .where(
-          and(
-            eq(savedMealItems.servingId, servingId),
-            inArray(savedMealItems.savedMealId, mine),
-            sql`${savedMealItems.quantity} * ${amount}::double precision > ${MAX_AMOUNT}`,
-          ),
-        );
-      return Number(row?.total ?? 0) === 0;
+        .innerJoin(savedMeals, eq(savedMeals.id, savedMealItems.savedMealId))
+        .where(and(eq(savedMealItems.foodId, foodId), owned, live))
+        .then((rows) => rows.map((row) => row.item));
     },
 
     // Moves the items that use a serving to `to`: the serving that replaced it or, when the serving was
-    // removed, the amount one of it stood for, which fitsAsAmount checked. The saved meals get their
-    // next version, so an open editor reloads.
+    // removed, the amount one of it stood for. The caller checks that the items still convert. The
+    // saved meals get their next version, so an open editor reloads.
     async replaceServing(
       servingId: string,
       to: { servingId: string } | { amount: number; unit: "g" | "ml" },

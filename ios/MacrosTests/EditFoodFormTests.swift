@@ -137,6 +137,35 @@ struct EditFoodFormTests {
         #expect(form.request().servings == [EditServingInput(servingId: "glass", label: "1 glass", grams: 516, ml: 500)])
     }
 
+    @Test func theHiddenSizeHasTheSameLimit() throws {
+        var detail = try rings()
+        detail.food.basis = .volume
+        detail.food.servings = [Serving(servingId: "tub", label: "Tub", grams: 260, ml: 250)]
+        var form = EditFoodForm(detail)
+        form.resize("tub", to: "2000")
+        #expect(form.problem != nil)
+        form.resize("tub", to: "1900")
+        #expect(form.problem == nil)
+    }
+
+    @Test func recognisesASaveWhoseAnswerWasLost() throws {
+        let before = try rings()
+        var form = EditFoodForm(before)
+        form.name = "Hoops"
+        form.resize("six", to: "180")
+        let request = form.request()
+        var now = before
+        now.food.loggedBefore.toggle()
+        now.savedMeals += 1
+        #expect(!EditFoodForm.applied(request, to: now))
+        now.food.name = "Hoops"
+        now.food.servings[0] = Serving(servingId: "new", label: "6 piece", grams: 180, ml: nil)
+        #expect(!EditFoodForm.applied(request, to: now))
+        now.per100.energyKcal = 250
+        now.per100.fatG = 25 / 1.8
+        #expect(EditFoodForm.applied(request, to: now))
+    }
+
     @Test func anAddedServingNeedsANameAndASize() throws {
         var form = EditFoodForm(try rings())
         let id = form.addServing()

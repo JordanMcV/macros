@@ -423,6 +423,56 @@ describe.skipIf(!testDatabaseKind)(`food API (${testDatabaseKind})`, () => {
       expect((await readMeal(meal.saved_meal_id)).version).toBe(meal.version);
     });
 
+    it("keeps saved meals loggable when a removed serving held the density", async () => {
+      const make = (name: string) =>
+        create(name, {
+          serving: { label: "Tub", grams: 260, ml: 250 },
+          servings: [{ label: "Spoon", ml: 15 }],
+          nutrients: { energy_kcal: 100 },
+        });
+      const food = await make("Dense food");
+      const spoon = food.servings[1];
+      const meal = await createMeal("Spoons", [
+        { food_id: food.food_id, serving_id: spoon?.serving_id, count: 2 },
+      ]);
+      expect(meal.items[0].conversion.amount).toBeCloseTo(31.2, 6);
+
+      const keepsSpoon = { servings: [{ serving_id: spoon?.serving_id, label: "Spoon", ml: 15 }] };
+      const refused = await request(bob.browser, "PATCH", food.food_id, keepsSpoon);
+      expect(refused).toMatchObject({ status: 409, body: { error: "serving_in_use" } });
+      expect((await readMeal(meal.saved_meal_id)).loggable).toBe(true);
+
+      expect((await request(bob.browser, "PATCH", food.food_id, { servings: [] })).status).toBe(200);
+      const after = await readMeal(meal.saved_meal_id);
+      expect(after.loggable).toBe(true);
+      expect(after.items[0].quantity.grams).toBeCloseTo(31.2, 6);
+
+      // Without a saved meal the tub can go. A pairing then suggests the grams the spoon stood for.
+      const paired = await make("Paired food");
+      const pairedSpoon = paired.servings[1];
+      for (const date of ["2026-10-20", "2026-10-21"]) {
+        await log(
+          bob.userId,
+          [
+            { food_id: ids.bread, grams: 40 },
+            { food_id: paired.food_id, serving_id: pairedSpoon?.serving_id, count: 2 },
+          ],
+          date,
+        );
+      }
+      const edited = await request(bob.browser, "PATCH", paired.food_id, {
+        servings: [{ serving_id: pairedSpoon?.serving_id, label: "Spoon", ml: 15 }],
+      });
+      expect(edited.status).toBe(200);
+      const { body } = await bob.browser.json(
+        `/api/foods/pairings?food_id=${ids.bread}&date=2026-10-26&meal=lunch`,
+      );
+      const suggestion = body.foods.find(
+        (row: { food: { food_id: string } }) => row.food.food_id === paired.food_id,
+      );
+      expect(suggestion?.last_quantity).toEqual({ grams: 31.2 });
+    });
+
     it("deletes a food: it leaves every list, its entries stay, and its saved meals need a replacement", async () => {
       const food = await create("Doomed food", { barcode: "20000009" });
       await log(bob.userId, [{ food_id: food.food_id, grams: 100 }], "2026-10-25");

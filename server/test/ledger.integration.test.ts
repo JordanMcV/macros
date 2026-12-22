@@ -177,6 +177,21 @@ describe.skipIf(!testDatabaseKind)(`operation ledger (${testDatabaseKind})`, () 
     });
   });
 
+  it("runs the mutation again when Postgres picks it as a deadlock victim", async () => {
+    let calls = 0;
+    const outcome = await runOperation(
+      database.db,
+      scope,
+      spec("deadlock-key-1", async (context) => {
+        calls += 1;
+        if (calls === 1) throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+        return logEntry(context);
+      }),
+    );
+    expect(calls).toBe(2);
+    expect(outcome).toMatchObject({ ok: true, value: { status: "applied", replayed: false } });
+  });
+
   it("stores a rejection and replays it without running the mutation again", async () => {
     const rejecting = vi.fn(async () => ({
       status: "rejected" as const,

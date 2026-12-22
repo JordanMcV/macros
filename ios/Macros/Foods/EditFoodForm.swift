@@ -47,10 +47,10 @@ struct EditFoodForm {
             guard !label.isEmpty, let amount else { return nil }
             // The other size, if the serving has one, changes in step, so the food keeps its density.
             let ratio = savedAmount.map { amount / $0 } ?? 1
-            return EditServingInput(
-                servingId: saved?.servingId, label: label,
-                grams: unit == "g" ? amount : saved?.grams.map { $0 * ratio },
-                ml: unit == "ml" ? amount : saved?.ml.map { $0 * ratio })
+            let grams = unit == "g" ? amount : saved?.grams.map { $0 * ratio }
+            let ml = unit == "ml" ? amount : saved?.ml.map { $0 * ratio }
+            guard max(grams ?? 0, ml ?? 0) <= CreateFoodForm.nutrientLimit else { return nil }
+            return EditServingInput(servingId: saved?.servingId, label: label, grams: grams, ml: ml)
         }
     }
 
@@ -162,18 +162,17 @@ struct EditFoodForm {
     }
 
     // Changing what the values are per and back leaves binary noise, which is not a change.
+    private static func same(_ a: Double?, _ b: Double?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return abs(a - b) <= 1e-9 * max(1, abs(b))
+    }
+
     private var changedNutrients: [NutrientKey: Double?] {
         let per100 = per100
         var changed: [NutrientKey: Double?] = [:]
         for field in CreateFoodForm.fields {
             let now = per100[field.key]
-            let same =
-                switch (now, base.per100[field.key]) {
-                case (nil, nil): true
-                case (let now?, let then?): abs(now - then) <= 1e-9 * max(1, abs(then))
-                default: false
-                }
-            if !same { changed[field.key] = .some(now) }
+            if !Self.same(now, base.per100[field.key]) { changed[field.key] = .some(now) }
         }
         return changed
     }
@@ -190,7 +189,7 @@ struct EditFoodForm {
         }
         if badNumber { return "Enter each value as a number, up to 2,000 per 100 \(basisUnit), or to 10,000 for energy." }
         if servings.contains(where: { $0.input == nil }) {
-            return "Each serving needs a name, and a size above 0 and up to 2,000."
+            return "Each serving needs a name, and a size above 0 and up to 2,000 g and 2,000 ml."
         }
         if !barcode.isEmpty && !(8...14).contains(barcode.count) { return "A barcode has 8 to 14 digits." }
         return nil
@@ -202,6 +201,21 @@ struct EditFoodForm {
             name: trimmedName, brand: trimmedBrand.isEmpty ? nil : trimmedBrand, barcode: barcode.isEmpty ? nil : barcode,
             servings: servings.compactMap(\.input), nutrients: nutrients.isEmpty ? nil : nutrients,
             valuesPer: nutrients.isEmpty ? nil : per == .hundred ? .hundred : .serving)
+    }
+
+    // Whether the food is now what `request` asked for. A resized or new serving has an id the request
+    // did not know, so servings compare by name and size.
+    static func applied(_ request: EditFoodRequest, to detail: CustomFoodDetail) -> Bool {
+        var left = detail.food.servings
+        for serving in request.servings {
+            guard let index = left.firstIndex(where: {
+                $0.label == serving.label && same($0.grams, serving.grams) && same($0.ml, serving.ml)
+            }) else { return false }
+            left.remove(at: index)
+        }
+        return left.isEmpty && detail.food.name == request.name && detail.food.brand == request.brand
+            && detail.food.barcode == request.barcode
+            && (request.nutrients ?? [:]).allSatisfy { same($0.value, detail.per100[$0.key]) }
     }
 
     // MARK: Text
