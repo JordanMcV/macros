@@ -23,6 +23,7 @@ struct DayContent: View {
             await store.load(date)
             #if DEBUG
             if SampleScreen.current == .editEntry { editing = store.days[date]?.meals.dinner.entries.first }
+            if SampleScreen.current == .editQuickAdd { editing = store.days[date]?.meals.all.first { $0.quantity == nil } }
             #endif
         }
         .refreshable { await store.load(date) }

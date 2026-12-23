@@ -23,6 +23,7 @@
 //     not_positive, above_limit, unknown_serving, no_conversion, conflicting_density,
 //     invalid_conversion.
 //   - 400 not_rescalable: a quantity change on a quick-add entry.
+//   - 400 not_quick_add: a label or value change on a food entry.
 //   - 404 not_found: an entry or an operation the user cannot see.
 //   - 404 food_not_found: a food the user cannot see, with food_ids.
 //   - 409 version_conflict (with current_version), undo_conflict, undo_expired (after 7 days),

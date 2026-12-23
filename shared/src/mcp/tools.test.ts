@@ -301,6 +301,19 @@ describe("update_entry", () => {
       }),
     ).toBe(true);
   });
+
+  it("clears a quick add's macro with null, but not its energy", () => {
+    const edit = (quick_add: object) =>
+      accepts(updateEntry.inputSchema, {
+        idempotency_key: key,
+        entry_id: "00000000-0000-4000-8000-0000000000e1",
+        version: 3,
+        quick_add,
+      });
+    expect(edit({ protein_g: null })).toBe(true);
+    expect(edit({ energy_kcal: null })).toBe(false);
+    expect(edit({})).toBe(false);
+  });
 });
 
 describe("delete_entries", () => {

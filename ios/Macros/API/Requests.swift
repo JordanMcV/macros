@@ -41,8 +41,28 @@ struct UpdateEntryRequest: Encodable, Hashable, Sendable {
     var entryId: String
     var version: Int
     var quantity: Quantity?
+    var quickAdd: QuickAddChange?
     var meal: Meal?
     var date: IsoDate?
+}
+
+// What changed in a quick add. A nil value in `nutrients` is sent as null, which makes it unknown.
+struct QuickAddChange: Encodable, Hashable, Sendable {
+    var label: String?
+    var nutrients: [NutrientKey: Double?] = [:]
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encodeIfPresent(label, forKey: Key(stringValue: "label"))
+        for (key, value) in nutrients { try container.encode(value, forKey: Key(stringValue: key.rawValue)) }
+    }
 }
 
 struct DeleteEntriesRequest: Encodable, Hashable, Sendable {

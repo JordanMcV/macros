@@ -17,6 +17,12 @@ actor SampleAPI: MacrosAPI {
         self.today = today
         goalRows = SampleReports.goalRows(today: today)
         entries[today] = SampleData.todayEntries
+        if SampleScreen.current == .editQuickAdd {
+            entries[today]?.append(Entry(
+                entryId: UUID().uuidString.lowercased(), version: 1, meal: .dinner, foodId: nil,
+                foodLabel: "Chicken curry and rice", servingLabel: nil, quantity: nil, conversion: nil,
+                nutrients: Nutrients(energyKcal: 690, fatG: 31, carbohydrateG: 74, proteinG: 28), client: "ios"))
+        }
         entries[Dates.addDays(today, -1)] = SampleData.yesterdayEntries
         details[today] = (750, nil, nil)
     }
@@ -82,6 +88,10 @@ actor SampleAPI: MacrosAPI {
                 }
                 entry.quantity = quantity
                 entry.nutrients = nutrients
+            }
+            if let change = body.quickAdd {
+                if let label = change.label { entry.foodLabel = label }
+                for (key, value) in change.nutrients { entry.nutrients[key] = value }
             }
             if let meal = body.meal { entry.meal = meal }
             entry.version += 1

@@ -455,6 +455,61 @@ describe.skipIf(!testDatabaseKind)(`diary service (${testDatabaseKind})`, () => 
       });
       expect(result).toMatchObject({ ok: false, error: { code: "not_rescalable" } });
     });
+
+    it("changes the label and values of a quick add, and undo restores them", async () => {
+      const added = output(
+        quickAdd,
+        await a.quickAdd({
+          idempotency_key: key(),
+          date: "2026-10-23",
+          meal: "dinner",
+          label: "Curry",
+          energy_kcal: 700,
+          protein_g: 30,
+          fat_g: 20,
+        }),
+      );
+      const before = added.items[0];
+      const edited = output(
+        updateEntry,
+        await a.updateEntry({
+          idempotency_key: key(),
+          entry_id: before?.entry_id ?? "",
+          version: 1,
+          meal: "lunch",
+          quick_add: { label: "Half a curry", energy_kcal: 350, protein_g: null, carbohydrate_g: 40 },
+        }),
+      );
+      expect(edited.items[0]).toMatchObject({ meal: "lunch", food_label: "Half a curry", version: 2 });
+      expect(edited.items[0]?.nutrients).toMatchObject({
+        energy_kcal: 350,
+        protein_g: null,
+        carbohydrate_g: 40,
+        fat_g: 20,
+      });
+      expect(edited.items[0]?.nutrients.energy_kj).toBeCloseTo(350 * 4.184, 0);
+
+      const undone = output(
+        undo,
+        await a.undo({ idempotency_key: key(), operation_id: edited.operation_id }),
+      );
+      expect(undone.items[0]).toMatchObject({
+        meal: "dinner",
+        food_label: "Curry",
+        nutrients: before?.nutrients,
+      });
+    });
+
+    it("refuses new values for a food entry", async () => {
+      const logged = output(logFoods, await logBread("2026-10-22"));
+      const result = await a.updateEntry({
+        idempotency_key: key(),
+        entry_id: logged.items[0]?.entry_id ?? "",
+        version: 1,
+        quick_add: { energy_kcal: 10 },
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: "not_quick_add" } });
+    });
   });
 
   describe("delete_entries", () => {

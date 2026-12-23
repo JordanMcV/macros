@@ -5,7 +5,7 @@ import { webScope } from "../repository/index.ts";
 
 // Service errors to the HTTP statuses of web/src/api/diary-contract.ts, for every /api route of the
 // diary, foods, saved meals, goals, and reports. Any code not listed (invalid_request, the date, zone, and
-// quantity codes, not_rescalable) answers 400.
+// quantity codes, not_rescalable, not_quick_add) answers 400.
 const STATUS: Record<string, 404 | 409> = {
   not_found: 404,
   food_not_found: 404,
