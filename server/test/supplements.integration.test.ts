@@ -58,6 +58,8 @@ describe("supplement label parsing", () => {
         { name: "Biotin", amount: 63, unit: "mcg", nrv_percent: null },
         { name: "Vitamin D3", amount: 1000, unit: "IU", nrv_percent: null },
         { name: "Lactobacillus", amount: 10, unit: "billion CFU", nrv_percent: null },
+        { name: "& Fish Body Oil", amount: 499, unit: "mg", nrv_percent: null },
+        { name: "providing EPA & DHA", amount: 187, unit: "mg", nrv_percent: null },
       ],
     });
     expect(reading).toMatchObject({ form: null, label_count: 2 });
@@ -66,7 +68,10 @@ describe("supplement label parsing", () => {
       ["copper", 0.5, "mg", 50],
       ["niacin", 20, "mg", 125],
       ["biotin", 63, "µg", null],
+      [null, 499, "mg", null],
+      [null, 187, "mg", null],
     ]);
+    expect(reading?.nutrients.slice(-2).map((n) => n.name)).toEqual(["Fish Body Oil", "EPA & DHA"]);
     expect(reading?.not_read).toEqual(["Vitamin D3", "Lactobacillus"]);
   });
 

@@ -34,13 +34,16 @@ const printedAmount = (value: unknown) =>
       : value,
   );
 
+// A label can run its rows together: "Cod Liver Oil", "& Fish Body Oil", "providing EPA & DHA".
+const JOINING_WORDS = /^(?:(?:&|and|providing|of which|equivalent to)\s+)+/i;
+
 export function parseSupplementLabel(answer: unknown): SupplementReading | null {
   const raw = record(answer);
   const rows = Array.isArray(raw.nutrients) ? raw.nutrients.slice(0, MAX_NUTRIENTS).map(record) : [];
   const nutrients: SupplementNutrient[] = [];
   const notRead: string[] = [];
   for (const row of rows) {
-    const printed = text(row.name, 100);
+    const printed = text(row.name, 100)?.replace(JOINING_WORDS, "");
     if (!printed) continue;
     const amount = printedAmount(row.amount);
     const unit = printedUnit(row.unit);
