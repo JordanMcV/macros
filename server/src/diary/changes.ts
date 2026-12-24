@@ -8,8 +8,9 @@ export const CHANGES_OVERLAP_MS = 10 * 60_000;
 
 // The dates whose diary day changed after `since`, for the iPhone app's Apple Health sync: entries
 // (deleted ones included), the day record (water, notes, completion, exercise), the Health activity,
+// the supplement doses (a removed dose leaves no trace: the app syncs its date itself),
 // and the dates that moved entries left (from the operation ledger's before images). Without
-// `since`: every date with a live entry or with water. `now` is the database clock, for the next call.
+// `since`: every date with a live entry, water, or a dose. `now` is the database clock, for the next call.
 export async function changedDates(
   db: Executor,
   scope: UserScope,
@@ -26,6 +27,7 @@ export async function changedDates(
               select local_date from diary_entries where user_id = ${user} and updated_at > ${after}
               union select local_date from day_records where user_id = ${user} and updated_at > ${after}
               union select local_date from health_day_metrics where user_id = ${user} and updated_at > ${after}
+              union select local_date from supplement_doses where user_id = ${user} and created_at > ${after}
               union select (image ->> 'localDate')::date from operations
                 cross join lateral jsonb_array_elements(before_images) as image
                 where user_id = ${user} and created_at > ${after} and jsonb_typeof(image) = 'object'
@@ -33,7 +35,8 @@ export async function changedDates(
           })()
         : sql`
             select local_date from diary_entries where user_id = ${user} and deleted_at is null
-            union select local_date from day_records where user_id = ${user} and water_ml is not null`;
+            union select local_date from day_records where user_id = ${user} and water_ml is not null
+            union select local_date from supplement_doses where user_id = ${user}`;
       const result = await tx.execute(
         sql`select distinct local_date::text as date from (${query}) dates order by 1`,
       );

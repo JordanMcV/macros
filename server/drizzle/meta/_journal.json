@@ -169,6 +169,13 @@
       "when": 1797342109415,
       "tag": "0023_assistant_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798071069447,
+      "tag": "0024_supplements",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-24",
+  "time_zone": "Europe/London",
+  "supplements": [
+    {
+      "supplement_id": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "name": "Calcium, magnesium, D3",
+      "brand": "Sample brand",
+      "form": "tablet",
+      "dose_count": 1,
+      "every_day": true,
+      "label_count": 2,
+      "nutrients": [
+        {
+          "key": "vitamin_d",
+          "name": "Vitamin D",
+          "unit": "µg",
+          "amount": 10,
+          "nrv_percent": 200
+        },
+        {
+          "key": null,
+          "name": "Glucosamine sulphate",
+          "unit": "mg",
+          "amount": 500,
+          "nrv_percent": null
+        }
+      ]
+    }
+  ],
+  "doses": [
+    {
+      "dose_id": "12e19623-ce6c-4a4c-9373-57ccfd4901dc",
+      "supplement_id": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "date": "2026-12-24",
+      "taken_at": "2026-12-24T00:18:20.191Z",
+      "name": "Calcium, magnesium, D3",
+      "form": "tablet",
+      "dose_count": 1,
+      "nutrients": [
+        {
+          "key": "vitamin_d",
+          "name": "Vitamin D",
+          "unit": "µg",
+          "amount": 5,
+          "nrv_percent": 100
+        },
+        {
+          "key": null,
+          "name": "Glucosamine sulphate",
+          "unit": "mg",
+          "amount": 250,
+          "nrv_percent": null
+        }
+      ]
+    }
+  ]
+}

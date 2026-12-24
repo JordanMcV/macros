@@ -95,6 +95,15 @@ protocol MacrosAPI: Sendable {
     func createSavedMeal(items body: CreateSavedMealFromItemsRequest) async throws -> CreateSavedMealResult
     func editSavedMeal(_ id: String, _ body: EditSavedMealRequest) async throws -> SavedMeal
     func deleteSavedMeal(_ id: String, _ body: DeleteSavedMealRequest) async throws -> DeleteSavedMealResult
+
+    // Supplements (SupplementModels.swift).
+    func supplementDay(_ date: IsoDate) async throws -> SupplementDay
+    func supplementDoses(_ dates: [IsoDate]) async throws -> [SupplementDose]
+    func saveSupplement(_ id: String, _ body: SupplementRequest) async throws -> Supplement
+    func deleteSupplement(_ id: String) async throws
+    func takeSupplements(_ ids: [String], on date: IsoDate) async throws -> SupplementDay
+    func untakeSupplements(_ doseIds: [String], on date: IsoDate) async throws -> SupplementDay
+    func readSupplementLabel(_ photo: Data) async throws -> SupplementReading?
 }
 
 final class LiveAPI: MacrosAPI {

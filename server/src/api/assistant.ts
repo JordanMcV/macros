@@ -1,8 +1,8 @@
 import { mcpSchemas } from "@macros/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { CompletionUsage, ModelEndpoint } from "../assistant/chat.ts";
-import { type LabelReading, labelImage, readLabel } from "../assistant/label.ts";
+import { type LabelReading, labelImage, type ReadOptions, readLabel } from "../assistant/label.ts";
 import { confirmBody, confirmProposal } from "../assistant/proposals.ts";
 import { ASSISTANT_LIMITS, historyMessage, runAssistantTurn, type TurnResult } from "../assistant/turn.ts";
 import { cachedFetcher, fetchPublicPage, openRouterSearch, type WebDeps } from "../assistant/web.ts";
@@ -13,6 +13,7 @@ import { FixedWindowCounter } from "../http/rate.ts";
 import { requireUser, type SessionEnv, stillSignedIn } from "../http/session.ts";
 import { describeError, log } from "../log.ts";
 import { webScope } from "../repository/index.ts";
+import { readSupplementLabel } from "../supplements/label.ts";
 import { invalidRequest } from "./responses.ts";
 
 interface Deps {
@@ -97,7 +98,12 @@ export function assistantRoutes(deps: Deps) {
   app.use("/api/assistant/*", requireUser(deps));
 
   // Null when the photo has no readable nutrition table. Throws when the model does not answer.
-  const read = async (image: string, signal: AbortSignal) => {
+  const readWith = async <T>(
+    reader: (endpoint: ModelEndpoint, image: string, options: ReadOptions) => Promise<T>,
+    image: string,
+    signal: AbortSignal,
+    result: (label: T) => Record<string, unknown>,
+  ) => {
     const started = performance.now();
     let usage: CompletionUsage | undefined;
     const fields = () => ({
@@ -107,7 +113,7 @@ export function assistantRoutes(deps: Deps) {
       duration_ms: Math.round(performance.now() - started),
     });
     try {
-      const label = await readLabel(
+      const label = await reader(
         {
           baseUrl: config.ASSISTANT_BASE_URL,
           model: config.ASSISTANT_MODEL,
@@ -121,12 +127,7 @@ export function assistantRoutes(deps: Deps) {
           },
         },
       );
-      log.info("[Assistant] Label read", {
-        ...fields(),
-        found: label !== null,
-        check: label?.check.length,
-        not_read: label?.not_read.length,
-      });
+      log.info("[Assistant] Label read", { ...fields(), found: label !== null, ...result(label) });
       return label;
     } catch (error) {
       log.error("[Assistant] Label read failed", { ...fields(), ...describeError(error) });
@@ -134,8 +135,19 @@ export function assistantRoutes(deps: Deps) {
     }
   };
 
-  // Reads a label photo for the Create a food form.
-  app.post("/api/assistant/labels", async (c) => {
+  const read = (image: string, signal: AbortSignal) =>
+    readWith(readLabel, image, signal, (label) => ({
+      check: label?.check.length,
+      not_read: label?.not_read.length,
+    }));
+  const readSupplement = (image: string, signal: AbortSignal) =>
+    readWith(readSupplementLabel, image, signal, (label) => ({
+      nutrients: label?.nutrients.length,
+      not_read: label?.not_read.length,
+    }));
+
+  // Reads a label photo for the Create a food form, or for the New supplement form.
+  const labelRoute = (reader: typeof read | typeof readSupplement) => async (c: Context<SessionEnv>) => {
     if (!config.OPENROUTER_API_KEY) return c.json({ error: "assistant_disabled" }, 503);
     const hit = counter.hit(`user:${c.get("user").id}`, ASSISTANT_LIMITS.turns, ASSISTANT_LIMITS.windowMs);
     if (!hit.ok) return c.json({ error: "rate_limited" }, 429, { "retry-after": String(hit.retryAfter) });
@@ -143,11 +155,13 @@ export function assistantRoutes(deps: Deps) {
     const parsed = labelBody.safeParse(body);
     if (!parsed.success) return invalidRequest(c, parsed.error);
     try {
-      return c.json({ label: await read(parsed.data.image, c.req.raw.signal) });
+      return c.json({ label: await reader(parsed.data.image, c.req.raw.signal) });
     } catch {
       return c.json({ error: "assistant_unavailable" }, 502);
     }
-  });
+  };
+  app.post("/api/assistant/labels", labelRoute(read));
+  app.post("/api/assistant/supplement-labels", labelRoute(readSupplement));
 
   app.post("/api/assistant/turns", async (c) => {
     if (!config.OPENROUTER_API_KEY) return c.json({ error: "assistant_disabled" }, 503);

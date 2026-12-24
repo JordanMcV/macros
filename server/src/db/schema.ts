@@ -27,6 +27,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { LabelReading } from "../assistant/label.ts";
+import type { FORMS, SupplementNutrient } from "../supplements/nutrients.ts";
 import { user } from "./auth-schema.ts";
 
 export * from "./auth-schema.ts";
@@ -704,6 +705,69 @@ export const healthDayMetrics = pgTable(
     check("health_day_metrics_basal_kcal_check", finiteNonNegative(table.basalKcal)),
     check("health_day_metrics_steps_check", finiteNonNegative(table.steps)),
     check("health_day_metrics_weight_kg_check", finiteNonNegative(table.weightKg)),
+  ],
+);
+
+type SupplementForm = (typeof FORMS)[number];
+const supplementForm = (form: AnyPgColumn) =>
+  sql`${form} in ('tablet', 'capsule', 'gummy', 'sachet', 'scoop', 'drop', 'spray', 'ml')`;
+
+// A supplement the user saved. The nutrient amounts are as the label prints them, for label_count
+// pieces; one dose is dose_count pieces. Supplements are separate from foods and the food diary.
+export const supplements = pgTable(
+  "supplements",
+  {
+    id: uuid("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    brand: text("brand"),
+    form: text("form").$type<SupplementForm>().notNull(),
+    doseCount: integer("dose_count").notNull(),
+    // False for a supplement the user takes only when needed.
+    everyDay: boolean("every_day").notNull(),
+    labelCount: integer("label_count").notNull(),
+    nutrients: jsonb("nutrients").$type<SupplementNutrient[]>().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    check("supplements_name_check", sql`length(${table.name}) between 1 and 100`),
+    check("supplements_brand_check", sql`length(${table.brand}) between 1 and 100`),
+    check("supplements_form_check", supplementForm(table.form)),
+    check("supplements_dose_count_check", sql`${table.doseCount} between 1 and 100`),
+    check("supplements_label_count_check", sql`${table.labelCount} between 1 and 100`),
+    check("supplements_nutrients_check", sql`jsonb_typeof(${table.nutrients}) = 'array'`),
+    index("supplements_user_id_idx").on(table.userId),
+  ],
+);
+
+// One logged dose, at most one per supplement and day. It keeps the name and the nutrients of the
+// dose, so a later edit or delete of the supplement does not change it.
+export const supplementDoses = pgTable(
+  "supplement_doses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    supplementId: uuid("supplement_id").references(() => supplements.id, { onDelete: "set null" }),
+    localDate: date("local_date", { mode: "string" }).notNull(),
+    // Null for a dose logged for another day than the day of logging.
+    takenAt: timestamp("taken_at", { withTimezone: true }),
+    name: text("name").notNull(),
+    form: text("form").$type<SupplementForm>().notNull(),
+    doseCount: integer("dose_count").notNull(),
+    nutrients: jsonb("nutrients").$type<SupplementNutrient[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("supplement_doses_supplement_id_local_date_unique").on(table.supplementId, table.localDate),
+    check("supplement_doses_name_check", sql`length(${table.name}) between 1 and 100`),
+    check("supplement_doses_form_check", supplementForm(table.form)),
+    check("supplement_doses_dose_count_check", sql`${table.doseCount} between 1 and 100`),
+    check("supplement_doses_nutrients_check", sql`jsonb_typeof(${table.nutrients}) = 'array'`),
+    index("supplement_doses_user_id_local_date_idx").on(table.userId, table.localDate),
   ],
 );
 

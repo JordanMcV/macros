@@ -219,7 +219,7 @@ struct AddFoodSheet: View {
 
     private func handleScan(_ result: ScanView.Outcome) {
         switch result {
-        case .cancelled, .logged, .photo:
+        case .cancelled, .logged, .photo, .supplement:
             break
         case .label(let scan):
             pendingLabel = scan

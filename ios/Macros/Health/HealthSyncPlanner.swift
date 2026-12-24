@@ -48,7 +48,26 @@ struct HealthWaterRecord: Hashable, Sendable {
     static func syncIdentifier(_ date: IsoDate) -> String { "water-\(date)" }
 }
 
+// One supplement dose: a sample for each nutrient, by the server's nutrient key, in grams. A logged
+// dose never changes, so it has no version.
+struct DoseSampleSpec: Hashable, Sendable {
+    var doseId: String
+    var date: IsoDate
+    var time: Date
+    var name: String
+    var grams: [String: Double]
+}
+
+struct HealthDoseRecord: Hashable, Sendable {
+    var doseId: String
+    var date: IsoDate
+    var time: Date
+    var keys: Set<String>
+}
+
 enum HealthAction: Hashable, Sendable {
+    case deleteDose(doseId: String)
+    case saveDose(DoseSampleSpec)
     case deleteFood(entryId: String)
     case saveFood(FoodSampleSpec)
     case deleteWater(date: IsoDate)
@@ -60,6 +79,7 @@ struct ServerDay: Hashable, Sendable {
     var entries: [Entry]
     var waterMl: Double?
     var timeZone: String
+    var doses: [SupplementDose] = []
 
     init(date: IsoDate, entries: [Entry], waterMl: Double?, timeZone: String) {
         self.date = date
@@ -136,6 +156,42 @@ enum HealthSyncPlanner {
         return deletes.sorted(by: order) + saves.sorted(by: order)
     }
 
+    // The supplement doses. `writable` holds the nutrients the user lets this app write; samples of
+    // the others cannot be saved or deleted, so `records` has only writable ones.
+    static func planDoses(days: [ServerDay], records: [HealthDoseRecord], writable: Set<String>) -> [HealthAction] {
+        let existing = Dictionary(records.map { ($0.doseId, $0) }, uniquingKeysWith: { a, _ in a })
+        var kept: Set<String> = []
+        var deletes: [HealthAction] = []
+        var saves: [HealthAction] = []
+        for day in days {
+            for dose in day.doses {
+                guard let spec = spec(for: dose, timeZone: day.timeZone, writable: writable) else { continue }
+                kept.insert(spec.doseId)
+                if let record = existing[spec.doseId] {
+                    let sameTime = abs(record.time.timeIntervalSince(spec.time)) < 1
+                    if sameTime && record.keys == Set(spec.grams.keys) { continue }
+                    deletes.append(.deleteDose(doseId: spec.doseId))
+                }
+                saves.append(.saveDose(spec))
+            }
+        }
+        for id in existing.keys where !kept.contains(id) { deletes.append(.deleteDose(doseId: id)) }
+        return deletes.sorted(by: order) + saves.sorted(by: order)
+    }
+
+    // Nil when Health has no writable type for any nutrient of the dose.
+    static func spec(for dose: SupplementDose, timeZone: String, writable: Set<String>) -> DoseSampleSpec? {
+        var grams: [String: Double] = [:]
+        for nutrient in dose.nutrients {
+            guard let key = nutrient.key, writable.contains(key) else { continue }
+            grams[key, default: 0] += nutrient.amount * nutrient.unit.grams
+        }
+        guard !grams.isEmpty else { return nil }
+        return DoseSampleSpec(
+            doseId: dose.doseId, date: dose.date,
+            time: dose.takenTime ?? sampleTime(date: dose.date, meal: nil, timeZone: timeZone), name: dose.name, grams: grams)
+    }
+
     // The Health values of an entry. Nil when it knows none, so nothing goes to Health.
     static func spec(for entry: Entry, date: IsoDate, timeZone: String) -> FoodSampleSpec? {
         let n = entry.nutrients
@@ -197,6 +253,8 @@ private extension HealthAction {
         case .deleteWater(let date): "1|\(date)"
         case .saveFood(let spec): "2|\(spec.date)|\(spec.entryId)"
         case .saveWater(let spec): "3|\(spec.date)"
+        case .deleteDose(let id): "4|\(id)"
+        case .saveDose(let spec): "5|\(spec.date)|\(spec.doseId)"
         }
     }
 }

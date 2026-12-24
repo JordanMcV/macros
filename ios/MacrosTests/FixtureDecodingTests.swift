@@ -41,6 +41,9 @@ struct FixtureDecodingTests {
         "saved-meal-create": { try JSON.decoder.decode(CreateSavedMealResult.self, from: $0) },
         "saved-meal-patch": { try JSON.decoder.decode(SavedMeal.self, from: $0) },
         "saved-meal-delete": { try JSON.decoder.decode(DeleteSavedMealResult.self, from: $0) },
+        "supplement-save": { try JSON.decoder.decode(SupplementResult.self, from: $0) },
+        "supplement-day": { try JSON.decoder.decode(SupplementDay.self, from: $0) },
+        "supplement-doses": { try JSON.decoder.decode(SupplementDoses.self, from: $0) },
         "error-saved-meal-version-conflict": { try JSON.decoder.decode(APIErrorBody.self, from: $0) },
     ]
 

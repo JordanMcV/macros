@@ -9,6 +9,11 @@ enum SampleScreen: String {
     case scanLabel, createFoodLabel, labelNotRead, chatOff, addFoodChatOff
     case foods, foodsSaved, createFood, createFoodScan, foodCreated, savedMealEdit, savedMealConflict, savedMealDelete
     case foodEdit
+    case supplements, supplementsNutrients, supplementsEmpty, supplementNew, supplementLabel, supplementEdit
+
+    var opensSupplements: Bool {
+        [.supplements, .supplementsNutrients, .supplementsEmpty, .supplementNew, .supplementLabel, .supplementEdit].contains(self)
+    }
 
     static var current: SampleScreen? {
         #if DEBUG

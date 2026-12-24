@@ -74,6 +74,11 @@ final class HealthSync {
         }
     }
 
+    func requestSupplementAccess() async {
+        guard enabled, store.isAvailable else { return }
+        try? await store.requestSupplementAuthorization()
+    }
+
     func refreshAccess() async {
         access = await store.writeAccess()
     }
@@ -214,9 +219,14 @@ final class HealthSync {
             }
             days.append(read[date]!)
         }
+        let doses = Dictionary(grouping: try await api.supplementDoses(batch), by: \.date)
+        for index in days.indices { days[index].doses = doses[days[index].date] ?? [] }
         let entryIds = days.flatMap { $0.entries.map(\.entryId) }
         let records = try await store.records(dates: batch, entryIds: entryIds)
-        let actions = HealthSyncPlanner.plan(days: days, food: records.food, water: records.water)
+        let supplements = try await store.doseRecords(dates: batch)
+        let actions =
+            HealthSyncPlanner.plan(days: days, food: records.food, water: records.water)
+            + HealthSyncPlanner.planDoses(days: days, records: supplements.doses, writable: supplements.writable)
         if !actions.isEmpty {
             try await store.apply(actions)
         }

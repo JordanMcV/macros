@@ -41,7 +41,7 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSHealthShareUsageDescription: macros reads active energy, resting energy, steps and weight, and shows them with your diary.
-        NSHealthUpdateUsageDescription: macros writes each diary entry and your water to Apple Health.
+        NSHealthUpdateUsageDescription: macros writes each diary entry, your water and your supplements to Apple Health.
         NSCameraUsageDescription: macros uses the camera to scan food barcodes and nutrition labels.
         NSMicrophoneUsageDescription: macros listens while you speak a chat message. The words are recognised on this iPhone.
         NSSpeechRecognitionUsageDescription: macros turns your speech into the text of a chat message, on this iPhone.

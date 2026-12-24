@@ -63,6 +63,12 @@ final class AppModel {
         store.onReachability = { [unowned self] in self.noteReachable($0) }
         store.onTimeZone = { [unowned self] in self.noteTimeZone($0) }
         store.onDatesChanged = { [unowned self] dates in Task { await self.health.sync(dates: dates) } }
+        store.onDosesChanged = { [unowned self] date, added in
+            Task {
+                if added { await self.health.requestSupplementAccess() }
+                await self.health.sync(dates: [date])
+            }
+        }
         return store
     }
 
@@ -263,6 +269,7 @@ final class AppModel {
         // A key added on the server turns chat on without a restart of the app.
         if assistantOff, let me = try? await api.me() { self.me = me }
         await diary.load(diary.selectedDate)
+        await diary.loadSupplements(diary.selectedDate)
         diary.serverMayHaveChanged()
         guard !isSample else { return }
         await health.refreshAccess()

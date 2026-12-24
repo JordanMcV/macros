@@ -49,11 +49,16 @@ const APP_TOKEN_ROUTES: [string, RegExp][] = [
   ["GET", /^\/api\/goals\/impact$/],
   ["POST", /^\/api\/goals$/],
   ["GET", /^\/api\/reports$/],
-  ["POST", /^\/api\/assistant\/(turns|labels)$/],
+  ["POST", /^\/api\/assistant\/(turns|labels|supplement-labels)$/],
   ["POST", new RegExp(`^/api/assistant/proposals/${UUID}/confirm$`)],
   ["GET", /^\/api\/app\/me$/],
   ["POST", /^\/api\/app\/token\/revoke$/],
   ["PUT", new RegExp(`^/api/health/days/${DATE}$`)],
+  ["GET", new RegExp(`^/api/supplements/days/${DATE}$`)],
+  ["POST", new RegExp(`^/api/supplements/days/${DATE}/(take|untake)$`)],
+  ["GET", /^\/api\/supplements\/doses$/],
+  ["PUT", new RegExp(`^/api/supplements/${UUID}$`)],
+  ["DELETE", new RegExp(`^/api/supplements/${UUID}$`)],
 ];
 
 export const appTokenAllowed = (method: string, path: string) => {

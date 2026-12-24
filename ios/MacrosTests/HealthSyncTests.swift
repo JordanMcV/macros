@@ -22,6 +22,42 @@ actor StubAPI: MacrosAPI {
     }
 
     func setChanged(_ dates: [IsoDate]) { changedDates = dates }
+
+    var supplements: [Supplement] = []
+    private(set) var doses: [SupplementDose] = []
+    private(set) var savedSupplements: [String] = []
+    func setSupplements(_ list: [Supplement]) { supplements = list }
+
+    func supplementDay(_ date: IsoDate) async throws -> SupplementDay {
+        if let failWith { throw failWith }
+        return SupplementDay(
+            date: date, timeZone: testZone, supplements: supplements, doses: doses.filter { $0.date == date })
+    }
+    func supplementDoses(_ dates: [IsoDate]) async throws -> [SupplementDose] { doses.filter { dates.contains($0.date) } }
+    func saveSupplement(_ id: String, _ body: SupplementRequest) async throws -> Supplement {
+        if let failWith { throw failWith }
+        savedSupplements.append(id)
+        return Supplement(
+            supplementId: id, name: body.name, form: body.form, doseCount: body.doseCount, everyDay: body.everyDay,
+            labelCount: body.labelCount, nutrients: [])
+    }
+    func deleteSupplement(_ id: String) async throws { supplements.removeAll { $0.id == id } }
+    func takeSupplements(_ ids: [String], on date: IsoDate) async throws -> SupplementDay {
+        if let failWith { throw failWith }
+        for supplement in supplements where ids.contains(supplement.id) {
+            doses.append(
+                SupplementDose(
+                    doseId: "dose-\(supplement.id)-\(date)", supplementId: supplement.id, date: date, name: supplement.name,
+                    form: supplement.form, doseCount: supplement.doseCount, nutrients: supplement.nutrients))
+        }
+        return try await supplementDay(date)
+    }
+    func untakeSupplements(_ doseIds: [String], on date: IsoDate) async throws -> SupplementDay {
+        if let failWith { throw failWith }
+        doses.removeAll { doseIds.contains($0.id) }
+        return try await supplementDay(date)
+    }
+    func readSupplementLabel(_ photo: Data) async throws -> SupplementReading? { fatalError() }
     private var failWith: APIError?
     private var rateLimitAfter: Int?
     private var rateLimitSeconds = 0
