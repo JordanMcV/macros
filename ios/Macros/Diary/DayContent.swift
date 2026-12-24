@@ -7,6 +7,7 @@ struct DayContent: View {
     @State private var mealAction: MealActionTarget?
     @State private var deleting: Entry?
     @State private var showsGoals = false
+    @State private var showsSupplements = false
 
     var body: some View {
         Group {
@@ -19,17 +20,24 @@ struct DayContent: View {
             }
         }
         .background(Color.appBackground)
+        .task(id: date) { await store.loadSupplements(date) }
         .task(id: date) {
             await store.load(date)
             #if DEBUG
+            if SampleScreen.current?.opensSupplements == true { showsSupplements = true }
             if SampleScreen.current == .editEntry { editing = store.days[date]?.meals.dinner.entries.first }
             if SampleScreen.current == .editQuickAdd { editing = store.days[date]?.meals.all.first { $0.quantity == nil } }
             #endif
         }
-        .refreshable { await store.load(date) }
+        .refreshable {
+            async let supplements: Void = store.loadSupplements(date)
+            await store.load(date)
+            await supplements
+        }
         .itemSheet($editing) { entry in
             EntryEditSheet(entry: entry, date: date)
         }
+        .sheet(isPresented: $showsSupplements) { SupplementsSheet(date: date) }
         .mealActionSheets($mealAction)
         .navigationDestination(isPresented: $showsGoals) { GoalsScreen() }
     }
@@ -64,7 +72,7 @@ struct DayContent: View {
                     onAction: { mealAction = MealActionTarget(day: day, meal: meal, action: $0) },
                     onAdd: { store.addTarget = AddTarget(date: day.date, meal: meal) })
             }
-            DayFooterView(day: day)
+            DayFooterView(day: day) { showsSupplements = true }
             Color.clear.frame(height: 1).id("end").listRowBackground(Color.clear)
         }
         .task {

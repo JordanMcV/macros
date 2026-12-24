@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { localDate } from "@macros/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { responseProblems } from "../../web/src/test/contract.ts";
 import { startTestDatabase, type TestDatabase, testDatabaseKind } from "./database.ts";
@@ -324,6 +325,42 @@ describe.skipIf(!testDatabaseKind)(`iOS contract fixtures (${testDatabaseKind})`
       await appRequest(stack.publicApp, token, foodPath, { method: "DELETE", body: {} }),
       "DELETE",
       foodPath,
+    );
+
+    const supplementPath = "/api/supplements/0f0e0d0c-0b0a-4908-8706-050403020100";
+    const { supplement } = expectOk(
+      "supplement-save",
+      await appRequest(stack.publicApp, token, supplementPath, {
+        method: "PUT",
+        body: {
+          name: "Calcium, magnesium, D3",
+          brand: "Sample brand",
+          form: "tablet",
+          dose_count: 1,
+          every_day: true,
+          label_count: 2,
+          nutrients: [
+            { name: "Vitamin D3", amount: 10, unit: "µg", nrv_percent: 200 },
+            { name: "Glucosamine sulphate", amount: 500, unit: "mg", nrv_percent: null },
+          ],
+        },
+      }),
+      "PUT",
+      supplementPath,
+    );
+    const takePath = `/api/supplements/days/${localDate(new Date(), "Europe/London")}/take`;
+    expectOk(
+      "supplement-day",
+      await post(takePath, { supplement_ids: [supplement.supplement_id] }),
+      "POST",
+      takePath,
+    );
+    await post(`/api/supplements/days/${DAY}/take`, { supplement_ids: [supplement.supplement_id] });
+    expectOk(
+      "supplement-doses",
+      await get(`/api/supplements/doses?dates=${DAY}`),
+      "GET",
+      "/api/supplements/doses",
     );
 
     expectOk("goals", await get("/api/goals"), "GET", "/api/goals");

@@ -13,6 +13,7 @@ struct ScanView: View {
         case barcode(String, [Food])
         case label(LabelScan)
         case photo(Data)
+        case supplement(SupplementScan)
     }
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -25,6 +26,7 @@ struct ScanView: View {
         // Barcode and label, with the switch between them.
         case addFood(AddTarget)
         case readLabel
+        case readSupplement
         // The photo only, for a chat message.
         case takePhoto
     }
@@ -271,8 +273,13 @@ struct ScanView: View {
             }
             guard purposeReads else { return onFinish(.photo(data)) }
             do {
-                let reading = try await store.api.readLabel(data)
-                if !Task.isCancelled { onFinish(.label(LabelScan(photo: data, reading: reading))) }
+                let outcome: Outcome =
+                    if case .readSupplement = purpose {
+                        .supplement(SupplementScan(photo: data, reading: try await store.api.readSupplementLabel(data)))
+                    } else {
+                        .label(LabelScan(photo: data, reading: try await store.api.readLabel(data)))
+                    }
+                if !Task.isCancelled { onFinish(outcome) }
             } catch {
                 if !Task.isCancelled { self.error = ErrorText.describe(error) }
             }

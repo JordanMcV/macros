@@ -5,10 +5,12 @@ import Foundation
 actor SampleHealthStore: HealthStoring {
     private var food: [String: FoodSampleSpec] = [:]
     private var water: [IsoDate: WaterSampleSpec] = [:]
+    private var doses: [String: DoseSampleSpec] = [:]
 
     nonisolated var isAvailable: Bool { true }
 
     func requestAuthorization() async throws {}
+    func requestSupplementAuthorization() async throws {}
 
     func writeAccess() async -> HealthWriteAccess { HealthWriteAccess(food: true, water: true) }
 
@@ -23,8 +25,14 @@ actor SampleHealthStore: HealthStoring {
         )
     }
 
+    func doseRecords(dates: [IsoDate]) async throws -> (doses: [HealthDoseRecord], writable: Set<String>) {
+        let records = doses.values.filter { dates.contains($0.date) }
+            .map { spec in HealthDoseRecord(doseId: spec.doseId, date: spec.date, time: spec.time, keys: Set(spec.grams.keys)) }
+        return (records, Set(KnownNutrient.all.map(\.key)))
+    }
+
     func ownDates() async throws -> [IsoDate] {
-        Array(Set(food.values.map(\.date)).union(water.keys)).sorted()
+        Array(Set(food.values.map(\.date)).union(water.keys).union(doses.values.map(\.date))).sorted()
     }
 
     func apply(_ actions: [HealthAction]) async throws {
@@ -34,6 +42,8 @@ actor SampleHealthStore: HealthStoring {
             case .saveFood(let spec): food[spec.entryId] = spec
             case .deleteWater(let date): water[date] = nil
             case .saveWater(let spec): water[spec.date] = spec
+            case .deleteDose(let id): doses[id] = nil
+            case .saveDose(let spec): doses[spec.doseId] = spec
             }
         }
     }

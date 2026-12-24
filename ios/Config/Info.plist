@@ -44,7 +44,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>macros reads active energy, resting energy, steps and weight, and shows them with your diary.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>macros writes each diary entry and your water to Apple Health.</string>
+	<string>macros writes each diary entry, your water and your supplements to Apple Health.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>macros listens while you speak a chat message. The words are recognised on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

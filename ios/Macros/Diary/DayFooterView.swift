@@ -2,9 +2,10 @@ import SwiftUI
 
 let waterStepMl = 250.0
 
-// Water and notes, as in the web day view.
+// Water and notes, as in the web day view, and the supplements.
 struct DayFooterView: View {
     let day: Day
+    let onSupplements: () -> Void
     @Environment(DiaryStore.self) private var store
     @State private var notes = ""
     @State private var busy = false
@@ -36,6 +37,7 @@ struct DayFooterView: View {
                     }
                 }
             }
+            SupplementsRow(date: day.date, onOpen: onSupplements)
         }
         Section {
             TextField("Notes", text: $notes, axis: .vertical)

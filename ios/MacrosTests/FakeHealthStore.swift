@@ -12,6 +12,9 @@ actor FakeHealthStore: HealthStoring {
     private(set) var food: [String: FoodSampleSpec] = [:]
     private(set) var members: [String: IsoDate] = [:]
     private(set) var water: [IsoDate: WaterSampleSpec] = [:]
+    private(set) var doses: [String: DoseSampleSpec] = [:]
+    var writable: Set<String> = []
+    private(set) var supplementRequests = 0
     private(set) var applied: [[HealthAction]] = []
     var activityValues: [IsoDate: HealthDayRequest] = [:]
     var failBefore: Step?
@@ -21,6 +24,17 @@ actor FakeHealthStore: HealthStoring {
     nonisolated var isAvailable: Bool { true }
 
     func requestAuthorization() async throws {}
+
+    func requestSupplementAuthorization() async throws {
+        supplementRequests += 1
+        writable = Set(KnownNutrient.all.map(\.key))
+    }
+
+    func doseRecords(dates: [IsoDate]) async throws -> (doses: [HealthDoseRecord], writable: Set<String>) {
+        let records = doses.values.filter { dates.contains($0.date) }
+            .map { spec in HealthDoseRecord(doseId: spec.doseId, date: spec.date, time: spec.time, keys: Set(spec.grams.keys)) }
+        return (records, writable)
+    }
 
     func writeAccess() async -> HealthWriteAccess { HealthWriteAccess(food: true, water: true) }
 
@@ -40,7 +54,7 @@ actor FakeHealthStore: HealthStoring {
     }
 
     func ownDates() async throws -> [IsoDate] {
-        Array(Set(food.values.map(\.date)).union(members.values).union(water.keys)).sorted()
+        Array(Set(food.values.map(\.date)).union(members.values).union(water.keys).union(doses.values.map(\.date))).sorted()
     }
 
     func apply(_ actions: [HealthAction]) async throws {
@@ -63,6 +77,8 @@ actor FakeHealthStore: HealthStoring {
             case .saveWater(let spec):
                 waterDeletes.insert(spec.date)
                 waterSaves.append(spec)
+            case .deleteDose(let id): doses[id] = nil
+            case .saveDose(let spec): doses[spec.doseId] = spec
             }
         }
         try check(.deleteMembers)

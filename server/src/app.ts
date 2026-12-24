@@ -13,6 +13,7 @@ import { healthClaimRoutes, healthRoutes } from "./api/health.ts";
 import { healthDayRoutes } from "./api/health-days.ts";
 import { reportRoutes } from "./api/reports.ts";
 import { savedMealRoutes } from "./api/saved-meals.ts";
+import { supplementRoutes } from "./api/supplements.ts";
 import { settleExchange } from "./auth/grants.ts";
 import { withAuthRequest } from "./auth/request-context.ts";
 import {
@@ -86,17 +87,23 @@ export const PUBLIC_ROUTES = [
   // The in-app assistant: one chat turn, reading a label photo, and confirming a food it proposed.
   "/api/assistant/turns",
   "/api/assistant/labels",
+  "/api/assistant/supplement-labels",
   "/api/assistant/proposals/",
   // The Apple Health shortcut, with a Health export token only (SDD 12.3).
   "/api/health-export/claim",
   // The iPhone app: its sign-in link and code exchange, and the Health values it uploads.
   "/api/app/",
   "/api/health/days/",
+  "/api/supplements/",
 ];
 
 const MAX_BODY_BYTES = 256 * 1024;
 // The routes that take a photo in their JSON.
-const PHOTO_ROUTES = new Set(["/api/assistant/turns", "/api/assistant/labels"]);
+const PHOTO_ROUTES = new Set([
+  "/api/assistant/turns",
+  "/api/assistant/labels",
+  "/api/assistant/supplement-labels",
+]);
 const MAX_PHOTO_BODY_BYTES = 3 * 1024 * 1024;
 const MAX_IN_FLIGHT = 64;
 
@@ -152,6 +159,7 @@ export function createPublicApp(deps: AppDeps) {
   app.route("/", healthClaimRoutes(deps));
   app.route("/", appRoutes(deps));
   app.route("/", healthDayRoutes(deps));
+  app.route("/", supplementRoutes(deps));
   mountSpa(app, deps.config.WEB_DIST_DIR);
   const mcp = mcpRoute(deps);
   app.all("/mcp", (c) => mcp(c.req.raw));

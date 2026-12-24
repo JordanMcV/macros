@@ -1,7 +1,7 @@
 # macros for iPhone
 
 A SwiftUI app for the macros food diary. It uses the same server and API as the web app, writes
-diary entries and water to Apple Health, and reads activity from it. It has widgets and Siri
+diary entries, water and supplements to Apple Health, and reads activity from it. It has widgets and Siri
 shortcuts. It needs iOS 27 and Xcode 27.
 
 The app is not in the App Store. You build it and install it on your own iPhone, and it talks to

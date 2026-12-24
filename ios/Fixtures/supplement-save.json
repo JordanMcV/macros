@@ -1,0 +1,27 @@
+{
+  "supplement": {
+    "supplement_id": "0f0e0d0c-0b0a-4908-8706-050403020100",
+    "name": "Calcium, magnesium, D3",
+    "brand": "Sample brand",
+    "form": "tablet",
+    "dose_count": 1,
+    "every_day": true,
+    "label_count": 2,
+    "nutrients": [
+      {
+        "key": "vitamin_d",
+        "name": "Vitamin D",
+        "unit": "µg",
+        "amount": 10,
+        "nrv_percent": 200
+      },
+      {
+        "key": null,
+        "name": "Glucosamine sulphate",
+        "unit": "mg",
+        "amount": 500,
+        "nrv_percent": null
+      }
+    ]
+  }
+}

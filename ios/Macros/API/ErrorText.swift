@@ -33,6 +33,7 @@ enum ErrorText {
         "saved_meal_item_unavailable": "An item of this saved meal cannot be logged now. Replace the item first.",
         "no_items": "This diary meal has no food entries to save.",
         "too_many_items": "This diary meal has more than 20 foods. A saved meal holds at most 20.",
+        "supplement_not_found": "This supplement no longer exists. Close this screen and open it again.",
         "invalid_code": "The link did not work, or it took too long. Try again.",
         "app_token_limit": "3 iPhones are linked, the most allowed. Unlink an old iPhone on the web Account page, then try again.",
         "assistant_disabled": "The server cannot read photos. It has no OpenRouter key.",

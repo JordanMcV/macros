@@ -14,6 +14,8 @@ import {
   passkey,
   savedMealItems,
   savedMeals,
+  supplementDoses,
+  supplements,
   userProfiles,
 } from "../db/schema.ts";
 
@@ -241,6 +243,39 @@ export const EXPORT_SECTIONS: Record<string, (db: Executor, userId: string) => P
       .innerJoin(savedMeals, eq(savedMeals.id, savedMealItems.savedMealId))
       .where(eq(savedMeals.userId, userId))
       .orderBy(asc(savedMeals.createdAt), asc(savedMeals.id), asc(savedMealItems.position)),
+  supplements: (db, userId) =>
+    db
+      .select({
+        id: supplements.id,
+        name: supplements.name,
+        brand: supplements.brand,
+        form: supplements.form,
+        dose_count: supplements.doseCount,
+        every_day: supplements.everyDay,
+        label_count: supplements.labelCount,
+        nutrients: supplements.nutrients,
+        created_at: supplements.createdAt,
+        updated_at: supplements.updatedAt,
+      })
+      .from(supplements)
+      .where(eq(supplements.userId, userId))
+      .orderBy(asc(supplements.createdAt), asc(supplements.id)),
+  supplement_doses: (db, userId) =>
+    db
+      .select({
+        id: supplementDoses.id,
+        supplement_id: supplementDoses.supplementId,
+        local_date: supplementDoses.localDate,
+        taken_at: supplementDoses.takenAt,
+        name: supplementDoses.name,
+        form: supplementDoses.form,
+        dose_count: supplementDoses.doseCount,
+        nutrients: supplementDoses.nutrients,
+        created_at: supplementDoses.createdAt,
+      })
+      .from(supplementDoses)
+      .where(eq(supplementDoses.userId, userId))
+      .orderBy(asc(supplementDoses.localDate), asc(supplementDoses.createdAt), asc(supplementDoses.id)),
   audit: (db, userId) =>
     db
       .select({

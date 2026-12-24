@@ -18,6 +18,8 @@ struct AddTarget: Identifiable, Hashable {
 final class DiaryStore {
     private(set) var days: [IsoDate: Day] = [:]
     private(set) var loadErrors: [IsoDate: Error] = [:]
+    private(set) var supplementDays: [IsoDate: SupplementDay] = [:]
+    private(set) var supplementErrors: [IsoDate: Error] = [:]
     var selectedDate: IsoDate {
         didSet { if !settingDefault { userPickedDate = true } }
     }
@@ -37,6 +39,8 @@ final class DiaryStore {
     private let today: () -> IsoDate
     private let timeZone: () -> TimeZone
     var onDatesChanged: ([IsoDate]) -> Void = { _ in }
+    // The date, and whether a dose was added: the first dose asks for the Apple Health types.
+    var onDosesChanged: (IsoDate, Bool) -> Void = { _, _ in }
     var onReachability: (Bool) -> Void = { _ in }
     var onTimeZone: (String) -> Void = { _ in }
 
@@ -169,6 +173,64 @@ final class DiaryStore {
             }
             if unsavedNotes[date] == wanted { unsavedNotes[date] = nil }
         }
+    }
+
+    // MARK: Supplements
+
+    func loadSupplements(_ date: IsoDate) async {
+        do {
+            supplementDays[date] = try await api.supplementDay(date)
+            supplementErrors[date] = nil
+            onReachability(true)
+        } catch is CancellationError {
+        } catch {
+            supplementErrors[date] = error
+            report(error)
+        }
+    }
+
+    func takeSupplements(_ ids: [String], date: IsoDate) async {
+        await changeDoses(date, added: true) { try await $0.takeSupplements(ids, on: date) }
+    }
+
+    func untakeSupplement(_ dose: SupplementDose, date: IsoDate) async {
+        await changeDoses(date, added: false) { try await $0.untakeSupplements([dose.id], on: date) }
+    }
+
+    private func changeDoses(
+        _ date: IsoDate, added: Bool, _ send: (any MacrosAPI) async throws -> SupplementDay
+    ) async {
+        do {
+            supplementDays[date] = try await send(api)
+            onReachability(true)
+            onDosesChanged(date, added)
+        } catch {
+            report(error)
+            toasts.show(ErrorText.describe(error), isError: true)
+            await loadSupplements(date)
+            // The write may have gone through, and a removed dose is not in the server's changes.
+            if (error as? APIError)?.isAmbiguous == true { onDosesChanged(date, added) }
+        }
+    }
+
+    func saveSupplement(_ id: String, _ body: SupplementRequest, date: IsoDate) async throws {
+        try await changeSupplement(date) { _ = try await $0.saveSupplement(id, body) }
+    }
+
+    func deleteSupplement(_ id: String, date: IsoDate) async throws {
+        try await changeSupplement(date) { try await $0.deleteSupplement(id) }
+    }
+
+    // The other days show the supplement too, so they load again when they open.
+    private func changeSupplement(_ date: IsoDate, _ send: (any MacrosAPI) async throws -> Void) async throws {
+        do {
+            try await send(api)
+        } catch {
+            report(error)
+            throw error
+        }
+        supplementDays = supplementDays.filter { $0.key == date }
+        await loadSupplements(date)
     }
 
     func perform(_ action: ToastCenter.Toast.Action) async {

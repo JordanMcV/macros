@@ -1,0 +1,29 @@
+{
+  "doses": [
+    {
+      "dose_id": "d103a5f2-d797-4907-8f1e-b21a5abf4c63",
+      "supplement_id": "0f0e0d0c-0b0a-4908-8706-050403020100",
+      "date": "2026-11-02",
+      "taken_at": null,
+      "name": "Calcium, magnesium, D3",
+      "form": "tablet",
+      "dose_count": 1,
+      "nutrients": [
+        {
+          "key": "vitamin_d",
+          "name": "Vitamin D",
+          "unit": "µg",
+          "amount": 5,
+          "nrv_percent": 100
+        },
+        {
+          "key": null,
+          "name": "Glucosamine sulphate",
+          "unit": "mg",
+          "amount": 250,
+          "nrv_percent": null
+        }
+      ]
+    }
+  ]
+}

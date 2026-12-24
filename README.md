@@ -25,6 +25,8 @@
   UK and Ireland, generic foods from the CoFID labelling dataset, and foods you create. Scan a
   barcode or a nutrition label.
 - **Reports and goals.** See 7, 30 and 90 days against your goals.
+- **Supplements.** Save vitamins and supplements from a photo of the label, and log the day's doses
+  with one tap in the iPhone app. They stay separate from the food diary.
 - **iPhone app.** A SwiftUI app with Apple Health sync, widgets and Siri.
 - **MCP server.** Connect Claude or ChatGPT with OAuth, and log food in a conversation.
 - **Chat assistant (optional).** Log food in plain words in the app. The assistant can look up food

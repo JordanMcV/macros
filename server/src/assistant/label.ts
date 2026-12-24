@@ -89,9 +89,9 @@ export function printedNumber(value: unknown): number | null {
   return match ? Number(match[0].replace(",", ".")) : null;
 }
 
-const text = (value: unknown, max: number) =>
+export const text = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null;
-const record = (value: unknown): Record<string, unknown> =>
+export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
 // A printed value is rounded: to 1 when it has no decimals, to 0.1 otherwise.
@@ -194,13 +194,27 @@ const completion = z.object({
     .nullish(),
 });
 
-// Reads a label photo with one request, repeated once when it fails. Reasoning is off: it took five
-// times as long and was no more accurate. Returns null when the photo has no nutrition table.
-export async function readLabel(
+export interface ReadOptions {
+  signal?: AbortSignal;
+  onCompletion?: (usage: CompletionUsage) => void;
+}
+
+// Returns null when the photo has no nutrition table.
+export const readLabel = (endpoint: ModelEndpoint, image: string, options: ReadOptions = {}) =>
+  readPhoto(endpoint, image, {
+    ...options,
+    prompt: PROMPT,
+    maxTokens: LABEL_LIMITS.maxTokens,
+    parse: parseLabel,
+  });
+
+// Reads a photo with one request, repeated once when it fails. Reasoning is off: it took five
+// times as long and was no more accurate.
+export async function readPhoto<T>(
   endpoint: ModelEndpoint,
   image: string,
-  options: { signal?: AbortSignal; onCompletion?: (usage: CompletionUsage) => void } = {},
-): Promise<LabelReading | null> {
+  options: ReadOptions & { prompt: string; maxTokens: number; parse: (answer: unknown) => T },
+): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const timeout = AbortSignal.timeout(LABEL_LIMITS.timeoutMs);
     let failure: string;
@@ -217,12 +231,12 @@ export async function readLabel(
             {
               role: "user",
               content: [
-                { type: "text", text: PROMPT },
+                { type: "text", text: options.prompt },
                 { type: "image_url", image_url: { url: `data:image/jpeg;base64,${image}` } },
               ],
             },
           ],
-          max_tokens: LABEL_LIMITS.maxTokens,
+          max_tokens: options.maxTokens,
           reasoning: { enabled: false },
           stream: false,
           usage: { include: true },
@@ -239,7 +253,7 @@ export async function readLabel(
             completionTokens: parsed.data.usage?.completion_tokens ?? 0,
             cost: parsed.data.usage?.cost ?? 0,
           });
-          return parseLabel(JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1)));
+          return options.parse(JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1)));
         }
         failure = "error_envelope";
       } else {

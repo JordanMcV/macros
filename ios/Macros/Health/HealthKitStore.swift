@@ -12,6 +12,7 @@ final class HealthKitStore: HealthStoring {
         static let date = "MacrosDate"
         static let meal = "MacrosMeal"
         static let zone = "MacrosTimeZone"
+        static let dose = "MacrosDose"
     }
 
     private static let nutrientTypes: [HealthNutrient: (HKQuantityTypeIdentifier, HKUnit)] = [
@@ -24,6 +25,25 @@ final class HealthKitStore: HealthStoring {
         .saturatesG: (.dietaryFatSaturated, .gram()),
         .sodiumG: (.dietarySodium, .gram()),
     ]
+
+    // By the server's nutrient key (server/src/supplements/nutrients.ts). Every amount is in grams.
+    private static let supplementTypes: [String: HKQuantityType] = [
+        "vitamin_a": .dietaryVitaminA, "thiamin": .dietaryThiamin, "riboflavin": .dietaryRiboflavin,
+        "niacin": .dietaryNiacin, "pantothenic_acid": .dietaryPantothenicAcid, "vitamin_b6": .dietaryVitaminB6,
+        "biotin": .dietaryBiotin, "folate": .dietaryFolate, "vitamin_b12": .dietaryVitaminB12,
+        "vitamin_c": .dietaryVitaminC, "vitamin_d": .dietaryVitaminD, "vitamin_e": .dietaryVitaminE,
+        "vitamin_k": .dietaryVitaminK, "calcium": .dietaryCalcium, "chloride": .dietaryChloride,
+        "chromium": .dietaryChromium, "copper": .dietaryCopper, "iodine": .dietaryIodine, "iron": .dietaryIron,
+        "magnesium": .dietaryMagnesium, "manganese": .dietaryManganese, "molybdenum": .dietaryMolybdenum,
+        "phosphorus": .dietaryPhosphorus, "potassium": .dietaryPotassium, "selenium": .dietarySelenium,
+        "sodium": .dietarySodium, "zinc": .dietaryZinc, "caffeine": .dietaryCaffeine,
+    ].mapValues { (identifier: HKQuantityTypeIdentifier) in HKQuantityType(identifier) }
+
+    static var supplementKeys: Set<String> { Set(supplementTypes.keys) }
+
+    private var writableSupplementTypes: [String: HKQuantityType] {
+        Self.supplementTypes.filter { store.authorizationStatus(for: $0.value) == .sharingAuthorized }
+    }
 
     private static var foodTypes: [HKQuantityType] {
         nutrientTypes.values.map { HKQuantityType($0.0) }
@@ -43,6 +63,11 @@ final class HealthKitStore: HealthStoring {
         let share = Set(Self.foodTypes + [Self.water])
         // The app reads its own food and water samples back, so it asks to read them too.
         try await store.requestAuthorization(toShare: share, read: Self.readTypes.union(share))
+    }
+
+    func requestSupplementAuthorization() async throws {
+        let types = Set(Self.supplementTypes.values)
+        try await store.requestAuthorization(toShare: types, read: types)
     }
 
     func writeAccess() async -> HealthWriteAccess {
@@ -85,6 +110,32 @@ final class HealthKitStore: HealthStoring {
         return (food, water)
     }
 
+    func doseRecords(dates: [IsoDate]) async throws -> (doses: [HealthDoseRecord], writable: Set<String>) {
+        let types = writableSupplementTypes
+        let samples = try await doseSamples(
+            types.values, HKQuery.predicateForObjects(withMetadataKey: Meta.date, allowedValues: dates))
+        let keys = Dictionary(uniqueKeysWithValues: types.map { ($0.value, $0.key) })
+        var found: [String: HealthDoseRecord] = [:]
+        for sample in samples {
+            guard let id = sample.metadata?[Meta.dose] as? String, let date = sample.metadata?[Meta.date] as? String,
+                let key = keys[sample.quantityType]
+            else { continue }
+            found[id, default: HealthDoseRecord(doseId: id, date: date, time: sample.startDate, keys: [])].keys.insert(key)
+        }
+        return (Array(found.values), Set(types.keys))
+    }
+
+    // Food samples share the sodium type; only a dose's samples have the dose key.
+    private func doseSamples(_ types: some Collection<HKQuantityType>, _ predicate: NSPredicate) async throws -> [HKQuantitySample] {
+        guard !types.isEmpty else { return [] }
+        let own = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForObjects(from: HKSource.default()), HKQuery.predicateForObjects(withMetadataKey: Meta.dose), predicate,
+        ])
+        return try await HKSampleQueryDescriptor(
+            predicates: types.map { .quantitySample(type: $0, predicate: own) }, sortDescriptors: []
+        ).result(for: store)
+    }
+
     // Nutrient samples of this app whose entry has no correlation.
     private func orphans(matching predicate: NSPredicate, skipping ids: Set<String>) async throws -> [HealthFoodRecord] {
         var found: [String: HealthFoodRecord] = [:]
@@ -115,6 +166,8 @@ final class HealthKitStore: HealthStoring {
         ).result(for: store)
         var dates = Set(correlations.compactMap { $0.metadata?[Meta.date] as? String })
         dates.formUnion(waterSamples.compactMap { $0.metadata?[Meta.date] as? String })
+        dates.formUnion(
+            try await doseSamples(writableSupplementTypes.values, predicate).compactMap { $0.metadata?[Meta.date] as? String })
         for record in try await orphans(matching: predicate, skipping: []) {
             dates.insert(record.date)
         }
@@ -124,6 +177,7 @@ final class HealthKitStore: HealthStoring {
     func apply(_ actions: [HealthAction]) async throws {
         var foodDeletes: [String] = []
         var waterDeletes: [IsoDate] = []
+        var doseDeletes: [String] = []
         var saves: [HKSample] = []
         for action in actions {
             switch action {
@@ -137,6 +191,10 @@ final class HealthKitStore: HealthStoring {
             case .saveWater(let spec):
                 waterDeletes.append(spec.date)
                 saves.append(waterSample(for: spec))
+            case .deleteDose(let id):
+                doseDeletes.append(id)
+            case .saveDose(let spec):
+                saves += doseSamples(for: spec)
             }
         }
         let own = HKQuery.predicateForObjects(from: HKSource.default())
@@ -159,6 +217,17 @@ final class HealthKitStore: HealthStoring {
                 own, HKQuery.predicateForObjects(withMetadataKey: Meta.date, allowedValues: waterDeletes),
             ])
             _ = try await store.deleteObjects(of: Self.water, predicate: predicate)
+        }
+        if !doseDeletes.isEmpty {
+            let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                own, HKQuery.predicateForObjects(withMetadataKey: Meta.dose, allowedValues: doseDeletes),
+            ])
+            // If this stops halfway, the samples left over show the dose again, and the next run
+            // deletes or replaces it.
+            for type in writableSupplementTypes.values {
+                try Task.checkCancellation()
+                _ = try await store.deleteObjects(of: type, predicate: predicate)
+            }
         }
         try Task.checkCancellation()
         if !saves.isEmpty {
@@ -187,6 +256,15 @@ final class HealthKitStore: HealthStoring {
             Meta.zone: spec.timeZone,
         ]
         return HKCorrelation(type: Self.foodCorrelation, start: time, end: time, objects: samples, metadata: metadata)
+    }
+
+    private func doseSamples(for spec: DoseSampleSpec) -> [HKQuantitySample] {
+        spec.grams.compactMap { key, grams in
+            guard let type = Self.supplementTypes[key] else { return nil }
+            return HKQuantitySample(
+                type: type, quantity: HKQuantity(unit: .gram(), doubleValue: grams), start: spec.time, end: spec.time,
+                metadata: [HKMetadataKeyFoodType: spec.name, Meta.dose: spec.doseId, Meta.date: spec.date])
+        }
     }
 
     private func waterSample(for spec: WaterSampleSpec) -> HKQuantitySample {
