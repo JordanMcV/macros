@@ -6,11 +6,14 @@ struct EntryDraft: Equatable {
     private(set) var base: Entry
     var amount: String
     var meal: Meal
+    // Set for a quick add, which has no amount.
+    var quick: QuickAddDraft?
 
     init(_ entry: Entry) {
         base = entry
         amount = Self.amountText(entry)
         meal = entry.meal
+        quick = entry.quantity == nil ? QuickAddDraft(entry) : nil
     }
 
     private static func amountText(_ entry: Entry) -> String {
@@ -18,8 +21,8 @@ struct EntryDraft: Equatable {
     }
 
     private var parsedAmount: Double? { Double(amount.replacingOccurrences(of: ",", with: ".")) }
-    var invalid: Bool { base.quantity != nil && !((parsedAmount ?? 0) > 0) }
-    var unchanged: Bool { amount == Self.amountText(base) && meal == base.meal }
+    var invalid: Bool { quick.map(\.invalid) ?? !((parsedAmount ?? 0) > 0) }
+    var unchanged: Bool { amount == Self.amountText(base) && meal == base.meal && quick?.change == nil }
 
     var newQuantity: Quantity? {
         guard let quantity = base.quantity, amount != Self.amountText(base), let value = parsedAmount, value > 0 else {
@@ -35,7 +38,8 @@ struct EntryDraft: Equatable {
 
     var request: UpdateEntryRequest {
         UpdateEntryRequest(
-            entryId: base.entryId, version: base.version, quantity: newQuantity, meal: meal != base.meal ? meal : nil)
+            entryId: base.entryId, version: base.version, quantity: newQuantity, quickAdd: quick?.change,
+            meal: meal != base.meal ? meal : nil)
     }
 
     mutating func rebase(on latest: Entry) {
@@ -45,6 +49,7 @@ struct EntryDraft: Equatable {
         base = latest
         if !keepAmount { amount = Self.amountText(latest) }
         if !keepMeal { meal = latest.meal }
+        quick?.rebase(on: latest)
     }
 }
 
@@ -68,17 +73,19 @@ struct EntryEditSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    if let quantity = entry.quantity {
-                        amountRow(quantity)
-                    }
-                    Picker("Meal", selection: $draft.meal) {
-                        ForEach(Meal.allCases) { Text($0.label).tag($0) }
-                    }
-                    HStack {
-                        Text("Energy")
-                        Spacer()
-                        ValueUnit(value: draft.previewEnergy.map(Format.kcal) ?? "?", unit: "kcal", font: .figure(.body))
+                if let quick = Binding($draft.quick) {
+                    QuickAddFields(draft: quick) { mealPicker }
+                } else {
+                    Section {
+                        if let quantity = entry.quantity {
+                            amountRow(quantity)
+                        }
+                        mealPicker
+                        HStack {
+                            Text("Energy")
+                            Spacer()
+                            ValueUnit(value: draft.previewEnergy.map(Format.kcal) ?? "?", unit: "kcal", font: .figure(.body))
+                        }
                     }
                 }
                 if let error {
@@ -99,8 +106,8 @@ struct EntryEditSheet: View {
             .contentMargins(.top, 4, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
-            .navigationTitle(entry.foodLabel)
-            .navigationSubtitle("\(entry.meal.label) · \(Format.client(entry.client))")
+            .navigationTitle(draft.quick == nil ? entry.foodLabel : "Edit quick add")
+            .navigationSubtitle(draft.quick == nil ? "\(entry.meal.label) · \(Format.client(entry.client))" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -113,7 +120,13 @@ struct EntryEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(460 + heightNudge), .large])
+        .presentationDetents([.height((draft.quick == nil ? 460 : 600) + heightNudge), .large])
+    }
+
+    private var mealPicker: some View {
+        Picker("Meal", selection: $draft.meal) {
+            ForEach(Meal.allCases) { Text($0.label).tag($0) }
+        }
     }
 
     @ViewBuilder private func amountRow(_ quantity: Quantity) -> some View {
@@ -128,7 +141,7 @@ struct EntryEditSheet: View {
     private func save() {
         sending = true
         let body = draft.request
-        let label = entry.foodLabel
+        let label = body.quickAdd?.label ?? entry.foodLabel
         Task {
             error = await store.write([date], message: { _ in "Updated \(label)." }) {
                 try await store.api.updateEntry(body)

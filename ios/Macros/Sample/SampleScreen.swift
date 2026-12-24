@@ -3,7 +3,7 @@ import Foundation
 // DEBUG launch argument `-screen <name>`: opens one screen at launch in sample mode, for
 // screenshots. Release builds always start normally.
 enum SampleScreen: String {
-    case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, undo, settings, health, signIn, offline, scan, meals
+    case day, dayEnd, addFood, foodSheet, quickAdd, editEntry, editQuickAdd, undo, settings, health, signIn, offline, scan, meals
     case reports, reports30, reports90, goals, goalsBackdated, dataSources
     case chat, chatVoice, chatStates, chatQuestion, chatLookup, chatLabel, chatLabelCheck, chatLabelPhoto
     case scanLabel, createFoodLabel, labelNotRead, chatOff, addFoodChatOff

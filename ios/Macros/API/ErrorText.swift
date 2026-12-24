@@ -19,6 +19,7 @@ enum ErrorText {
         "conflicting_density": "This food's servings disagree on its density. Log it in its own unit.",
         "invalid_conversion": "That amount cannot be converted for this food.",
         "not_rescalable": "This entry has no amount to change, because it was quick added.",
+        "not_quick_add": "Only a quick add has values to change here. Change the amount instead.",
         "not_found": "This entry no longer exists. The day now shows the latest data.",
         "food_not_found": "This food is no longer available. Search for it again.",
         "version_conflict": "Someone changed this entry meanwhile. The editor now shows the latest version.",

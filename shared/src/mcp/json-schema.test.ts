@@ -43,7 +43,10 @@ const invalidInputs: Record<string, Array<Record<string, unknown>>> = {
     },
     { idempotency_key: key, name: "Bar", values_per: "100g", nutrients: { protein_g: 10 } },
   ],
-  update_entry: [{ idempotency_key: key, entry_id: "00000000-0000-4000-8000-0000000000e1", version: 3 }],
+  update_entry: [
+    { idempotency_key: key, entry_id: "00000000-0000-4000-8000-0000000000e1", version: 3 },
+    { idempotency_key: key, entry_id: "00000000-0000-4000-8000-0000000000e1", version: 3, quick_add: {} },
+  ],
   delete_entries: [
     {
       idempotency_key: key,

@@ -27,6 +27,16 @@ struct RequestEncodingTests {
         #expect(json.keys.contains("protein_g") == false)
     }
 
+    @Test func aQuickAddEditSendsOnlyTheChangesAndNullForAClearedMacro() throws {
+        let change = QuickAddChange(nutrients: [.energyKcal: 345, .proteinG: nil])
+        let json = try object(UpdateEntryRequest(entryId: "e", version: 1, quickAdd: change))
+        let sent = json["quick_add"] as! [String: Any]
+        #expect(Set(sent.keys) == ["energy_kcal", "protein_g"])
+        #expect(sent["energy_kcal"] as? Double == 345)
+        #expect(sent["protein_g"] is NSNull)
+        #expect(json.keys.contains("quantity") == false)
+    }
+
     @Test func setDaySendsNullToClearNotes() throws {
         let cleared = try object(SetDayRequest(date: "2026-11-11", notes: .clear))
         #expect(cleared["notes"] is NSNull)

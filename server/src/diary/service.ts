@@ -396,6 +396,28 @@ export function diaryService(deps: DiaryServiceDeps) {
                 serving && serving.id === entry.servingId ? entry.servingLabel : (serving?.label ?? null),
             });
           }
+          if (input.quick_add) {
+            if (entry.foodId) {
+              return reject({
+                code: "not_quick_add",
+                message:
+                  "Only a quick-add entry has a label and values to change. Change the quantity instead.",
+              });
+            }
+            const change = input.quick_add;
+            Object.assign(patch, {
+              ...(change.label !== undefined ? { foodLabel: change.label } : {}),
+              ...(change.energy_kcal !== undefined
+                ? {
+                    energyKcal: change.energy_kcal,
+                    energyKj: deriveNutrients({ energy_kcal: change.energy_kcal }).values.energy_kj,
+                  }
+                : {}),
+              ...(change.protein_g !== undefined ? { proteinG: change.protein_g } : {}),
+              ...(change.carbohydrate_g !== undefined ? { carbohydrateG: change.carbohydrate_g } : {}),
+              ...(change.fat_g !== undefined ? { fatG: change.fat_g } : {}),
+            });
+          }
           const updated = await data.entries.update(entry.id, entry.version, patch);
           if (!updated.ok) {
             return reject({ ...updated.error, message: "The entry could not be updated." });

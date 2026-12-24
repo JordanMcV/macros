@@ -257,10 +257,24 @@ export const createFood = {
   }),
 } satisfies ToolDefinition;
 
+// What a quick add holds. A field left out stays as it is, and null makes a macro unknown.
+const quickAddChange = z
+  .strictObject({
+    label: boundedText(LABEL_MAX).min(1).optional(),
+    energy_kcal: energyInput.optional(),
+    protein_g: nutrientInput.nullable().optional(),
+    carbohydrate_g: nutrientInput.nullable().optional(),
+    fat_g: nutrientInput.nullable().optional(),
+  })
+  .refine((input) => Object.values(input).some((value) => value !== undefined), {
+    message: "Change at least one value of the quick add",
+  })
+  .meta({ minProperties: 1 });
+
 export const updateEntry = {
   name: "update_entry",
   title: "Update a diary entry",
-  description: `Change an entry's quantity, meal, or date. Send the version from the entry you read; a newer version means someone else changed it, so read it again. A quantity edit rescales from the entry's own snapshot. ${DATES} ${RETRY}`,
+  description: `Change an entry's quantity, meal, or date, or the label and values of a quick add. Send the version from the entry you read; a newer version means someone else changed it, so read it again. A quantity edit rescales from the entry's own snapshot. A quick add has no quantity: send quick_add with the new values instead, and for a part of it, every known value times that part. ${DATES} ${RETRY}`,
   scope: "macros:write",
   annotations: write(true),
   inputSchema: z
@@ -269,14 +283,27 @@ export const updateEntry = {
       entry_id: id,
       version: z.number().int().positive(),
       quantity: quantity.optional(),
+      quick_add: quickAddChange.optional(),
       meal: meal.optional(),
       date: dateInput.optional(),
       time_zone: timeZone.optional(),
     })
-    .refine((input) => input.quantity !== undefined || input.meal !== undefined || input.date !== undefined, {
-      message: "Change at least one of quantity, meal, or date",
-    })
-    .meta({ anyOf: [{ required: ["quantity"] }, { required: ["meal"] }, { required: ["date"] }] }),
+    .refine(
+      (input) =>
+        input.quantity !== undefined ||
+        input.quick_add !== undefined ||
+        input.meal !== undefined ||
+        input.date !== undefined,
+      { message: "Change at least one of quantity, quick_add, meal, or date" },
+    )
+    .meta({
+      anyOf: [
+        { required: ["quantity"] },
+        { required: ["quick_add"] },
+        { required: ["meal"] },
+        { required: ["date"] },
+      ],
+    }),
   outputSchema: diaryWriteResult,
 } satisfies ToolDefinition;
 
