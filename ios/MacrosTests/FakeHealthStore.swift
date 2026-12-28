@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 @testable import Macros
 
 // Health as the sync relies on it. Like HealthKitStore, a food entry is a correlation plus its
@@ -18,6 +19,8 @@ actor FakeHealthStore: HealthStoring {
     private(set) var applied: [[HealthAction]] = []
     var activityValues: [IsoDate: HealthDayRequest] = [:]
     var failBefore: Step?
+    // Health refuses every read and write while the iPhone is locked.
+    private var locked = false
     // Runs once, inside the next apply, before any change.
     private var duringApply: (@MainActor @Sendable () async -> Void)?
 
@@ -39,6 +42,7 @@ actor FakeHealthStore: HealthStoring {
     func writeAccess() async -> HealthWriteAccess { HealthWriteAccess(food: true, water: true) }
 
     func records(dates: [IsoDate], entryIds: [String]) async throws -> (food: [HealthFoodRecord], water: [HealthWaterRecord]) {
+        try checkUnlocked()
         let dateSet = Set(dates)
         let ids = Set(entryIds)
         let complete = food.values
@@ -54,7 +58,8 @@ actor FakeHealthStore: HealthStoring {
     }
 
     func ownDates() async throws -> [IsoDate] {
-        Array(Set(food.values.map(\.date)).union(members.values).union(water.keys).union(doses.values.map(\.date))).sorted()
+        try checkUnlocked()
+        return Array(Set(food.values.map(\.date)).union(members.values).union(water.keys).union(doses.values.map(\.date))).sorted()
     }
 
     func apply(_ actions: [HealthAction]) async throws {
@@ -95,13 +100,18 @@ actor FakeHealthStore: HealthStoring {
         for spec in waterSaves { water[spec.date] = spec }
     }
 
+    private func checkUnlocked() throws {
+        if locked { throw HKError(.errorDatabaseInaccessible) }
+    }
+
     private func check(_ step: Step) throws {
         if failBefore == step { throw APIError.offline }
         if step != .deleteMembers { try Task.checkCancellation() }
     }
 
     func activity(date: IsoDate, timeZone: TimeZone) async throws -> HealthDayRequest {
-        activityValues[date] ?? HealthDayRequest()
+        try checkUnlocked()
+        return activityValues[date] ?? HealthDayRequest()
     }
 
     func seed(_ spec: FoodSampleSpec) {
@@ -110,6 +120,7 @@ actor FakeHealthStore: HealthStoring {
     }
     func seedOrphan(entryId: String, date: IsoDate) { members[entryId] = date }
     func seed(_ spec: WaterSampleSpec) { water[spec.date] = spec }
+    func setLocked(_ value: Bool) { locked = value }
     func setFailApply(_ value: Bool) { failBefore = value ? .deleteMembers : nil }
     func setFailBefore(_ step: Step?) { failBefore = step }
     func setDuringApply(_ hook: @escaping @MainActor @Sendable () async -> Void) { duringApply = hook }

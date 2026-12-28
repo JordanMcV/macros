@@ -1,5 +1,9 @@
 import Foundation
+import HealthKit
 import Observation
+import os
+
+private let logger = Logger(subsystem: "dev.macros.app", category: "Health")
 
 // Runs the Health sync: on launch, on return to the foreground, after each diary write in the app,
 // and from background refresh. Each run plans per batch of 30 days, oldest first, and keeps the
@@ -265,6 +269,10 @@ final class HealthSync {
     private func fail(_ error: Error) {
         if error is CancellationError { return }
         if case .rateLimited = error as? APIError { return }
+        // Health is encrypted while the iPhone is locked, so a background refresh often stops here.
+        // The dates stay pending, and the sync on return to the foreground writes them.
+        if (error as? HKError)?.code == .errorDatabaseInaccessible { return }
+        logger.error("[Health Sync] Sync failed: \(String(describing: error), privacy: .public)")
         lastError = ErrorText.describe(error)
     }
 

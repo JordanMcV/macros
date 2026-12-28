@@ -198,6 +198,28 @@ struct HealthSyncTests {
         #expect(await store.food["a"] != nil)
     }
 
+    @Test func aRunOnALockedPhoneShowsNoErrorAndTheNextRunFinishes() async {
+        let api = StubAPI()
+        let store = FakeHealthStore()
+        let (sync, defaults) = makeSync(api, store)
+        await sync.syncAll()
+        let synced = sync.lastSync
+        await api.setDay("2026-11-10", entries: [makeEntry("a")])
+        await api.setChanged(["2026-11-10"])
+        await store.setLocked(true)
+
+        await sync.syncAll()
+        #expect(sync.lastError == nil)
+        #expect(sync.lastSync == synced)
+        #expect(sync.pendingDates.contains("2026-11-10"))
+        #expect(defaults.string(forKey: "health.changesNow") == "now-1")
+
+        await store.setLocked(false)
+        await sync.syncAll()
+        #expect(await store.food["a"] != nil)
+        #expect(sync.pendingDates.isEmpty)
+    }
+
     // The server lists no date for a day whose entries were all deleted while the app was gone.
     @Test func firstRunRemovesStaleSamplesOnDatesTheServerDoesNotList() async {
         let api = StubAPI()
